@@ -434,15 +434,100 @@ public final class EngineTest {
         return sha256(String.join("\n", words) + "\n" + more.groups + "\n" + more.extraEnds.size());
     }
 
+    private static void allReadingPrefixes(Path root) throws IOException {
+        // Give each spelling a unique fixture word, independent of polyphones and Rime rank.
+        List<String> lines = Files.readAllLines(root.resolve("spellings.tsv"));
+        StringBuilder dict = new StringBuilder();
+        int id = 0x4e00;
+        for (String line : lines)
+            dict.append((char) id++).append(line.substring(line.indexOf('\t'))).append('\n');
+        try (InputStream keys = Files.newInputStream(root.resolve("spellings.tsv"));
+             InputStream han = Files.newInputStream(root.resolve("common-han.bin"))) {
+            Composition c = new Composition(keys, new ByteArrayInputStream(
+                    dict.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)), han);
+            id = 0x4e00;
+            int checked = 0;
+            for (String line : lines) {
+                String[] pair = line.split("\t");
+                String[] candidate = {String.valueOf((char) id++)};
+                for (int n = 1; n <= pair[0].length(); ++n) {
+                    type(c, pair[0].substring(0, n));
+                    String top = c.display(candidate);
+                    Composition.Segment target = c.segment(0, top);
+                    if (!pair[1].substring(0, n).equals(top) || target == null || target.start != 0
+                            || target.end != n || c.locate(target, top) != 0 || !c.lock(pair[1])
+                            || !pair[1].equals(c.display(candidate)) || !c.unlockFrom(0)
+                            || !top.equals(c.display(candidate)))
+                        throw new AssertionError(pair[1] + " prefix " + n);
+                    checked++;
+                }
+            }
+            check(lines.size() == 415 && checked == 1336,
+                    "415 个音节的 1336 个按键前缀逐字截断、定位、锁定和解锁");
+        }
+    }
+
+    private static void shortReadings(Composition c) throws Exception {
+        // Digests taken before the display change, with 0.1.32 and the same host Rime.
+        for (String[] sample : new String[][] {
+            {"5", "l", "了", "e4cdc2886af447747e024be9e54c2439dc7048269a5a5d329c90eee11501fc28"},
+            {"53", "le", "了", "68a85e7745c435eccedcb865a98925e3aebdb077ed90ccaa6825516144b14232"},
+            {"64", "ni", "你", "2ab3784f6eaf5648b31531929bd54f6650ab993ea67ff465e3ceff5d75f6f1eb"},
+            {"6442", "ni'ha", "你哈", "762cdfa0bdd1e701eeb7253d2f54169ad9078740ff6544792db529af2b7691fd"},
+            {"64426", "ni'hao", "你好", "7c6dfb82f67a391635d9e1bdd719e334830b445a6b7a51a6de853e75806f9d8d"}
+        }) {
+            type(c, sample[0]);
+            String pending = c.display(Associations.EMPTY, null, true, Collections.emptyList());
+            String[] primary = c.filterCandidates(Rime.lookup(c.input()));
+            ExpandedCandidates more = ExpandedCandidates.supplement(c, primary, Rime::lookup);
+            String[] words = c.resolveCandidates(primary, more);
+            check(sample[1].equals(pending) && pending.equals(c.display(primary))
+                    && pending.equals(c.display(words, more)) && sample[0].equals(c.input()),
+                    sample[0] + " 等待、首选和补查后均显示 " + sample[1]);
+            check(sample[2].equals(words[0]) && sample[3].equals(candidateDigest(words, more)),
+                    sample[0] + " 首选、完整候选排序和展开分组与 0.1.32 一致");
+            if (sample[0].equals("5")) {
+                check("了就看来将啦".equals(String.join("", Arrays.copyOf(words, 6)))
+                        && c.options().subList(0, 4).equals(Arrays.asList("le","jiu","kan","lai"))
+                        && c.groups(words).get("le").contains("了"), "单键 5 仅截顶部，候选和完整左列、分组保留");
+                check(c.lock("le") && "le".equals(c.display()) && "le".equals(c.display(words))
+                        && c.unlockFrom(0) && "l".equals(c.display()) && "l".equals(c.display(words)),
+                        "单键 5 锁 le 和解锁均在回包前后显示正确");
+            }
+        }
+        // Host Rime returns 你哈 for 6442. Exercise the longer reading independently.
+        type(c, "6442");
+        String[] completed = {"你好"};
+        check("ni'ha".equals(c.display(completed)) && c.matchedEnd(completed[0], null) == 4
+                && "42".equals(c.consumeCandidate("你")) && "ha".equals(c.display(new String[]{"好"})),
+                "6442 指定你好截掉 o，部分提交后余码仍按两键显示");
+        type(c, "644");
+        String[] real = c.filterCandidates(Rime.lookup(c.input()));
+        check("你好".equals(real[0]) && "ni'h".equals(c.display(real))
+                && "71cf64d3bec0515b5eed89722c2ee4b366341b5e6f9b35469dcaae824f7172ea".equals(
+                        candidateDigest(real, ExpandedCandidates.supplement(c, real, Rime::lookup))),
+                "644 真实首选你好，省去 ao，全部候选顺序不变");
+        type(c, "64'4");
+        String top = c.display(completed);
+        Composition.Segment last = c.segment(1, top);
+        check("ni'h".equals(top) && last != null && last.start == 3 && last.end == 4
+                && c.locate(last, top) == 1 && c.reselect(1, top) && c.lock("hao")
+                && "ni'hao".equals(c.display(completed)), "分词后单字母尾段仍按原位置改音，锁定完整显示");
+        type(c, "5");
+        check(c.lock("le") && c.push('5') && "le'j".equals(c.display(new String[]{"了就"}))
+                && c.select('N', c.display(new String[]{"了就"})) && "LJ".equals(c.display()),
+                "缩码锁不挤占下一音节，转大写只取实际两键");
+        c.clear();
+    }
+
     private static void previewAndResults(Composition c, Path root) throws Exception {
-        String[] single = {"a", "e", "h'", "l'", "n", "q'", "t'", "w'"};
         for (String[] sample : new String[][]{
-            {"23456789", "a e he le n shi ta wo",
+            {"23456789", "a e h l n s t w",
              "7e4abc8a8395ef8817a5f5f909a4e24c1f39509af2db56902669488f4ab1387f"},
-            {"64748696426", "n ni ni'shi ni'si mi'shu ni'shuo ni'shuo'wo ni'shuo'wo ni'shuo'wo'he ni'shuo'wo'ha ni'shuo'wo'hao",
+            {"64748696426", "n ni ni's ni'si mi'shu ni'shuo ni'shuo'w ni'shuo'wo ni'shuo'wo'h ni'shuo'wo'ha ni'shuo'wo'hao",
              "1ea57ef98e37fa85e0c7eae126ec9d4830949d9a0fba76bdda54f2c55c4b98ac"},
             // At key ten 0.1.30 left the last digit unread after can'kao'zhe.
-            {"22652694343", "a ba ban bao'kuo ban'ka can'kao can'kao'wo can'kao'yi can'kao'zhe can'kao'zhe'h' can'kao'zhe'ge",
+            {"22652694343", "a ba ban bao'k ban'ka can'kao can'kao'w can'kao'yi can'kao'zhe can'kao'zhe'h' can'kao'zhe'ge",
              "57c7da581abe1de3cb53a2651144ccc9705f191b87d36a4e705b8e7fb4485a87"}
         }) {
             c.clear();
@@ -454,7 +539,7 @@ public final class EngineTest {
                 c.push(sample[0].charAt(i));
                 String pending = c.display(Associations.EMPTY, null);
                 check(!pending.isEmpty() && !pending.contains("·") && pending.equals(c.display())
-                        && (!oneKey || single[i].equals(pending)) && !c.inFallback(),
+                        && (!oneKey || tops[i].equals(pending)) && !c.inFallback(),
                         c.input() + " 返回前显示字母或音节，无占位点且不提前兜底");
                 String[] primary = c.filterCandidates(Rime.lookup(c.input()));
                 ExpandedCandidates more = ExpandedCandidates.supplement(c, primary, Rime::lookup);
@@ -652,6 +737,8 @@ public final class EngineTest {
         simplifiedCandidates(c);
         multiSplit(c);
         editAndCorrect(c);
+        allReadingPrefixes(root);
+        shortReadings(c);
         previewAndResults(c, root);
         initialFallback(c);
         for (char d : "22652694343".toCharArray()) c.push(d);
@@ -755,15 +842,15 @@ public final class EngineTest {
                 check(c.backspace() && c.backspace() && c.lock("qin")
                         && c.input().equals("qin'9"), "再解锁删一位保留尾段 9");
                 String[] incomplete = Rime.lookup(c.input());
-                check("亲自".equals(incomplete[0]) && "qin'zi".equals(c.display(incomplete)),
-                        "尾段未输完时显示首选亲自的读音");
+                check("亲自".equals(incomplete[0]) && "qin'z".equals(c.display(incomplete)),
+                        "首音锁定 qin，尾段只按了一键则只显示 z");
             }
         }
         c.clear();
         for (char d : "7469".toCharArray()) c.push(d);
         String[] partial = Rime.lookup(c.input());
-        check("品种".equals(partial[0]) && "pin'zhong".equals(c.display(partial)),
-                "7469 首选品种的补全读音");
+        check("品种".equals(partial[0]) && "pin'z".equals(c.display(partial)),
+                "7469 首选品种不显示补全的 hong");
         check("q'h'o'w'".equals(c.display(new String[]{"无此词条", "亲"})),
                 "7469 首选读音未知时逐位显示声母，不借用后排读音");
         c.clear();

@@ -49,10 +49,8 @@ final class StripMetrics {
             return follow ? range : Math.min(range, Math.max(0, offset));
         }
     }
-    static boolean ellipsis(int offset) { return offset > 0; }
-    static float progress(int offset, int range) {
-        return range <= 0 ? 0 : Math.max(0f, Math.min(1f, offset / (float) range));
-    }
+
+    static boolean ellipsis(boolean pinyin, int offset) { return pinyin && offset > 0; }
 
     static final class Gesture {
         private float down;

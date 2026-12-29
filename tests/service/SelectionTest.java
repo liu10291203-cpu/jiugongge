@@ -20,7 +20,7 @@ final class SelectionTest {
     private static void pinyin5(String host) {
         tap("5");
         check(Keyboard.state == PINYIN && "5".equals(Keyboard.raw) && "5".equals(EngineWorker.input)
-                && "l'".equals(Keyboard.display) && EngineWorker.pending != null
+                && "l".equals(Keyboard.display) && EngineWorker.pending != null
                 && host.contentEquals(ime.text), "下一串短按 5 恢复拼音 " + host.length());
     }
 
@@ -142,6 +142,48 @@ final class SelectionTest {
         tap("重输","5","5","5","5","5","5","长按/K");
         current(UPPER, "KKKKKK");
         check(EngineWorker.supplement == null, "未返回时切状态取消主查询和展开补查");
+    }
+
+    private static void oneKey() {
+        fresh();
+        pinyin5("");
+        String[] first = {"了", "就", "看", "来", "将", "啦"};
+        EngineWorker.deliver(first);
+        check("l".equals(Keyboard.display) && Arrays.equals(first, Keyboard.shown)
+                && Keyboard.syllables.subList(0, 4).equals(Arrays.asList("le", "jiu", "kan", "lai")),
+                "一次 5 回包仍为 l，候选前六项与左列前四项保持完整");
+        EngineWorker.deliverMore(k -> new String[0]);
+        tap("候选切换");
+        check(Keyboard.box.expanded() && "l".equals(Keyboard.display)
+                && Keyboard.expandedWords.containsAll(Arrays.asList(first)), "展开后顶部仍是单个 l，候选可见");
+        tap("候选切换", "空格");
+        check("了".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "短按一次 5 再空格只上屏首选了");
+
+        fresh();
+        tap("5", "音/le");
+        check("le".equals(Keyboard.display) && Keyboard.allLocked && "le".equals(EngineWorker.input),
+                "只按过 5，点左列后立即显示完整 le");
+        EngineWorker.deliver("了");
+        check("le".equals(Keyboard.display), "单键锁定 le 回包不截短");
+        tap("解锁/0");
+        check("l".equals(Keyboard.display) && Keyboard.locks == 0, "解锁 le 立即回到 l");
+        EngineWorker.deliver(first);
+        check("l".equals(Keyboard.display), "解锁 le 回包仍为 l");
+        tap("音/jiu");
+        EngineWorker.deliver("就");
+        check("jiu".equals(Keyboard.display) && Keyboard.allLocked, "其他单键补全音节锁定后也完整显示");
+        tap("改音/0");
+        EngineWorker.deliver(first);
+        check("l".equals(Keyboard.display) && Keyboard.locks == 0, "点顶部第一段解锁后回到单键预览");
+        tap("重输", "5");
+        EngineWorker.deliver(first);
+        chooseNine('5', 2, 'L');
+        current(UPPER, "L");
+        fresh();
+        tap("5");
+        chooseNine('5', 2, 'L');
+        current(UPPER, "L");
+        fresh();
     }
 
     private static void lowercase() {
@@ -369,7 +411,7 @@ final class SelectionTest {
                 tap(w.finish(w.edge(j) + 2, 30));
                 host += "W2w".charAt(j);
                 check(host.contentEquals(ime.text) && Keyboard.uppercase == upper && Keyboard.locked == locked
-                        && Keyboard.raw.isEmpty() && Keyboard.shown.length == 0
+                        && Keyboard.raw.isEmpty() && Keyboard.display.isEmpty() && Keyboard.shown.length == 0
                         && Keyboard.mode == JiugongService.Mode.LETTERS, "英文 W 三格直出保持 Shift " + i + "/" + j);
             }
         }
@@ -377,6 +419,7 @@ final class SelectionTest {
     }
 
     static void run() {
+        oneKey();
         examples();
         lowercase();
         exits();

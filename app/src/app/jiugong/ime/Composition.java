@@ -130,6 +130,20 @@ final class Composition {
         return true;
     }
 
+    private Lock lockAt(int index, int position) {
+        return index < locks.size() ? locks.get(index) : later.get(position);
+    }
+
+    // A matched syllable consumes one key per letter up to the end of the input.
+    // Explicit choices remember their original span, even after more keys are added.
+    private int keyEnd(int position, String part, Lock lock) {
+        return lock != null ? lock.end : Math.min(raw.length(), position + part.length());
+    }
+
+    private int afterBreak(int end) {
+        return end < raw.length() && raw.charAt(end) == '\'' ? end + 1 : end;
+    }
+
     /** Map the visible spelling back to physical keys. A completion can span fewer keys
      * than its spelling, and a manual boundary never counts as a key. */
     private String visibleLetters(String display) {
@@ -137,14 +151,13 @@ final class Composition {
         int position = 0, index = 0;
         for (String part : display.split("'")) {
             if (position >= raw.length()) break;
-            int end = index < locks.size() ? locks.get(index).end : position + part.length();
-            for (int i = 0; position < raw.length() && position < end && raw.charAt(position) != '\''; i++, position++) {
+            int end = keyEnd(position, part, lockAt(index++, position));
+            for (int i = 0; position < end && raw.charAt(position) != '\''; i++, position++) {
                 char letter = part.charAt(i);
                 result.append(InitialFallback.keyOf(letter) == raw.charAt(position)
                         ? letter : initialAt(position).charAt(0));
             }
-            if (position < raw.length() && raw.charAt(position) == '\'') position++;
-            index++;
+            position = afterBreak(position);
         }
         while (position < raw.length()) {
             if (raw.charAt(position) != '\'') result.append(initialAt(position));
@@ -212,8 +225,7 @@ final class Composition {
 
     private int tailStart() {
         if (locks.isEmpty()) return 0;
-        int end = locks.get(locks.size() - 1).end;
-        return end < raw.length() && raw.charAt(end) == '\'' ? end + 1 : end;
+        return afterBreak(locks.get(locks.size() - 1).end);
     }
 
     boolean fullyLocked() { return !locks.isEmpty() && tailStart() == raw.length(); }
@@ -292,12 +304,22 @@ final class Composition {
         Segment(int start, int end) { this.start = start; this.end = end; }
     }
 
+    // Visible fragments such as h or zho need not be syllables in the dictionary.
+    // Validate their keys here without relaxing the dictionary matcher used by queries.
+    private int displayedEnd(String part, int start, int index) {
+        if (lockAt(index, start) != null) return advance(part, start, index);
+        if (start + part.length() > raw.length()) return -1;
+        for (int i = 0; i < part.length(); i++)
+            if (InitialFallback.keyOf(part.charAt(i)) != raw.charAt(start++)) return -1;
+        return afterBreak(start);
+    }
+
     Segment segment(int index, String display) {
         String[] parts = display.split("'");
         if (index < 0 || index >= parts.length) return null;
         int start = 0;
         for (int i = 0; i <= index; i++) {
-            int end = advance(parts[i], start, i);
+            int end = displayedEnd(parts[i], start, i);
             if (end <= start) return null;
             if (i == index) return new Segment(start, end);
             start = end;
@@ -309,7 +331,7 @@ final class Composition {
         String[] parts = display.split("'");
         int start = 0;
         for (int i = 0; i < parts.length && start <= target.start; i++) {
-            int end = advance(parts[i], start, i);
+            int end = displayedEnd(parts[i], start, i);
             if (end <= start) return -1;
             if (start == target.start && end == target.end) return i;
             start = end;
@@ -547,8 +569,7 @@ final class Composition {
     private int advance(String spelling, int position, int syllable) {
         for (String part : spelling.split(" ")) {
             if (position == raw.length()) return -1;
-            Lock lock = syllable < locks.size() ? locks.get(syllable) : later.get(position);
-            syllable++;
+            Lock lock = lockAt(syllable++, position);
             if (lock != null) {
                 if (!lock.accepts(part)) return -1;
                 position = lock.end;
@@ -559,7 +580,7 @@ final class Composition {
                     if (later.containsKey(position) || raw.charAt(position++) != key.charAt(i)) return -1;
                 }
             }
-            if (position < raw.length() && raw.charAt(position) == '\'') position++;
+            position = afterBreak(position);
         }
         return position;
     }
@@ -616,12 +637,14 @@ final class Composition {
     }
 
     String display(String[] words, ExpandedCandidates more, boolean loading, List<String> pins) {
-        // Pins are already in user order. Only preview a complete fallback match.
-        // Ordinary readings (including a single key) still wait for the real result.
+        // Keep the single-key preview in sync with an explicitly ranked reading.
         if (loading && !pins.isEmpty() && allowsInitialFallback()) {
             for (String pin : pins) {
-                String reading = initialFallback.pinnedReading(raw, firstInitial, pin);
-                if (reading != null && matchReading(pin) == null) return reading;
+                String spelling = reading(pin);
+                if (spelling == null) {
+                    String fallback = initialFallback.pinnedReading(raw, firstInitial, pin);
+                    if (fallback != null) return fallback;
+                } else if (raw.length() == 1) return spelling.substring(0, 1);
             }
         }
         return display(words, more);
@@ -643,22 +666,19 @@ final class Composition {
         // A short first candidate may cover only a prefix of a long composition.
         if (match != null) {
             if (match.position < tailStart()) return display();
-            String prefix = match.spelling.replace(' ', '\'');
-            if (lockedCount() != 0) {
-                StringJoiner selected = new StringJoiner("'");
-                int pos = 0, i = 0;
-                for (String part : match.spelling.split(" ")) {
-                    Lock lock = i < locks.size() ? locks.get(i) : later.get(pos);
-                    selected.add(lock == null ? part : lock.syllable);
-                    pos = advance(part, pos, i++);
-                }
-                prefix = selected.toString();
+            StringJoiner prefix = new StringJoiner("'");
+            int pos = 0, index = 0;
+            for (String part : match.spelling.split(" ")) {
+                Lock lock = lockAt(index++, pos);
+                int end = keyEnd(pos, part, lock);
+                prefix.add(lock == null ? part.substring(0, end - pos) : lock.syllable);
+                pos = afterBreak(end);
             }
             // Preserve the candidate reading for one ambiguous syllable (e.g. 334 = de/dei).
             int end = raw.length() - (trailingBreak() ? 1 : 0);
             if (lockedCount() == 0 && match.position < end && spellings.containsKey(raw.substring(0, end)))
                 return prefix + (trailingBreak() ? "'" : "");
-            return displayTail(new StringJoiner("'").add(prefix), match.position, false);
+            return displayTail(prefix, match.position, false);
         }
         if (isInitialWord(words[0])) return raw.toString();
         return displayInitials();
@@ -711,9 +731,9 @@ final class Composition {
     private String initialAt(int position) {
         Lock fixed = later.get(position);
         if (fixed != null) return fixed.syllable;
-        char letter = position == 0 && firstInitial != 0
-                ? firstInitial : initialFallback.firstLetter(raw.charAt(position));
-        return String.valueOf(letter);
+        char digit = raw.charAt(position);
+        char letter = position == 0 && firstInitial != 0 ? firstInitial : initialFallback.firstLetter(digit);
+        return String.valueOf(letter != 0 ? letter : InitialFallback.letters(digit).charAt(0));
     }
 
     private String displayInitials() {
@@ -747,8 +767,14 @@ final class Composition {
             }
             // With no syllable at the start of an unbroken code, preview the whole
             // code by rank. Otherwise a suffix such as 52 in 55552 would become la.
-            if (preview && group == null && position == 0 && later.isEmpty() && raw.length() == digitCount)
+            if (preview && group == null && position == 0 && later.isEmpty() && raw.length() == digitCount) {
+                // One key previews the first ordinary spelling without a fallback apostrophe.
+                if (digitCount == 1 && initialFallback.firstLetter(raw.charAt(0)) != 0) {
+                    List<String> choices = options();
+                    if (!choices.isEmpty()) return choices.get(0).substring(0, 1);
+                }
                 return displayInitials();
+            }
             endsInInitial = group == null;
             result.add(endsInInitial ? initialAt(position) : group.get(0));
             position += Math.max(1, length);

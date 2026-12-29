@@ -19,7 +19,7 @@ public final class GuideActivity extends Activity {
             + "中文页左列上下滑动找标点或音节。没在拼字时，长按左列的「 或 『 输入成对括号（）或【】，长按 」 或 』 输入右括号。\n"
             + "没在拼字时，左右滑动空格移动光标。\n"
             + "用超级简拼，按 64 可选「你好」。\n"
-            + "横滑查看完整拼音，点拼音改切分。点候选或按空格选词后，在同一输入框原位置立即按退格恢复拼音。移动光标、改变选区或无法确认位置时只做普通退格。\n"
+            + "横滑查看已输拼音，点拼音改切分。点候选或按空格选词后，在同一输入框原位置立即按退格恢复拼音。移动光标、改变选区或无法确认位置时只做普通退格。\n"
             + "拼音时长按候选词置顶，再次长按取消。★ 只对当前拼音或编码生效。\n"
             + "英文页长按字母，滑选大写、角标或小写，松手直接输入，Shift 状态不变。\n"
             + "英文页双击 Shift 锁定大写，再点解除。普通文本框从中文页点「中/英」进入临时英文，输入字母后按空格回中文。地址、网址等直输框不会自动返回。\n"
@@ -89,7 +89,7 @@ public final class GuideActivity extends Activity {
         phraseRows.setOrientation(LinearLayout.VERTICAL);
         add(phraseRows, 24);
         renderPhrases();
-        add(s.text("版本 0.1.32  ·  33", 13, s.muted()), 36);
+        add(s.text("版本 0.1.33  ·  34", 13, s.muted()), 36);
         setContentView(scroll);
     }
 

@@ -6,12 +6,12 @@ import android.view.*;
 import android.widget.*;
 import static android.view.ViewGroup.LayoutParams.*;
 
-/** One native horizontal scroller per row. Decorations occupy no additional layout space. */
+/** One native horizontal scroller per row. Only the pinyin row overlays an ellipsis. */
 final class ReadingStrip extends HorizontalScrollView {
     final LinearLayout items;
     private final Style style;
     private final boolean pinyin;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paint = new Paint();
     private final StripMetrics.Gesture gesture = new StripMetrics.Gesture();
     private final int slop;
     private final StripMetrics.Position position = new StripMetrics.Position();
@@ -69,33 +69,14 @@ final class ReadingStrip extends HorizontalScrollView {
 
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
-        int width = getWidth(), x = getScrollX(), height = getHeight();
-        int range = StripMetrics.end(items.getWidth(), width);
-        if (range == 0) return;
-        if (pinyin) {
-            if (!StripMetrics.ellipsis(x)) return;
-            TextView first = (TextView) items.getChildAt(0);
-            paint.set(first.getPaint());
-            float w = paint.measureText("…");
-            paint.setColor(style.surface());
-            canvas.drawRect(x, 0, x + w, height, paint);
-            paint.setColor(style.accent());
-            canvas.drawText("…", x, first.getBaseline(), paint);
-            return;
-        }
-        int line = style.dp(1);
-        float p = StripMetrics.progress(x, range);
-        float thumb = width * (width / (float) items.getWidth());
-        float start = x + (width - thumb) * p;
-        paint.setColor(style.muted());
-        paint.setAlpha(64);
-        canvas.drawRect(x, height - line, x + width, height, paint);
+        int x = getScrollX();
+        if (!StripMetrics.ellipsis(pinyin, x) || items.getWidth() <= getWidth()) return;
+        TextView first = (TextView) items.getChildAt(0);
+        paint.set(first.getPaint());
+        float w = paint.measureText("…");
+        paint.setColor(style.surface());
+        canvas.drawRect(x, 0, x + w, getHeight(), paint);
         paint.setColor(style.accent());
-        canvas.drawRect(start, height - 2 * line, start + thumb, height, paint);
-        // A solid stop at either limit distinguishes arrival from a nearby scroll position.
-        if (p == 0f || p == 1f) {
-            int edge = p == 0f ? x : x + width - 2 * line;
-            canvas.drawRect(edge, height - 6 * line, edge + 2 * line, height, paint);
-        }
+        canvas.drawText("…", x, first.getBaseline(), paint);
     }
 }

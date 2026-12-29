@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.32-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.33-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='33' versionName='0.1.32'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='34' versionName='0.1.33'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -336,17 +336,19 @@ check('candidates = new ReadingStrip(s, false)' in keyboard_source
       and 'StripMetrics.peek(MeasureSpec.getSize(widthSpec), widths, ink, glyph)' in reading_source
       and 'getLayoutParams().width = widths[i]' in reading_source and 'label.getPaint().measureText(' in reading_source,
       "候选首屏按实测字宽露出下个候选，未改变箭头和键盘区域")
-check('int width = getWidth(), x = getScrollX()' in reading_source
-      and 'float p = StripMetrics.progress(x, range)' in reading_source
-      and 'canvas.drawRect(start, height - 2 * line, start + thumb, height, paint)' in reading_source
-      and 'if (p == 0f || p == 1f)' in reading_source and 'canvas.drawRect(edge,' in reading_source,
-      "候选绘制随横滑位置变化的细进度条并标出两端")
+strip_draw = reading_source.split('protected void dispatchDraw(Canvas canvas)', 1)[1]
+check('setHorizontalScrollBarEnabled(false)' in reading_source
+      and 'setOverScrollMode(OVER_SCROLL_NEVER)' in reading_source
+      and strip_draw.index('super.dispatchDraw(canvas)') <
+          strip_draw.index('if (!StripMetrics.ellipsis(pinyin, x) || items.getWidth() <= getWidth()) return;') <
+          strip_draw.index('canvas.drawRect(x, 0, x + w, getHeight(), paint)') < strip_draw.index('canvas.drawText("…"')
+      and reading_source.count('canvas.draw') == 2,
+      "候选无原生滚动条，所有自绘都在拼音省略判断之后，仅含省略背景和文字")
 check('reading = new ReadingStrip(s, true)' in keyboard_source
       and 'LinearLayout segments = reading.items' in keyboard_source
       and 'segments.addView(pinyin, WRAP_CONTENT, MATCH_PARENT)' in keyboard_source
       and 'position.save(same, pinyin, getScrollX()' in reading_source
       and 'scrollTo(position.restore(getScrollX(), StripMetrics.end(items.getWidth(), getWidth())), 0)' in reading_source
-      and 'if (!StripMetrics.ellipsis(x)) return' in reading_source
       and 'canvas.drawText("…"' in reading_source,
       "完整音节列表按实测宽度跟随末端，隐藏前文时才叠加省略号")
 check('extends HorizontalScrollView' in reading_source and 'super.onInterceptTouchEvent(e)' in reading_source
@@ -460,9 +462,13 @@ box_source = Path("app/src/app/jiugong/ime/CandidateBox.java").read_text()
 panel = keyboard_source.split('private void buildExpandedPanel()', 1)[1].split('private void showPanel', 1)[0]
 refill = keyboard_source.split('if (expanded) {\n            expandedPosition.save(', 1)[1].split('candidates.refill(', 1)[0]
 flow_source = (src / "CandidateFlow.java").read_text()
-panel_files = ("CandidateBox", "CandidateFlow", "ThemeColors", "StripMetrics")
+panel_files = ("CandidateBox", "CandidateFlow", "ThemeColors")
+# Use the 0.1.32 baseline (verified against 0.1.29) excluding only the row decorations.
+# Keep the actual scrolling, exposure, offset retention and gesture code frozen.
+metrics = (src / "StripMetrics.java").read_bytes()
+scrolling = metrics.split(b'static boolean ellipsis(', 1)[0].rstrip() + metrics[metrics.index(b'static final class Gesture'):]
 check(hashlib.sha256((panel + refill).encode() + b"".join((src / (name + ".java")).read_bytes()
-      for name in panel_files)).hexdigest() == "a6bc0492c4f745dc829eb97bca31e3cbc8983c1ae4afa814a704886e39652ab6",
+      for name in panel_files) + scrolling).hexdigest() == "59422ccaf514f03742ec51fbcbd1a11ecc3f56e2f69eb06ac2f3fe637adfd22c",
       "展开构造、分组填充、滚动、浮键和分割线与 0.1.29 逐字节一致")
 check('EXPANDED_ROW_DP = 44;' in box_source
       and 'int lineHeight = s.dp(CandidateBox.EXPANDED_ROW_DP)' in panel
@@ -585,7 +591,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.32  ·  33".encode() in dex, "引导页版本已同步打包")
+    check("版本 0.1.33  ·  34".encode() in dex, "引导页版本已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     check(all(part in overview and part.encode() in dex for part in (
           "点 123", "直输数字", "半角冒号", "电话框", "左列上下滑动", "长按左列的「", "双击 Shift 锁定大写",

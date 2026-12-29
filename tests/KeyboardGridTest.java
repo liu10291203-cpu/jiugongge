@@ -336,11 +336,15 @@ public final class KeyboardGridTest {
                 check(exposed, "候选首屏右端露出下个词的字面，宽度组 " + row[0] + "/" + row[1] + " @" + scale);
             }
         }
-        check(StripMetrics.progress(0,300) == 0 && close(StripMetrics.progress(75,300), .25f)
-                && close(StripMetrics.progress(240,300), .8f) && StripMetrics.progress(300,300) == 1,
-                "滑动指示按距离比例到达两端");
-        check(StripMetrics.end(960, 280) == 680 && StripMetrics.ellipsis(680) && StripMetrics.ellipsis(1)
-                && !StripMetrics.ellipsis(0) && StripMetrics.end(200,280) == 0,
+        int range = StripMetrics.end(960, 280);
+        for (int x : new int[]{0, range / 2, range}) {
+            pos.save(true, false, x, range);
+            int restored = pos.restore(0, range);
+            check(range == 680 && restored == x && !StripMetrics.ellipsis(false, restored),
+                    "可横滑候选行刷新保位且不叠加绘制，偏移 " + x);
+        }
+        check(StripMetrics.ellipsis(true, 680) && StripMetrics.ellipsis(true, 1)
+                && !StripMetrics.ellipsis(true, 0) && StripMetrics.end(200,280) == 0,
                 "长拼音跟随末端，前文隐藏才显示省略，滑回开头消失");
         StripMetrics.Gesture g = new StripMetrics.Gesture();
         g.start(10); g.move(14, 8);

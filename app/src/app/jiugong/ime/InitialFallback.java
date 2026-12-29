@@ -79,11 +79,10 @@ final class InitialFallback {
         return options;
     }
 
-    // Read rank zero without generating candidates. Dictionary-free compositions
-    // can still show the first letter printed on the key.
+    // Read rank zero without generating candidates. Zero means there is no ranking.
     char firstLetter(char digit) {
         List<Choice> row = best.get(digit);
-        return row == null ? KEYS[digit - '2'].charAt(0) : row.get(0).letter;
+        return row == null ? 0 : row.get(0).letter;
     }
 
     private Choice choiceAt(CharSequence digits, char first, int position, int rank) {

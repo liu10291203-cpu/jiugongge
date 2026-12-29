@@ -614,6 +614,56 @@ public final class ServiceTest {
         fresh();
     }
 
+    static void testShortReadings() {
+        fresh();
+        tap("6", "4", "4", "2");
+        check("ni'ha".equals(Keyboard.display) && EngineWorker.pending != null,
+                "6442 临时顶部与两个音节的按键数一致");
+        EngineWorker.deliver("你好", "你");
+        tap("候选切换");
+        check(Keyboard.box.expanded() && "ni'ha".equals(Keyboard.display)
+                && "你好".equals(Keyboard.shown[0]), "6442 回调首选你好，展开不补出 o");
+        tap("改音/1");
+        check("ni'42".equals(Keyboard.raw) && Keyboard.locks == 1 && Keyboard.syllables.contains("hao"),
+                "展开点截短的第二段只固定 ni，左列仍可选完整 hao");
+        tap("音/hao");
+        EngineWorker.deliver("你好");
+        check(Keyboard.allLocked && "ni'hao".equals(Keyboard.display), "第二段锁定后按完整读音显示");
+        tap("改音/1");
+        EngineWorker.deliver("你好", "你");
+        check("ni'ha".equals(Keyboard.display) && Keyboard.locks == 1, "改音解锁后只截第二段");
+        tap("词/你");
+        check("你".contentEquals(ime.text) && "42".equals(Keyboard.raw)
+                && "ha".equals(Keyboard.display), "部分提交后余码 42 立即显示 ha");
+        EngineWorker.deliver("好");
+        check("ha".equals(Keyboard.display) && "好".equals(Keyboard.shown[0]), "余码回包不补尾字母");
+
+        fresh();
+        tap("6", "4", "4", "改音/1");
+        EngineWorker.deliver("你好");
+        check(Keyboard.locks == 1 && "ni'4".equals(Keyboard.raw) && Keyboard.syllables.contains("hao"),
+                "回包前点单声母尾段，回包后按相同原码边界改音");
+        fresh();
+        tap("5");
+        EngineWorker.deliver("了", "就", "看");
+        String other = Keyboard.shown[1];
+        tap("置顶/" + other);
+        check(other.equals(Keyboard.shown[0]) && "j".equals(Keyboard.display) && Keyboard.locks == 0,
+                "置顶首选按单键截短，不产生音节锁");
+        tap("候选切换");
+        check(Keyboard.box.expanded() && "j".equals(Keyboard.display), "展开置顶首选仍按单键显示");
+        fresh();
+        tap("5");
+        check(EngineWorker.pending != null && "j".equals(Keyboard.display),
+                "单键置顶首选等待时也只预览对应首字母");
+        EngineWorker.deliver("了", "就", "看");
+        check(other.equals(Keyboard.shown[0]) && "j".equals(Keyboard.display),
+                "单键置顶回包后顶部不跳变");
+        tap("置顶/" + other);
+        check("l".equals(Keyboard.display), "撤销置顶恢复原首选的单键显示");
+        fresh();
+    }
+
     static void testEditing() {
         fresh();
         tap("9","4","2","6","9","2","4","9","4","3","4","3");
@@ -1365,7 +1415,7 @@ public final class ServiceTest {
         EngineWorker.deliverMore(k -> k.equals("746946") ? new String[]{"拼音"} : new String[0]);
         tap("候选切换","置顶/拼音");
         check(Keyboard.more != null && !Keyboard.more.correctionsFolded && Keyboard.pins.size() == 1
-                && original.contains("'") && original.equals(Keyboard.display), "混合候选置顶邻键词保持原码切分");
+                && "qiong'n".equals(original) && original.equals(Keyboard.display), "混合候选置顶邻键词保持原码切分");
         tap("候选切换");
         check(original.equals(Keyboard.display), "折叠后容错首选继续显示原音节");
         tap("置顶/拼音");
@@ -1650,6 +1700,7 @@ public final class ServiceTest {
         testPairs();
         testCursor();
         testPredictions();
+        testShortReadings();
         testEditing();
         testMixing();
         testEnglish();

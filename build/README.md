@@ -5,7 +5,7 @@
 ~~~sh
 bash build/build.sh
 bash tests/run.sh
-sha256sum build/jiugong-ime-0.1.32-arm64-v8a-unsigned.apk
+sha256sum build/jiugong-ime-0.1.33-arm64-v8a-unsigned.apk
 ~~~
 
 ## 工具与输入
