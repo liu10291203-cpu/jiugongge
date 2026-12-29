@@ -24,6 +24,10 @@ final class RecentSymbols {
         return SymbolLayout.record(recent, symbol);
     }
 
+    static void clear(SharedPreferences preferences) {
+        preferences.edit().clear().apply();
+    }
+
     static void save(SharedPreferences preferences, List<String> recent) {
         if (preferences == null) return;
         StringBuilder encoded = new StringBuilder();

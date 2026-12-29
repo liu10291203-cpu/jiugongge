@@ -1721,6 +1721,7 @@ public final class ServiceTest {
         ime.onDestroy();
         check(ime.clipboard.listener == null && android.os.Handler.pending == null, "销毁服务解绑剪贴板和定时器");
         testAutoUpperOff();
+        GuideChecks.run();
         CorrectionServiceChecks.run(args[0]);
         System.out.println("ServiceTest passed=" + count);
     }

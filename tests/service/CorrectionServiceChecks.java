@@ -32,6 +32,7 @@ final class CorrectionServiceChecks {
         ime.onCreateInputView();
         if (!Rime.open(root, true)) throw new AssertionError("真实服务测试引擎启动失败");
         int cases = 0;
+        List<String> frozen = Files.readAllLines(Path.of("tests/candidates-0.1.37.sha256"));
         // Frozen on 0.1.36 before any personal fixtures. Include all folded words and ordered groups.
         java.security.MessageDigest baseline = java.security.MessageDigest.getInstance("SHA-256");
         for (String line : Files.readAllLines(Path.of("tests/accuracy-0.1.34.tsv"))) {
@@ -41,6 +42,10 @@ final class CorrectionServiceChecks {
             // An unchanged folded bar deliberately skips redrawing after the supplement.
             String folded = String.join("\n", Keyboard.shown);
             tap("候选切换");
+            String fingerprint = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(
+                    (folded + "\n" + Keyboard.more.groups + "\n" + String.join("\n", Keyboard.expandedWords))
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            check(fingerprint.equals(frozen.get(cases)), "关闭学习逐条对照 0.1.37 全候选 #" + (cases + 1));
             baseline.update((folded + "\n" + Keyboard.more.groups + "\n")
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
             tap("候选切换");
@@ -109,6 +114,7 @@ final class CorrectionServiceChecks {
             tap("空格");
             check("你好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), code + " 模拟救援空格整串上屏");
         }
+        FrequencyChecks.run();
         PersonalWordChecks.run();
         LongInputChecks.run();
         Rime.closeSession();

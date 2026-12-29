@@ -34,6 +34,17 @@ final class LocalTexts {
         // Pinned first, then recent. The last unpinned item is the eviction target.
         private final List<Entry> items = new ArrayList<>();
 
+        // Both main-thread entry points must clear the live cache as well as the file.
+        private static java.lang.ref.WeakReference<History> active = new java.lang.ref.WeakReference<>(null);
+        static History shared(SharedPreferences store) {
+            History history = active.get();
+            if (history == null || history.store != store) {
+                history = new History(store);
+                active = new java.lang.ref.WeakReference<>(history);
+            }
+            return history;
+        }
+
         History(SharedPreferences store) {
             this.store = store;
             int n = Math.min(LIMIT, store.getInt("count", 0));

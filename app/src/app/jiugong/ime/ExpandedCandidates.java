@@ -28,6 +28,32 @@ final class ExpandedCandidates {
 
     private ExpandedCandidates() {}
 
+    // Display-only projection. Keep the worker result and consumption offsets untouched.
+    static ExpandedCandidates display(ExpandedCandidates source, Map<String, List<String>> original,
+                                      Map<String, String> replacements) {
+        ExpandedCandidates copy = new ExpandedCandidates();
+        if (source != null) {
+            copy.extraEnds.putAll(source.extraEnds);
+            copy.corrections = source.corrections;
+            copy.edits = source.edits;
+            copy.correctionsFolded = source.correctionsFolded;
+            copy.promote = source.promote;
+            copy.customExact = source.customExact;
+            copy.customInitials = source.customInitials;
+        }
+        original.forEach((key, group) -> {
+            List<String> reordered = null;
+            for (int i = 0; i < group.size(); i++) {
+                String replacement = replacements.get(group.get(i));
+                if (replacement == null) continue;
+                if (reordered == null) reordered = new ArrayList<>(group);
+                reordered.set(i, replacement);
+            }
+            copy.groups.put(key, reordered == null ? group : reordered);
+        });
+        return copy;
+    }
+
     // Project a worker result without modifying the original or feeding personal data to Rime.
     // Also used before the supplement arrives, so even an immediate tap consumes the full code.
     static ExpandedCandidates personalize(Composition c, String[] primary, ExpandedCandidates source,

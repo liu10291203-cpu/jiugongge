@@ -50,8 +50,39 @@ final class CandidatePins {
 
     private void update(SharedPreferences.Editor editor, String code, List<String> next) {
         String key = index(code);
+        write(editor, key, next);
+    }
+
+    private static void write(SharedPreferences.Editor editor, String key, List<String> next) {
         if (next.isEmpty()) editor.remove(key);
         else editor.putString(key, String.join("\n", next));
+    }
+
+    // This store also holds words and hidden entries. Never interpret their keys as pins.
+    private Map<String, List<String>> byHash() {
+        Map<String, List<String>> found = new HashMap<>();
+        for (Map.Entry<String, ?> e : store.getAll().entrySet()) {
+            String key = e.getKey();
+            if (key != null && key.matches("[0-9a-fA-F]{64}") && e.getValue() instanceof String) {
+                List<String> words = new ArrayList<>(Arrays.asList(((String) e.getValue()).split("\n")));
+                words.removeIf(String::isEmpty);
+                found.put(key, words);
+            }
+        }
+        return found;
+    }
+
+    Set<String> all() {
+        Set<String> result = new TreeSet<>();
+        for (List<String> words : byHash().values()) result.addAll(words);
+        return result;
+    }
+
+    void removeEverywhere(String word) {
+        SharedPreferences.Editor editor = store.edit();
+        for (Map.Entry<String, List<String>> e : byHash().entrySet())
+            if (e.getValue().removeIf(word::equals)) write(editor, e.getKey(), e.getValue());
+        editor.apply();
     }
 
     static boolean needsSupplement(Composition request, String[] primary, List<String> pins) {

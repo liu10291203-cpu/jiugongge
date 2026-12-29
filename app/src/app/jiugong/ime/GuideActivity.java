@@ -16,26 +16,68 @@ import static android.view.ViewGroup.LayoutParams.*;
 
 public final class GuideActivity extends Activity {
     static final String OVERVIEW =
-            "点 1 分词，长按 1 输入 1。点 0 输入 0。长按九键 2–9，左右滑选大写字母、数字或小写字母，默认选数字。滑出选择带上下边界松手取消。\n"
-            + "拼音时选小写锁定一个字母，选大写或数字会转换整串。大写和数字状态下点键续写，选小写只加一个字母。点候选或按空格上屏原文，上屏后退格只删一个字符。\n"
-            + "点 123 进数字页，可直输数字、小数点和半角冒号。左列直接点 +、−、×、÷，上下滑动找更多运算符。电话框可直接点 *、#、+、-。点「返回」回原页。\n"
-            + "中文页左列上下滑动找标点或音节。没在拼字时，长按左列的「 或 『 输入成对括号（）或【】，长按 」 或 』 输入右括号。\n"
-            + "没在拼字时，左右滑动空格移动光标。\n"
-            + "用超级简拼，按 64 可选「你好」。\n"
-            + "横滑查看已输拼音，点拼音改切分。点候选或按空格选词后，在同一输入框原位置立即按退格恢复拼音。移动光标、改变选区或无法确认位置时只做普通退格。\n"
-            + "长按候选词会打开菜单，再点「置顶」「取消置顶」或「隐藏此词」。★ 和隐藏只对当前编码生效。可在引导页恢复隐藏的词。\n"
-            + "英文页长按字母，滑选大写、角标或小写，松手直接输入，Shift 状态不变。\n"
-            + "英文页双击 Shift 锁定大写，再点解除。普通文本框从中文页点「中/英」进入临时英文，输入字母后按空格回中文。地址、网址等直输框不会自动返回。\n"
-            + "符号页「最近使用」只收录普通文本框中从符号页成功输入的符号。直输框不显示旧项，也不记录。\n"
-            + "空闲时，在键盘顶栏打开剪贴板或常用语。工具菜单可分别清除剪贴板历史和最近符号。";
+            "打字更快\n"
+            + "点 1 分词，长按 1 输入 1 → 分开音节或输入数字。\n"
+            + "按 64 → 用超级简拼选「你好」。\n"
+            + "横滑拼音 → 查看已输拼音。\n"
+            + "点拼音 → 改切分。\n"
+            + "点候选或按空格 → 选词上屏。\n"
+            + "在同一输入框原位置立即按退格 → 退格恢复拼音。\n"
+            + "移动光标、改变选区或无法确认位置 → 只做普通退格。\n"
+            + "点联想词 → 接着输入。\n"
+            + "空闲时点键盘顶栏 → 打开剪贴板或常用语。\n"
+            + "打开工具菜单 → 分别清除剪贴板历史和最近符号。\n"
+            + "点右上角「收起」 → 隐藏键盘。\n\n"
+            + "输入字母和数字\n"
+            + "点 0 → 输入 0。\n"
+            + "长按九键 2–9，左右滑 → 选大写字母、数字或小写字母，默认选数字。\n"
+            + "滑出选择带上下边界松手 → 取消选择。\n"
+            + "拼音时选小写 → 锁定一个字母。\n"
+            + "拼音时选大写或数字 → 转换整串。\n"
+            + "大写和数字状态下点键 → 续写，选小写只加一个字母。\n"
+            + "大写和数字状态下点候选或按空格 → 上屏原文，随后退格只删一个字符。\n"
+            + "点 123 → 进数字页直输数字、小数点和半角冒号。\n"
+            + "点数字页左列 → 输入 +、−、×、÷。\n"
+            + "上下滑动数字页左列 → 找更多运算符。\n"
+            + "电话框点对应键 → 直接输入 *、#、+、-。\n"
+            + "点数字页「返回」 → 回原页。\n"
+            + "英文页长按字母，滑选大写、角标或小写 → 松手直接输入，Shift 状态不变。\n"
+            + "英文页双击 Shift 锁定大写 → 再点解除。\n"
+            + "普通文本框从中文页点「中/英」 → 进入临时英文，输入字母后按空格回中文。\n"
+            + "地址、网址等直输框按空格 → 不自动返回中文。\n\n"
+            + "找标点和符号\n"
+            + "中文页左列上下滑动 → 找标点或音节。\n"
+            + "没在拼字时长按左列的「 或 『 → 输入成对括号（）或【】。\n"
+            + "没在拼字时长按 」 或 』 → 输入右括号。\n"
+            + "点「符号」 → 进入符号页。\n"
+            + "普通文本框从符号页成功输入 → 收录到「最近使用」。\n"
+            + "直输框不显示旧项 → 输入符号也不记录。\n\n"
+            + "改候选\n"
+            + "长按候选词会打开菜单 → 点「置顶」「取消置顶」或「隐藏此词」。\n"
+            + "置顶 ★ 或隐藏 → 只对当前编码生效。\n"
+            + "打开「已隐藏的词」 → 逐条恢复。\n"
+            + "在「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
+            + "移动光标\n"
+            + "没在拼字时左右滑动空格 → 移动光标。";
+    private static final String VERSION = "版本 0.1.38  ·  39";
+    private enum Screen {
+        HOME(""), SETUP("启用与切换"), LEARNING("词频学习"), PHRASES("常用语"),
+        WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用技巧"), ABOUT("关于");
+        final String title;
+        Screen(String title) { this.title = title; }
+    }
+
     private Style s;
-    private LinearLayout page;
-    private TextView enable, status;
-    private LinearLayout phraseRows, wordRows, hiddenRows;
+    private ScrollView scroll;
+    private LinearLayout page, phraseRows, wordRows, hiddenRows;
+    private Screen current = Screen.HOME;
+    private GuideStatus status;
     private PersonalWords personal;
-    private SharedPreferences candidates;
+    private CandidatePins pins;
+    private SharedPreferences candidates, settings;
     private final SharedPreferences.OnSharedPreferenceChangeListener hiddenChanged = (prefs, key) -> {
-        if (PersonalWords.HIDDEN.equals(key)) renderHidden();
+        if (current == Screen.HIDDEN) renderHidden();
+        else if (current == Screen.PINS || current == Screen.HOME) render();
     };
     private PersonalWords.Readings readings;
     private LocalTexts.Phrases phrases;
@@ -43,7 +85,7 @@ public final class GuideActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         s = new Style(this);
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
@@ -52,59 +94,235 @@ public final class GuideActivity extends Activity {
         });
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setGravity(Gravity.CENTER);
-        page.setPadding(s.dp(26), s.dp(36), s.dp(26), s.dp(36));
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.setPadding(s.dp(18), s.dp(24), s.dp(18), s.dp(24));
         scroll.addView(page, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.mark);
-        page.addView(icon, s.dp(76), s.dp(76));
-        add(s.text(getString(R.string.app_name), 28, s.ink()), 20);
-        status = s.text("", 15, s.muted());
-        add(status, 9);
-        enable = button("1　启用输入法", s.accent(), s.onAccent());
+        candidates = getSharedPreferences("candidate_pins", MODE_PRIVATE);
+        settings = getSharedPreferences("settings", MODE_PRIVATE);
+        personal = new PersonalWords(candidates);
+        pins = new CandidatePins(candidates);
+        phrases = new LocalTexts.Phrases(getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE));
+        if (saved != null) current = Screen.valueOf(saved.getString("screen", Screen.HOME.name()));
+        setContentView(scroll);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putString("screen", current.name());
+        super.onSaveInstanceState(out);
+    }
+
+    private int learnedPage;
+    private void open(Screen screen) {
+        learnedPage = 0;
+        current = screen;
+        render();
+        scroll.scrollTo(0, 0);
+    }
+
+    @Override public void onBackPressed() {
+        if (current == Screen.HOME) super.onBackPressed();
+        else open(Screen.HOME);
+    }
+
+    private void render() {
+        page.removeAllViews();
+        phraseRows = wordRows = hiddenRows = null;
+        if (current != Screen.HOME) {
+            LinearLayout bar = new LinearLayout(this);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            action(bar, "‹ 返回", s.accent(), v -> open(Screen.HOME));
+            TextView title = s.text(current.title, 21, s.ink());
+            title.setGravity(Gravity.START);
+            title.setPadding(s.dp(12), 0, 0, 0);
+            bar.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+            add(bar, 0);
+        }
+        switch (current) {
+            case HOME: home(); break;
+            case SETUP: setup(); break;
+            case PHRASES: phraseRows = section(); renderPhrases(); break;
+            case WORDS: wordRows = section(); renderWords(); break;
+            case HIDDEN: hiddenRows = section(); renderHidden(); break;
+            case PINS: renderPins(); break;
+            case LEARNING: learning(); break;
+            case TIPS: tips(); break;
+            case ABOUT: about(); break;
+        }
+    }
+
+    private TextView left(String text, int size, int color) {
+        TextView label = s.text(text, size, color);
+        label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        label.setIncludeFontPadding(true);
+        return label;
+    }
+
+    private void group(String label) { add(left(label, 14, s.accent()), 22); }
+
+    private void menu(Screen screen, String detail) {
+        boolean top = screen == Screen.SETUP;
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(s.key(s.keySurface(), 14));
+        row.setPadding(s.dp(14), s.dp(12), s.dp(12), s.dp(12));
+        row.setMinimumHeight(s.dp(top ? 76 : 56));
+        if (top) {
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(R.drawable.mark);
+            row.addView(icon, s.dp(38), s.dp(38));
+        }
+        TextView title = left(top ? getString(R.string.app_name) : screen.title, top ? 18 : 16, s.ink());
+        if (top) title.setPadding(s.dp(8), 0, 0, 0);
+        row.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        TextView value = s.text(detail + "  ›", 14, top ? s.accent() : s.muted());
+        value.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        value.setMaxWidth(s.dp(128));
+        value.setIncludeFontPadding(true);
+        row.addView(value, WRAP_CONTENT, WRAP_CONTENT);
+        row.setOnClickListener(v -> open(screen));
+        add(row, top ? 0 : 5);
+    }
+
+    private Switch toggle(String label, boolean checked) {
+        Switch control = new Switch(this);
+        control.setText(label);
+        control.setTextSize(16);
+        control.setTextColor(s.ink());
+        control.setMinHeight(s.dp(56));
+        control.setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(10));
+        control.setBackground(s.key(s.keySurface(), 14));
+        control.setChecked(checked);
+        add(control, 5);
+        return control;
+    }
+
+    private void home() {
+        menu(Screen.SETUP, status.label);
+        if (status.enableStep()) enableButton();
+        if (status.switchStep()) switchButton();
+        group("输入设置");
+        toggle("句首自动大写", settings.getBoolean("auto_upper", true))
+                .setOnCheckedChangeListener((button, checked) ->
+                        settings.edit().putBoolean("auto_upper", checked).apply());
+        menu(Screen.LEARNING, learningEnabled() ? "已开启" : "已关闭");
+        group("我的内容");
+        menu(Screen.PHRASES, phrases.size() + " 条");
+        menu(Screen.WORDS, personal.words().size() + " 条");
+        menu(Screen.HIDDEN, personal.hidden().size() + " 条");
+        menu(Screen.PINS, pins.all().size() + " 条");
+        group("帮助");
+        menu(Screen.TIPS, "");
+        menu(Screen.ABOUT, "");
+        add(s.text(VERSION, 13, s.muted()), 22);
+    }
+
+    private void enableButton() {
+        TextView enable = button(status.enableStep() ? "1　启用输入法" : "管理已启用的输入法",
+                status.enableStep() ? s.accent() : s.guideSecondary(),
+                status.enableStep() ? s.onAccent() : s.accent());
         enable.setOnClickListener(v -> {
             try { startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); }
             catch (ActivityNotFoundException e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
         });
-        add(enable, 38);
-        TextView pick = button("2　切换到九宫格", s.guideSecondary(), s.accent());
+        add(enable, 12);
+    }
+
+    private void switchButton() {
+        TextView pick = button("2　切换到九宫格", status.enableStep() ? s.guideSecondary() : s.accent(),
+                status.enableStep() ? s.accent() : s.onAccent());
         pick.setOnClickListener(v -> getSystemService(InputMethodManager.class).showInputMethodPicker());
-        add(pick, 12);
-        TextView note = s.text("在系统设置中打开「九宫格输入法」，再返回这里切换。键盘右上角的「收起」可隐藏键盘。"
-                + "\n点「符号」进入符号页。点联想词可接着输入。", 15, s.muted());
-        note.setGravity(Gravity.START);
-        note.setLineSpacing(s.dp(4),1);
-        add(note, 22);
-        add(s.text("功能速览", 18, s.ink()), 22);
-        TextView overview = s.text(OVERVIEW, 15, s.muted());
-        overview.setGravity(Gravity.START);
-        overview.setLineSpacing(s.dp(4), 1);
-        add(overview, 10);
-        Switch autoUpper = new Switch(this);
-        autoUpper.setText("句首自动大写");
-        autoUpper.setTextSize(15);
-        autoUpper.setTextColor(s.ink());
-        autoUpper.setChecked(getSharedPreferences("settings", MODE_PRIVATE)
-                .getBoolean("auto_upper", true));
-        autoUpper.setOnCheckedChangeListener((button, checked) ->
-                getSharedPreferences("settings", MODE_PRIVATE).edit()
-                        .putBoolean("auto_upper", checked).apply());
-        add(autoUpper, 8);
-        TextView privacy = s.text("剪贴板只在普通文本框输入且键盘可见时收录新复制的文字，跳过系统标记为敏感的内容。本机最多保留 20 条，未置顶的记录满 24 小时清除。", 14, s.muted());
-        privacy.setGravity(Gravity.START);
-        add(privacy, 12);
-        phrases = new LocalTexts.Phrases(getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE));
-        phraseRows = new LinearLayout(this);
-        phraseRows.setOrientation(LinearLayout.VERTICAL);
-        add(phraseRows, 24);
-        renderPhrases();
-        candidates = getSharedPreferences("candidate_pins", MODE_PRIVATE);
-        personal = new PersonalWords(candidates);
-        wordRows = section();
-        hiddenRows = section();
-        renderWords();
-        add(s.text("版本 0.1.37  ·  38", 13, s.muted()), 36);
-        setContentView(scroll);
+        add(pick, 10);
+    }
+
+    private void setup() {
+        group(status.label);
+        enableButton();
+        switchButton();
+        add(left("在系统设置中打开「九宫格输入法」，再返回这里切换。键盘右上角的「收起」可隐藏键盘。"
+                + "\n点「符号」进入符号页。点联想词可接着输入。", 15, s.muted()), 18);
+    }
+
+    private void tips() {
+        for (String block : OVERVIEW.split("\n\n")) {
+            String[] lines = block.split("\n");
+            group(lines[0]);
+            for (int i = 1; i < lines.length; i++) add(left(lines[i], 15, s.ink()), 12);
+        }
+    }
+
+    private void renderPins() {
+        LinearLayout rows = section();
+        java.util.Set<String> entries = pins.all();
+        if (entries.isEmpty()) note(rows, "还没有置顶的词。");
+        else note(rows, "取消后，这个词在所有编码下都不再置顶。");
+        for (String word : entries) {
+            LinearLayout row = textRow(rows, word);
+            action(row, "取消置顶", s.accent(), v -> pins.removeEverywhere(word));
+        }
+    }
+
+    private boolean learningEnabled() { return settings.getBoolean(WordFrequency.ENABLED, false); }
+
+    private void learning() {
+        WordFrequency data = WordFrequency.get(getNoBackupFilesDir());
+        toggle("词频学习", learningEnabled()).setOnCheckedChangeListener((button, checked) ->
+                settings.edit().putBoolean(WordFrequency.ENABLED, checked).apply());
+        add(left("默认关闭。仅在本机保存常选词、完整拼音和选中次数，不存句子和上下文。"
+                + "全拼点选非首选词满 3 次后可前移，首选不变。关闭后暂停记录和排序，保留已学词。", 15, s.muted()), 12);
+        List<WordFrequency.Entry> entries = data.entries();
+        group("已学 " + entries.size() + " 条");
+        if (entries.isEmpty()) {
+            add(left("还没有学过的词。", 15, s.muted()), 12);
+            return;
+        }
+        confirm("全部清空", () -> {
+            data.clear();
+            open(Screen.LEARNING);
+        });
+        // Keep view creation bounded even with a full store at large font scales.
+        int perPage = 50;
+        int last = (entries.size() - 1) / perPage;
+        learnedPage = Math.min(learnedPage, last);
+        if (last > 0) {
+            LinearLayout nav = new LinearLayout(this);
+            nav.setGravity(Gravity.CENTER_VERTICAL);
+            if (learnedPage > 0) action(nav, "上一页", s.accent(), v -> { learnedPage--; render(); });
+            nav.addView(s.text((learnedPage + 1) + " / " + (last + 1), 14, s.muted()),
+                    new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+            if (learnedPage < last) action(nav, "下一页", s.accent(), v -> { learnedPage++; render(); });
+            add(nav, 8);
+        }
+        LinearLayout rows = section();
+        int start = learnedPage * perPage;
+        for (int i = start; i < Math.min(start + perPage, entries.size()); i++) {
+            WordFrequency.Entry entry = entries.get(i);
+            LinearLayout row = textRow(rows, entry.word + "  ·  " + entry.count + " 次\n" + entry.reading);
+            action(row, "删除", s.muted(), v -> {
+                data.delete(entry.key);
+                render();
+            });
+        }
+    }
+
+    private void confirm(String label, Runnable clear) {
+        TextView row = button(label, s.keySurface(), s.accent());
+        row.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(label + "？")
+                .setNegativeButton("取消", null).setPositiveButton("清除", (dialog, which) -> {
+                    clear.run();
+                    Toast.makeText(this, "已" + label, Toast.LENGTH_SHORT).show();
+                }).show());
+        add(row, 10);
+    }
+
+    private void about() {
+        group(getString(R.string.app_name));
+        add(left(VERSION, 14, s.muted()), 8);
+        add(left("离线运行，不申请任何权限。默认不记录选词，学习可选、只存本机。", 15, s.ink()), 12);
+        group("剪贴板隐私");
+        add(left("剪贴板只在普通文本框输入且键盘可见时收录新复制的文字，跳过系统标记为敏感的内容。本机最多保留 20 条，未置顶的记录满 24 小时清除。", 15, s.ink()), 10);
+        confirm("清除剪贴板历史", () -> LocalTexts.History.shared(
+                getSharedPreferences(LocalTexts.CLIPS, MODE_PRIVATE)).clear());
+        confirm("清除最近符号", () -> RecentSymbols.clear(getSharedPreferences("symbols", MODE_PRIVATE)));
     }
 
     private LinearLayout section() {
@@ -119,13 +337,13 @@ public final class GuideActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         TextView title = s.text(label, 17, s.ink());
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        header.addView(title, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        header.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         if (create) {
             TextView plus = button("新增", s.guideSecondary(), s.accent());
             plus.setOnClickListener(v -> editWord(-1, null));
-            header.addView(plus, s.dp(76), MATCH_PARENT);
+            header.addView(plus, s.dp(76), WRAP_CONTENT);
         }
-        rows.addView(header, MATCH_PARENT, s.dp(48));
+        rows.addView(header, MATCH_PARENT, WRAP_CONTENT);
     }
 
     private TextView note(LinearLayout rows, String message) {
@@ -167,10 +385,14 @@ public final class GuideActivity extends Activity {
     }
 
     private LinearLayout wordRow(LinearLayout rows, PersonalWords.Entry entry) {
+        return textRow(rows, entry.word + "\n" + entry.reading);
+    }
+
+    private LinearLayout textRow(LinearLayout rows, String text) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(s.dp(60));
-        TextView label = s.text(entry.word + "\n" + entry.reading, 16, s.ink());
+        TextView label = left(text, 16, s.ink());
         label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         label.setPadding(0, s.dp(8), 0, s.dp(8));
         row.addView(label, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
@@ -181,7 +403,11 @@ public final class GuideActivity extends Activity {
     private void action(LinearLayout row, String label, int color, View.OnClickListener listener) {
         TextView button = s.text(label, 15, color);
         button.setOnClickListener(listener);
-        row.addView(button, s.dp(54), s.dp(48));
+        button.setMinHeight(s.dp(48));
+        button.setIncludeFontPadding(true);
+        button.setMaxWidth(s.dp(100));
+        button.setMinWidth(s.dp(58));
+        row.addView(button, WRAP_CONTENT, WRAP_CONTENT);
     }
 
     private EditText field(LinearLayout rows, String hint) {
@@ -264,27 +490,27 @@ public final class GuideActivity extends Activity {
         String title = "常用语  " + phrases.size() + " / " + LocalTexts.Phrases.LIMIT;
         TextView count = s.text(title, 17, s.ink());
         count.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        header.addView(count, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        header.addView(count, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         TextView create = button("新增", s.guideSecondary(), s.accent());
         boolean room = phrases.size() < LocalTexts.Phrases.LIMIT;
         create.setEnabled(room);
         create.setAlpha(room ? 1f : 0.5f);
         create.setOnClickListener(v -> editPhrase(-1));
-        header.addView(create, s.dp(76), MATCH_PARENT);
-        phraseRows.addView(header, MATCH_PARENT, s.dp(48));
+        header.addView(create, s.dp(76), WRAP_CONTENT);
+        phraseRows.addView(header, MATCH_PARENT, WRAP_CONTENT);
 
         for (int i = 0; i < phrases.size(); i++) {
             int index = i;
             LinearLayout row = new LinearLayout(this);
             TextView text = s.text(phrases.text(i), 16, s.ink());
             text.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            text.setMaxLines(2);
-            text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            text.setPadding(0, s.dp(8), 0, s.dp(8));
             text.setOnClickListener(v -> editPhrase(index));
-            row.addView(text, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+            row.addView(text, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
             TextView edit = s.text("编辑", 15, s.accent());
             edit.setOnClickListener(v -> editPhrase(index));
-            row.addView(edit, s.dp(54), MATCH_PARENT);
+            edit.setMinHeight(s.dp(48));
+            row.addView(edit, s.dp(62), WRAP_CONTENT);
             TextView remove = s.text("删除", 15, s.muted());
             remove.setOnClickListener(v -> new AlertDialog.Builder(this)
                     .setTitle("删除这条常用语？").setNegativeButton("取消", null)
@@ -292,8 +518,11 @@ public final class GuideActivity extends Activity {
                         phrases.delete(index);
                         renderPhrases();
                     }).show());
-            row.addView(remove, s.dp(54), MATCH_PARENT);
-            phraseRows.addView(row, MATCH_PARENT, s.dp(60));
+            remove.setMinHeight(s.dp(48));
+            row.addView(remove, s.dp(62), WRAP_CONTENT);
+            row.setMinimumHeight(s.dp(60));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            phraseRows.addView(row, MATCH_PARENT, WRAP_CONTENT);
         }
     }
 
@@ -331,12 +560,13 @@ public final class GuideActivity extends Activity {
     private TextView button(String text, int bg, int fg) {
         TextView v = s.text(text, 17, fg);
         v.setBackground(s.key(bg, 15));
+        v.setIncludeFontPadding(true);
         v.setMinHeight(s.dp(56));
         return v;
     }
 
     private void add(View view, int space) {
-        int max = getResources().getDisplayMetrics().widthPixels - s.dp(52);
+        int max = getResources().getDisplayMetrics().widthPixels - s.dp(36);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.min(max, s.dp(400)), WRAP_CONTENT);
         p.topMargin = s.dp(space);
         page.addView(view, p);
@@ -351,11 +581,27 @@ public final class GuideActivity extends Activity {
         super.onResume();
         // The same IME can hide a candidate while editing a word on this page.
         candidates.registerOnSharedPreferenceChangeListener(hiddenChanged);
-        renderHidden();
-        boolean on = false;
+        status = readStatus();
+        render();
+    }
+
+    private GuideStatus readStatus() {
+        String id = null;
         for (InputMethodInfo info : getSystemService(InputMethodManager.class).getEnabledInputMethodList())
-            if (getPackageName().equals(info.getPackageName())) on = true;
-        status.setText(on ? "已启用，可在系统列表中切换" : "离线九键拼音  ·  尚未启用");
-        enable.setText(on ? "管理已启用的输入法" : "1　启用输入法");
+            if (getPackageName().equals(info.getPackageName())) id = info.getId();
+        return GuideStatus.of(id, Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.DEFAULT_INPUT_METHOD));
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        // The input picker can close without restarting the activity.
+        if (focused && (current == Screen.HOME || current == Screen.SETUP)) {
+            GuideStatus next = readStatus();
+            if (status != next) {
+                status = next;
+                render();
+            }
+        }
     }
 }

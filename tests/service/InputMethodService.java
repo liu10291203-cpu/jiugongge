@@ -37,6 +37,14 @@ public class InputMethodService {
         return handlesAction;
     }
     public static final int MODE_PRIVATE = 0;
+    private File noBackup;
+    public File getNoBackupFilesDir() {
+        try {
+            if (noBackup == null) noBackup = java.nio.file.Files.createTempDirectory(
+                    new File("build/test-output/service").toPath(), "private-").toFile();
+            return noBackup;
+        } catch (IOException e) { throw new AssertionError(e); }
+    }
     public final ClipboardManager clipboard = new ClipboardManager();
     private final java.util.Map<String,SharedPreferences> files = new java.util.HashMap<>();
     public SharedPreferences getSharedPreferences(String name, int mode) {

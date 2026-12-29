@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.37-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.38-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='38' versionName='0.1.37'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='39' versionName='0.1.38'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -69,6 +69,41 @@ service_source = Path("app/src/app/jiugong/ime/JiugongService.java").read_text()
 style_source = Path("app/src/app/jiugong/ime/Style.java").read_text()
 theme_source = Path("app/src/app/jiugong/ime/ThemeColors.java").read_text()
 guide_source = Path("app/src/app/jiugong/ime/GuideActivity.java").read_text()
+frequency = Path("app/src/app/jiugong/ime/WordFrequency.java").read_text()
+check(all("WordFrequency.get(getNoBackupFilesDir())" in src and "getBoolean(WordFrequency.ENABLED, false)" in src
+          for src in (guide_source, service_source)) and "int type = info == null ? 0 : info.inputType;" in service_source
+      and "EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING" in service_source,
+      "同一私有免备份目录、升级默认关闭、会话重新判断禁止学习")
+check("newSingleThreadExecutor" in frequency and "AtomicFile" in frequency
+      and "data.writeUTF(row.getKey())" in frequency and "data.writeInt(row.getValue())" in frequency
+      and all(x not in frequency for x in ["Log.", "System.out", "currentTimeMillis", "packageName", "EditorInfo"]),
+      "学习文件串行异步原子写，仅包含词音和计数")
+check(all(x in guide_source for x in ['已开启', '已关闭', '默认关闭', '不存句子和上下文', 'confirm("全部清空"',
+         'data.entries()', 'data.delete(entry.key)', 'data.clear()', 'entry.reading', 'entry.count'])
+      and all("默认不记录选词，学习可选、只存本机" in src for src in (guide_source, Path("build/README.md").read_text())),
+      "学习子页开关、列表、逐条删除与确认清空，隐私说明同步")
+home = guide_source.split('private void home() {')[1].split('\n    }', 1)[0]
+check('Settings.Secure.DEFAULT_INPUT_METHOD' in guide_source and 'getEnabledInputMethodList()' in guide_source
+      and 'onWindowFocusChanged' in guide_source and 'status = readStatus();' in guide_source
+      and 'status.enableStep()' in home and 'status.switchStep()' in home and 'menu(Screen.SETUP' in home,
+      "首页整行打开启用页，恢复及选择器返回刷新三档状态")
+check(home.count('menu(Screen.') == 8 and 'note(' not in home and 'OVERVIEW' not in home
+      and 'toggle("句首自动大写"' in home and 'putBoolean("auto_upper", checked).apply()' in home
+      and all(item in home for item in ['phrases.size()', 'personal.words().size()', 'personal.hidden().size()',
+                                       'pins.all().size()', 'VERSION']) and 'open(Screen.HOME)' in guide_source,
+      "八个菜单入口、行内开关、四个真实计数和底部版本，子页可返回")
+check('new ScrollView(this)' in guide_source and 'setOnApplyWindowInsetsListener' in guide_source
+      and 'setEllipsize' not in guide_source and 'setMaxLines' not in guide_source.replace('field.setMaxLines(6)', '')
+      and not re.search(r'addView\(\w+, MATCH_PARENT, s.dp', guide_source)
+      and 'row.setMinimumHeight' in guide_source, "引导页留系统内边距、可滚动，行高随文字增长")
+check(all(term in guide_source for term in ('打字更快','输入字母和数字','找标点和符号','改候选','移动光标',
+        '默认选数字','滑出选择带上下边界','转换整串','锁定一个字母','只删一个字符','输入右括号',
+        'Shift 状态不变','工具菜单','直输框按空格','移动光标、改变选区','只对当前编码生效')),
+      "五组使用技巧保留长按、滑选、退格条件及编码范围")
+check(all(term in guide_source for term in ('最多保留 20 条','满 24 小时','系统标记为敏感','键盘可见',
+      'confirm("清除剪贴板历史"', 'confirm("清除最近符号"', 'setNegativeButton("取消", null).setPositiveButton("清除"',
+      'clear.run();', 'Toast.makeText')) and all('LocalTexts.History.shared(' in src and 'RecentSymbols.clear(' in src
+      for src in [guide_source, service_source]), "关于页隐私、取消无动作、二次确认后复用键盘清除逻辑并反馈")
 check('n == 1 ? "分词" : Integer.toString(n)' in keyboard_source
       and 'String[] keys = {"分词", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"}' in keyboard_source
       and 'fitted("符号", KeyboardGrid.LABEL_SP, s.ink()), 0, 3, s.alt(), "符号"' in keyboard_source and 'composition.separate()' in service_source,
@@ -218,9 +253,9 @@ check('String label = "回车".equals(action) ? enterLabel : "返回"' in number
       and 'board.key(fitted(label, KeyboardGrid.LABEL_SP, s.ink()), col, row, s.alt(), action)' in numbers
       and 'switchMode(numberReturnMode)' in service_source,
       "灰底返回键文字固定且按来路返回，场景回车仅占一格")
-check('InputPolicy.numeric(info.inputType) ? Mode.NUMBERS' in service_source
+check('InputPolicy.numeric(type) ? Mode.NUMBERS' in service_source
       and 'TYPE_CLASS_PHONE' in Path('app/src/app/jiugong/ime/InputPolicy.java').read_text()
-      and 'phone = InputPolicy.phone(info.inputType)' in service_source
+      and 'phone = InputPolicy.phone(type)' in service_source
       and 'symbolCategory, recentSymbols, phone)' in service_source
       and numbers.count('phone') == 2,
       "电话类型传入共用数字页，只影响滚动左列")
@@ -562,9 +597,9 @@ check('more == null ? c.groups(visibleWords) : more.groups' in refill
       and 'for (List<String> group : CandidatePins.groups(groups, pins))' in refill
       and 'for (String word : group)' in refill and 'flow.add(v, firstInGroup)' in refill
       and 'v.setOnClickListener(button -> listener.key("词/" + word))' in refill and 'bindPin(v, word, pins)' in refill
-      and 'chinese = InputPolicy.chineseAllowed(info.inputType)' in service_source
+      and 'chinese = InputPolicy.chineseAllowed(type)' in service_source
       and 'if (chinese && mode == Mode.PINYIN && !composition.empty() && (Arrays.asList(words).contains(word)' in service_source
-      and 'expanded.extraEnds.containsKey(word)' in service_source and 'else commitCandidate(word)' in service_source,
+      and 'expanded.extraEnds.containsKey(word)' in service_source and 'else commitCandidate(word, true)' in service_source,
       "展开分组按序绑定上屏和长按置顶，保留直输框限制及补查候选校验")
 check('CandidateBox.Flow' in flow_source and 'child.getMeasuredWidth()' in flow_source
       and 'CandidateBox.MIN_WORD_DP' in keyboard_source and 'MeasureSpec.AT_MOST' in flow_source and 'GRID_COLUMNS' not in keyboard_source,
@@ -631,7 +666,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.37  ·  38".encode() in dex, "引导页版本已同步打包")
+    check("版本 0.1.38  ·  39".encode() in dex, "引导页版本已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     check(all(part in overview and part.encode() in dex for part in (
           "点 123", "直输数字", "半角冒号", "电话框", "左列上下滑动", "长按左列的「", "双击 Shift 锁定大写",
@@ -645,7 +680,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "新版速览、滚动视图与置顶实现入包，无旧波形或长按 0 动作")
     check(all(s.encode() in dex for s in ("功能速览", "长按九键", "左右滑动空格", "超级简拼", "64", "你好",
               "剪贴板", "常用语", "点拼音", "退格恢复", "临时英文"))
-          and 'GuideActivity.OVERVIEW' in keyboard_source and 's.text(OVERVIEW' in guide_source,
+          and 'GuideActivity.OVERVIEW' in keyboard_source and 'OVERVIEW.split(' in guide_source,
           "引导页与键盘菜单共用简洁功能速览")
     check('3, 6, s.englishFunction(), "回车"' in english_bottom and 'bindKey(key, bg, action)' in english
           and 'bindKey(v, bg, action)' in keyboard_source

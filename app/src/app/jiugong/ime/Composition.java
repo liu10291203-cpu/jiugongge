@@ -646,6 +646,36 @@ final class Composition {
         return result.length() == 0 ? null : new Match(result.toString(), position);
     }
 
+    // Strictly one whole dictionary entry. Unlike display(), never assemble a sentence
+    // or accept an untyped suffix. The end must be the span consumeCandidate will use.
+    String frequencyKey(String word, ExpandedCandidates more) {
+        if (isLiteral() || inFallback() || word.isEmpty() || word.length() > 6 || !commonHan(word)
+                || isInitialWord(word)) return null;
+        List<String> choices = readings.get(word);
+        if (choices == null) return null;
+        Integer extra = more == null ? null : more.extraEnds.get(word);
+        String unique = null;
+        for (String spelling : choices) {
+            int end = advance(spelling, 0, 0);
+            if (end <= 0) continue;
+            // A competing completion or another possible partial consumption is ambiguous.
+            if (unique != null || (extra != null && end != extra)) return null;
+            int at = 0;
+            for (int i = 0; i < spelling.length(); i++) {
+                char ch = spelling.charAt(i);
+                if (ch == ' ') {
+                    at = afterBreak(at);
+                    continue;
+                }
+                if (at >= end || raw.charAt(at++) != "22233344455566677778889999".charAt(ch - 'a'))
+                    return null;
+            }
+            if (afterBreak(at) != end) return null;
+            unique = word + "\t" + spelling;
+        }
+        return unique;
+    }
+
     private String reading(String word) {
         Match match = matchReading(word);
         return match == null ? null : match.spelling;
