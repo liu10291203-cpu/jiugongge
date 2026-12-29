@@ -1,0 +1,116 @@
+package android.inputmethodservice;
+
+import android.view.KeyEvent;
+import android.content.*;
+import android.view.View;
+import android.view.inputmethod.*;
+import java.io.*;
+
+// Host-side editor boundary for exercising the production service's key dispatch.
+public class InputMethodService {
+    public final StringBuilder text = new StringBuilder();
+    public int deletes;
+    public int enters;
+    public int editorActions;
+    public int left, right, batchDepth, edits, trailing;
+    public boolean rejectCommit;
+    public boolean rejectDelete;
+    public boolean handlesAction;
+    public boolean hidden;
+    public boolean unknownCursor;
+    public int selectionLength;
+    public void onWindowShown() {}
+    public void onWindowHidden() {}
+    public void onUpdateSelection(int oldStart, int oldEnd, int start, int end, int a, int b) {}
+    public void onCreate() {}
+    public void onDestroy() {}
+    public void onStartInput(EditorInfo e, boolean restart) {}
+    public void onStartInputView(EditorInfo e, boolean restart) {}
+    public void onFinishInputView(boolean finishing) {}
+    public void onFinishInput() {}
+    public boolean onEvaluateFullscreenMode() { return false; }
+    public void requestHideSelf(int flags) { hidden = true; }
+    public View onCreateInputView() { return null; }
+    public boolean sendDefaultEditorAction(boolean enter) {
+        if (!enter) throw new AssertionError("expected enter key");
+        editorActions++;
+        return handlesAction;
+    }
+    public static final int MODE_PRIVATE = 0;
+    public final ClipboardManager clipboard = new ClipboardManager();
+    private final java.util.Map<String,SharedPreferences> files = new java.util.HashMap<>();
+    public SharedPreferences getSharedPreferences(String name, int mode) {
+        if (mode != MODE_PRIVATE) throw new AssertionError("non-private file");
+        return files.computeIfAbsent(name, k -> new SharedPreferences());
+    }
+    public <T> T getSystemService(Class<T> cls) {
+        if (cls == ClipboardManager.class) return cls.cast(clipboard);
+        throw new AssertionError("unexpected system service");
+    }
+    public Assets getAssets() { return new Assets(); }
+    public static final class Assets {
+        public InputStream open(String name) throws IOException {
+            return new FileInputStream("build/out/assets/" + name);
+        }
+    }
+    private InputConnection connection;
+    public void replaceConnection() { connection = null; }
+    public InputConnection getCurrentInputConnection() {
+        if (connection == null) connection = createConnection();
+        return connection;
+    }
+    private InputConnection createConnection() {
+        return new InputConnection() {
+            public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
+                if (unknownCursor) return null;
+                ExtractedText result = new ExtractedText();
+                int end = text.length() - trailing;
+                result.startOffset = Math.max(0, end - request.hintMaxChars);
+                result.selectionStart = end - result.startOffset;
+                result.selectionEnd = result.selectionStart + selectionLength;
+                return result;
+            }
+            public boolean beginBatchEdit() { batchDepth++; edits++; return true; }
+            public boolean endBatchEdit() { batchDepth--; return true; }
+            public CharSequence getTextBeforeCursor(int length, int flags) {
+                int end = text.length() - trailing;
+                return text.substring(Math.max(0, end - length), end);
+            }
+            public CharSequence getSelectedText(int flags) { return null; }
+            public boolean deleteSurroundingText(int before, int after) {
+                if (rejectDelete) return false;
+                int end = text.length() - trailing;
+                text.delete(end - before, end + after);
+                return true;
+            }
+            public boolean commitText(CharSequence word, int cursor) {
+                if (rejectCommit) return false;
+                int start = text.length() - trailing;
+                text.insert(start, word);
+                // Positive offsets count from the end minus one. Others count from the start.
+                int pos = start + (cursor > 0 ? word.length() + cursor - 1 : cursor);
+                trailing = text.length() - Math.max(0, Math.min(pos, text.length()));
+                return true;
+            }
+        };
+    }
+    public void sendDownUpKeyEvents(int code) {
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+            left++;
+            trailing = Math.min(text.length(), trailing + 1);
+            return;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            right++;
+            trailing = Math.max(0, trailing - 1);
+            return;
+        }
+        if (code == KeyEvent.KEYCODE_ENTER) {
+            enters++;
+            return;
+        }
+        if (code != KeyEvent.KEYCODE_DEL) throw new AssertionError("unexpected key " + code);
+        deletes++;
+        if (text.length() > trailing) text.deleteCharAt(text.length() - trailing - 1);
+    }
+}

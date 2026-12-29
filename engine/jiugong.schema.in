@@ -1,0 +1,23 @@
+schema:
+  schema_id: jiugong
+  name: 九宫格拼音
+  version: '1'
+engine:
+  processors: [speller, navigator, express_editor]
+  segmentors: [abc_segmentor, fallback_segmentor]
+  translators: [script_translator]
+  filters: [uniquifier]
+speller:
+  alphabet: 'abcdefghijklmnopqrstuvwxyz23456789'
+  delimiter: " '"
+  algebra:
+@DERIVE@
+translator:
+  dictionary: pinyin_simp
+  prism: jiugong
+  enable_user_dict: false
+  enable_encoder: false
+  enable_completion: true
+  enable_sentence: true
+  enable_correction: false
+  spelling_hints: 0

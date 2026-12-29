@@ -1,0 +1,7 @@
+e669044d49b52917b83c111524b60ad0a5f567be  glog/arm64-v8a/lib/libglog.a
+fbda28c4e95dece5f57edcf1f4051b63e95952ff  leveldb/arm64-v8a/lib/libleveldb.a
+2fccde0fb83ead04d0a12ef834c3770d64dff211  librime/arm64-v8a/include/rime_api.h
+3c7a597821f6cce55070dbc993d4aaabe25b3cfb  librime/arm64-v8a/lib/librime.a
+73ba2db8cd6181fd78a1fc7e1d3a8557908b9d21  marisa/arm64-v8a/lib/libmarisa.a
+e8ea2a9ae9d439064603323ec86de315f2472e17  opencc/arm64-v8a/lib/libopencc.a
+baef7a656639774889a218ad716ed83a0508ec6c  yaml-cpp/arm64-v8a/lib/libyaml-cpp.a

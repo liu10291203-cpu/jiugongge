@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">九宫格输入法</string>
+    <string name="subtype">中文（九键拼音）</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4F7F7</item>
+        <item name="android:colorAccent">#006D63</item>
+        <item name="android:navigationBarColor">#F4F7F7</item>
+        <item name="android:statusBarColor">#F4F7F7</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

@@ -1,0 +1,31 @@
+# 第一批引擎与数据清单
+
+## 实际装包
+
+本批自行编写 Java 输入法服务、C 接口薄封装、Rime 方案模板、拼写规则生成器和矢量图标。系统字体。未复制第三方输入法的界面、JNI 或配置体系。下表是最终应用使用的第三方代码或数据。许可原文在本目录的 licenses/，构建时复制至 APK 的 assets/licenses/，另附 NDK 的 NOTICE 和 NOTICE.toolchain。
+
+|项目|版本与来源|采用的许可及用途|
+|---|---|---|
+|[librime](https://github.com/rime/librime/tree/de4700e9f6b75b109910613df907965e3cbe0567)|1.16.1，预构建来源见下文，含 Fcitx5 Android 构建补丁|BSD-3-Clause，拼写运算、分词、候选与排序|
+|[rime-pinyin-simp](https://github.com/rime/rime-pinyin-simp/tree/615f87326eb3a03bc529c1e0c63b2f6bd30fa456)|上述提交的 pinyin_simp.dict.yaml，字典头版本 0.1，源自 AOSP PinyinIME|Apache-2.0，简体拼音词库原文，未引入该仓库的方案、stroke 或其他词库|
+|[glog](https://github.com/google/glog/tree/7b134a5c82c0c0b5698bb6bf7a835b230c5638e4)|0.7.1|BSD-3-Clause，librime 的编译依赖，日志级别设为 FATAL，目录设为空字符串以禁止日志文件|
+|[LevelDB](https://github.com/google/leveldb/tree/99b3c03b3284f5886f9ef9a4ef703d57373e61be)|1.23|BSD-3-Clause，链接依赖，方案关闭用户词典|
+|[marisa-trie](https://github.com/s-yata/marisa-trie/tree/3e87d53b78e15f2f43783d5e376561a8c9722051)|0.3.1|双许可中选 BSD-2-Clause，索引|
+|[OpenCC](https://github.com/BYVoid/OpenCC/tree/907bfcbbd3aae86ff04bc8eaca67c8af03108ddf)|1.2.0|Apache-2.0，librime gears 的链接依赖，未启用转换，未打包 OpenCC 词典|
+|[yaml-cpp](https://github.com/jbeder/yaml-cpp/tree/56e3bb550c91fd7005566f19c079cb7a503223cf)|0.9.0|MIT，方案读取|
+|[Boost](https://github.com/boostorg/boost/tree/boost-1.90.0)|1.90.0，预编译时使用的头文件|BSL-1.0|
+|[Android NDK](https://developer.android.com/ndk/downloads/revision_history)|r29，29.0.14206865，静态 C++ 运行时、libunwind 和编译器运行库|LLVM 的 Apache-2.0 with LLVM Exceptions 等，原文随 NDK NOTICE 分发|
+
+## 预编译库溯源与复核
+
+- [librime 1.19.0 官方发布](https://github.com/rime/librime/releases/tag/1.19.0)无 Android 二进制。检查 [Fcitx5 Android 0.1.3](https://github.com/fcitx5-android/fcitx5-android/tree/048f581c652367567b8ee5c28c5163b805288895) 的 Rime 插件 APK、.gitmodules 及 plugin/rime/src/main/cpp/CMakeLists.txt。插件 APK 的 SHA-256 为 2d8d27cd127647fc2e171297d220dd1a6ed6f295a82d047ebbcb882ddd37ca0c，与 GitHub Release 摘要一致。其共享库依赖 Fcitx 框架，未采用该 APK 的任何文件。
+- 采用它锁定的 [fcitx5-android/prebuilt](https://github.com/fcitx5-android/prebuilt/tree/86ce2c95d42f1132746fbf60c278193aa1f4b758) 下各组件 arm64-v8a/lib/*.a 和 librime/arm64-v8a/include/rime_api.h。已逐项比对该提交的 Git blob，见 provenance/git-blobs.txt。头文件与上游 1.16.1 完全一致。已按插件的 licenses/libraries 元数据和 [prebuilder](https://github.com/fcitx5-android/prebuilder/tree/eb156443de3b387089e51f9bd19df4e3ddce1732) 子模块交叉核对版本和许可。provenance/ 保留上游预构建工具版本与 librime 补丁。补丁涉及构建路径、切换器及部署行为，未自行改写引擎。
+- 原始 librime.a SHA-256 为 27c157d9080fabf5ab0261d3fdb40e02ba0c177c3db24196f7c5217e6be72db8。build/trim-rime.sh 对该固定版本在链接前移除开头 19 个 Lua、octagram、predict 对象，并比对余下清单，保留与插件重名的核心翻译器。项目提供裁剪后的 librime-core.a，SHA-256 为 5d72346e0b418325ee131c0b95c45f4a699ce2e3e5dc46498af738b23d487bcd。无 Lua 运行库、Fcitx 前端或 T9 插件。实际链接输入详见 SHA256SUMS 与 build/out/native.map。来源、摘要比对无法证明第三方预编译库与源码逐字节可复现。
+- 词库 SHA-256 为 e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b。build/schema.py 从同一词库中取 415 种音节，按标准 2–9 键位生成 derive 别名及选音表。原拼写仍可用，故可送入 64、ni、mi 或 ni'426。Rime 的 script_translator 负责分词和候选。没有独立拼音引擎、下载九键方案或商业词库。
+
+## 仅作比较的项目
+
+- [Trime](https://github.com/osfans/trime/tree/ff80cc053dc88b41c561c92f0f12497bfdff618c)，GPL-3.0。核对 CMake 中源码依赖和共享 JNI 层，只参考接入方式。
+- [Xime](https://github.com/ximeiorg/Xime/tree/1efde03d13250d774127904ab479919e017d26db)，GPL-3.0。其 CMake 构建 rime-t9-objs，JNI 包含 librime-t9 的头文件。该应用的插件路线无需带入本批。未复用其代码、插件或资源，若下一批改用它，按任务书将整个应用作为 GPL 项目处理。
+- [语燕 YuyanIme](https://github.com/gurecn/YuyanIme-android/tree/master)，仓库说明将上层 BSD-3-Clause 与受包名、试用期或另行授权限制的闭源预编译库分开。未采用。
+- Linux 主机测试使用 Debian 的 librime 1.13.1 和配套运行库，来源、版本、哈希在 tests/debian.lock，仅用于离线验证。Debian 包保留各自版权说明，未放入 APK。

@@ -1,0 +1,16 @@
+build/out/
+build/tmp/
+build/cache/
+build/host/
+build/android-ndk-r29/
+*.apk
+*.idsig
+engine/arm64-v8a/*.a
+__pycache__/
+*.pyc
+*.keystore
+*.jks
+*.pem
+*.key
+pass.txt
+.env

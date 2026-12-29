@@ -1,0 +1,1134 @@
+package app.jiugong.ime;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.util.TypedValue;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+
+import static android.view.ViewGroup.LayoutParams.*;
+import static app.jiugong.ime.JiugongService.Mode;
+
+final class Keyboard {
+    interface Listener { void key(String action); }
+    final LinearLayout view;
+    private final Style s;
+    private final Listener listener;
+    private final LinearLayout toolbar, pad;
+    private final int height;
+    private final PinyinGrid pinyinGrid;
+    private SideColumn side, expandedSide;
+    private LinearLayout expandedBody;
+    private ScrollView expandedScroll, textScroll;
+    private final StripMetrics.Position expandedPosition = new StripMetrics.Position();
+    private ReadingStrip reading, candidates;
+    private String barInput;
+    private boolean touching;
+    private boolean singleTouch, barLiteral;
+    private float fingerX, fingerY;
+    private SelectionStrip selection;
+    private LinearLayout overlay;
+    private Runnable pendingBar;
+    private CandidateFlow flow;
+    private LinearLayout menuView;
+    private final int systemNavigationBarHeight;
+    private final BackspaceRepeat repeat;
+    private final CandidateBox candidateBox;
+    private String enterLabel = "回车";
+    private boolean composing;
+    private String readingText = "";
+    String readingText() { return readingText; }
+    private TextView retype, pinyinEnter;
+    private boolean toolMenu;
+    private String symbolCategory = "默认";
+    private List<String> recentSymbols = Collections.emptyList();
+
+    Keyboard(Context context, Listener listener) {
+        this.listener = listener;
+        s = new Style(context);
+        candidateBox = new CandidateBox();
+        boolean wide = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        height = s.dp(KeyboardGrid.rowDp(wide));
+        pinyinGrid = new PinyinGrid(height, context.getResources().getDisplayMetrics().density);
+        systemNavigationBarHeight = readNavigationBarHeight(context);
+        view = new LinearLayout(context) {
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) touching = singleTouch = true;
+                fingerX = event.getX();
+                fingerY = event.getY();
+                String choice = null;
+                if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+                    singleTouch = false;
+                    closeStrip();
+                } else if (selection != null && action == MotionEvent.ACTION_MOVE) {
+                    int old = selection.selected();
+                    selection.move(fingerX, fingerY);
+                    if (selection.selected() != old) highlight();
+                } else if (selection != null && action == MotionEvent.ACTION_UP) {
+                    choice = selection.finish(fingerX, fingerY);
+                    closeStrip();
+                }
+                boolean handled = super.dispatchTouchEvent(event);
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || !handled) {
+                    touching = false;
+                    closeStrip();
+                    if (choice != null) listener.key(choice);
+                    // Let Android dispatch the original child's posted click first.
+                    if (pendingBar != null) post(() -> {
+                        if (!touching && pendingBar != null) pendingBar.run();
+                    });
+                }
+                return handled;
+            }
+
+            @Override public void onWindowFocusChanged(boolean focused) {
+                super.onWindowFocusChanged(focused);
+                if (!focused) {
+                    touching = false;
+                    closeStrip();
+                    repeat.stop();
+                    if (pendingBar != null) pendingBar.run();
+                }
+            }
+        };
+        view.setOrientation(LinearLayout.VERTICAL);
+        repeat = new BackspaceRepeat(listener, view::postDelayed, view::removeCallbacks);
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { v.requestApplyInsets(); }
+            @Override public void onViewDetachedFromWindow(View v) { stopTouch(); }
+        });
+        view.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        view.setBackgroundColor(s.panel());
+        applyBottomPadding(view, -1);
+        view.setOnApplyWindowInsetsListener((v, insets) -> {
+            applyBottomPadding(v, insets == null ? -1 : insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        toolbar = column();
+        toolbar.setBackgroundColor(s.surface());
+        pad = column();
+        int inset = s.dp(KeyboardGrid.PAD_DP);
+        pad.setPadding(inset, inset, inset, s.dp(KeyboardGrid.BOTTOM_DP));
+        view.addView(toolbar, MATCH_PARENT, WRAP_CONTENT);
+        view.addView(pad, MATCH_PARENT, WRAP_CONTENT);
+        buildExpandedPanel();
+    }
+
+    private static int readNavigationBarHeight(Context context) {
+        Resources resources = context.getResources();
+        int id = resources.getIdentifier("navigation_bar_height", "dimen", "android");
+        return id == 0 ? 0 : resources.getDimensionPixelSize(id);
+    }
+
+    private void applyBottomPadding(View target, int windowInsetBottom) {
+        target.setPadding(target.getPaddingLeft(), target.getPaddingTop(), target.getPaddingRight(),
+                NavigationPadding.resolveBottom(windowInsetBottom, systemNavigationBarHeight));
+    }
+
+    void stopTouch() {
+        touching = false;
+        closeStrip();
+        pendingBar = null;
+        repeat.stop();
+    }
+
+    void clear() {
+        stopTouch();
+        composing = false;
+        barInput = null;
+        readingText = "";
+        reading = candidates = null;
+        candidateBox.clear();
+        showPanel(false);
+        hideToolMenu();
+        toolbar.removeAllViews();
+    }
+
+    private LinearLayout column() {
+        LinearLayout c = new LinearLayout(s.context);
+        c.setOrientation(LinearLayout.VERTICAL);
+        return c;
+    }
+
+    private LinearLayout row(LinearLayout parent, int h) {
+        LinearLayout r = new LinearLayout(s.context);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        parent.addView(r, MATCH_PARENT, h);
+        return r;
+    }
+
+    private void bindKey(View v, int bg, String action) {
+        v.setBackground(s.key(bg, 10));
+        v.setElevation(s.dp(1));
+        v.setFocusable(true);
+        v.setOnClickListener(button -> listener.key(action));
+    }
+
+    private void item(LinearLayout row, View v, float weight, int bg, String action) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, MATCH_PARENT, weight);
+        int margin = s.dp(KeyboardGrid.MARGIN_DP);
+        lp.setMargins(margin, margin, margin, margin);
+        bindKey(v, bg, action);
+        row.addView(v, lp);
+    }
+
+    private void erase(LinearLayout r, float weight) {
+        item(r, eraseKey(), weight, s.alt(), "退格");
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private ImageView eraseKey() {
+        ImageView back = new ImageView(s.context) {
+            @Override public void onWindowFocusChanged(boolean focused) {
+                super.onWindowFocusChanged(focused);
+                if (!focused) {
+                    cancelLongPress();
+                    repeat.stop();
+                }
+            }
+        };
+        back.setImageResource(R.drawable.erase);
+        back.setColorFilter(s.ink());
+        back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        back.setContentDescription("退格，长按连续删除");
+        back.setOnFocusChangeListener((v, focused) -> {
+            if (!focused) {
+                v.cancelLongPress();
+                repeat.stop();
+            }
+        });
+        back.setOnLongClickListener(v -> {
+            repeat.longPress(v);
+            return true;
+        });
+        back.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    repeat.down(v);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (repeat.move(v, event.getX(), event.getY(), v.getWidth(), v.getHeight())) break;
+                    // Cancel the platform's pending tap/long-click even within touch slop.
+                    return cancelPress(v, event);
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    repeat.stop();
+                    break;
+            }
+            return false;
+        });
+        return back;
+    }
+
+    private void closeStrip() {
+        if (overlay != null) view.getOverlay().remove(overlay);
+        overlay = null;
+        selection = null;
+    }
+
+    private void highlight() {
+        for (int i = 0; i < overlay.getChildCount(); i++) {
+            TextView cell = (TextView) overlay.getChildAt(i);
+            boolean active = i == selection.selected();
+            cell.setTextColor(active ? s.onAccent() : s.ink());
+            cell.setBackgroundColor(active ? s.accent() : s.keySurface());
+        }
+    }
+
+    private void bindStrip(View key, String labels) {
+        key.setOnLongClickListener(v -> {
+            if (!touching || !singleTouch || !v.isShown()) return true;
+            android.graphics.Rect bounds = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
+            view.offsetDescendantRectToMyCoords(v, bounds);
+            int bottom = bounds.top - s.dp(2);
+            if (bottom <= 0 || view.getWidth() <= 0) return true;
+            closeStrip();
+            SelectionStrip strip = new SelectionStrip(labels, view.getWidth(), bounds.centerX(),
+                    bottom, s.dp(44), s.dp(46), fingerX, fingerY,
+                    ViewConfiguration.get(s.context).getScaledTouchSlop());
+            selection = strip;
+            overlay = new LinearLayout(s.context);
+            overlay.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            overlay.setBackground(s.round(s.keySurface(), 9));
+            overlay.setClipToOutline(true);
+            overlay.setElevation(s.dp(6));
+            for (int i = 0; i < labels.length(); ++i) {
+                int width = strip.edge(i + 1) - strip.edge(i);
+                TextView cell = s.text(labels.substring(i, i + 1), 21, s.ink());
+                fitRow(cell, strip.height);
+                fitLabel(cell);
+                if (i > 0) {
+                    ColorDrawable rule = new ColorDrawable(s.muted());
+                    rule.setAlpha(64);
+                    cell.setForeground(new InsetDrawable(rule, 0, s.dp(7), width - s.dp(1), s.dp(7)));
+                }
+                overlay.addView(cell, width, strip.height);
+            }
+            highlight();
+            overlay.measure(View.MeasureSpec.makeMeasureSpec(strip.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(strip.height, View.MeasureSpec.EXACTLY));
+            overlay.layout(strip.left, strip.top, strip.left + strip.width, bottom);
+            view.getOverlay().add(overlay);
+            return true;
+        });
+    }
+
+    private void t9(GridBoard board, int n, String abc) {
+        FrameLayout key = new FrameLayout(s.context);
+        key.setContentDescription(n + " " + abc + (n == 1 ? "，长按输入1" : "，长按滑选字母或数字"));
+        boolean compact = height < s.dp(50);
+        keyFace(key, abc, compact ? 14 : 18, Integer.toString(n));
+        board.key(key, 1 + (n - 1) % 3, (n - 1) / 3, s.keySurface(), n == 1 ? "分词" : Integer.toString(n));
+        if (n != 1) bindStrip(key, SelectionStrip.nine((char) ('0' + n)));
+        else key.setOnLongClickListener(v -> {
+            listener.key("长按/1");
+            return true;
+        });
+    }
+
+    private void keyFace(FrameLayout key, String text, int size, String hint) {
+        boolean compact = height < s.dp(50);
+        int cap = s.dp(KeyboardGrid.hintDp(compact));
+        TextView value = fitted(text, size, s.ink());
+        value.setPadding(0, cap + s.dp(2), 0, 0);
+        key.addView(value, MATCH_PARENT, MATCH_PARENT);
+        if (hint == null || hint.isEmpty()) return;
+        hint(key, hint);
+    }
+
+    private void spaceFace(FrameLayout key) {
+        TextView value = fitted("空格", KeyboardGrid.LABEL_SP, s.ink());
+        // Keep the label on the same centre line as the adjacent function keys.
+        int inset = s.dp(13);
+        value.setPadding(inset, 0, inset, 0);
+        key.addView(value, MATCH_PARENT, MATCH_PARENT);
+    }
+
+    private void hint(FrameLayout key, String hint) {
+        boolean compact = height < s.dp(50);
+        int cap = s.dp(KeyboardGrid.hintDp(compact));
+        TextView digit = fitted(hint, compact ? 10 : 12, s.muted());
+        digit.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        digit.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH_PARENT, cap, Gravity.TOP | Gravity.END);
+        lp.setMargins(0, s.dp(2), s.dp(4), 0);
+        key.addView(digit, lp);
+    }
+
+    /** The two panels share the same data source and click behavior. */
+    private final class SideColumn {
+        private final ScrollView scroll;
+        private final LinearLayout itemsView;
+        private final boolean expanded;
+        private List<String> items = Collections.emptyList();
+        private boolean punctuation;
+        private int lockCount;
+        private boolean chosen;
+
+        SideColumn(boolean expanded) {
+            this.expanded = expanded;
+            scroll = new ScrollView(s.context);
+            scroll.setFillViewport(true);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            itemsView = new LinearLayout(s.context);
+            itemsView.setOrientation(LinearLayout.VERTICAL);
+            scroll.addView(itemsView, MATCH_PARENT, WRAP_CONTENT);
+            scroll.setBackground(s.round(s.alt(), 10));
+            scroll.setClipToOutline(true);
+        }
+
+        private void rebuild() {
+            itemsView.removeAllViews();
+            int viewport = height * KeyboardGrid.SIDE_ROWS - 2 * s.dp(KeyboardGrid.MARGIN_DP);
+            int line = s.dp(1);
+            for (int index = 0; index < items.size(); ++index) {
+                if (expanded && index > 0) {
+                    View divider = new View(s.context);
+                    divider.setBackgroundColor(s.muted());
+                    divider.setAlpha(0.25f);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, line);
+                    lp.setMargins(s.dp(8), 0, s.dp(8), 0);
+                    itemsView.addView(divider, lp);
+                }
+                String value = items.get(index);
+                TextView button = s.text(value, punctuation ? 21 : value.length() >= 5 ? 13 : 15,
+                        chosen ? s.onAccent() : s.ink());
+                button.setIncludeFontPadding(true);
+                fitLabel(button);
+                button.setContentDescription((punctuation ? "标点 " : "音节 ") + value + (chosen ? "，已选" : ""));
+                button.setBackground(s.key(chosen ? s.accent() : s.alt(), 0));
+                String action = punctuation ? KeyboardGrid.markAction(value) : chosen ? "解锁/" + index : "音/" + value;
+                button.setOnClickListener(v -> listener.key(action));
+                String alternate = punctuation ? Punctuation.alternate(value) : null;
+                if (alternate != null) {
+                    button.setContentDescription("标点 " + value + "，长按输入" + alternate);
+                    button.setOnLongClickListener(v -> {
+                        listener.key(alternate);
+                        return true;
+                    });
+                }
+                int cellHeight = expanded ? KeyboardGrid.sideHeight(viewport, index, line)
+                        : pinyinGrid.cellHeight(index);
+                if (!expanded && index > 0) {
+                    // Draw inside the scrolling cell so the rule consumes none of its height.
+                    ColorDrawable rule = new ColorDrawable(s.muted());
+                    rule.setAlpha(64);
+                    button.setForeground(new InsetDrawable(rule, s.dp(8), 0, s.dp(8), cellHeight - line));
+                }
+                itemsView.addView(button, MATCH_PARENT, cellHeight);
+            }
+        }
+
+        void update(Composition c) {
+            if (c.empty() || c.isLiteral()) showPunctuation();
+            else setItems(false, c.options(), c.lockedCount(), c.fullyLocked());
+        }
+
+        void showPunctuation() {
+            setItems(true, Arrays.asList(Punctuation.items()), 0, false);
+        }
+
+        void showNumbers(boolean phone) {
+            setItems(true, Arrays.asList(KeyboardGrid.numberSide(phone)), 0, false);
+        }
+
+        private void setItems(boolean marks, List<String> next, int locks, boolean selected) {
+            if (punctuation == marks && items.equals(next) && lockCount == locks && chosen == selected) return;
+            punctuation = marks;
+            items = next;
+            lockCount = locks;
+            chosen = selected;
+            rebuild();
+            scroll.scrollTo(0, 0);
+        }
+    }
+
+    private TextView fitted(String text, int size, int color) {
+        TextView v = s.text(text, size, color);
+        fitLabel(v);
+        return v;
+    }
+
+    private void fitLabel(TextView v) {
+        fitLabel(v, 1f);
+    }
+
+    private void fitLabel(TextView v, float widthShare) {
+        v.setSingleLine();
+        if (v.length() == 0) return;
+        // Always measure from the original size so a wider window restores it on API 24 too.
+        float size = v.getTextSize();
+        float textWidth = v.getPaint().measureText(v.getText().toString()) / widthShare;
+        float textHeight;
+        if (v.getIncludeFontPadding()) {
+            android.graphics.Paint.FontMetricsInt metrics = v.getPaint().getFontMetricsInt();
+            textHeight = metrics.bottom - metrics.top;
+        } else {
+            textHeight = v.getPaint().getFontSpacing();
+        }
+        v.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            int w = r - l - v.getCompoundPaddingLeft() - v.getCompoundPaddingRight();
+            int h = b - t - v.getCompoundPaddingTop() - v.getCompoundPaddingBottom();
+            if (w <= 2 || h <= 0) return;
+            int room = v.getIncludeFontPadding() ? h - 2 : h;
+            v.setTextSize(TypedValue.COMPLEX_UNIT_PX, KeyboardGrid.fit(size, textWidth, textHeight, w, room));
+        });
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void bindSpace(View key) {
+        SpaceSwipe swipe = new SpaceSwipe(s.dp(16), listener);
+        key.setContentDescription("空格，左右滑动移动光标");
+        key.setOnTouchListener((v, event) -> {
+            float x = event.getX(), y = event.getY();
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    swipe.start(x, y, composing);
+                    v.setPressed(true);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    v.setPressed(swipe.move(x, y));
+                    break;
+                case MotionEvent.ACTION_UP:
+                    v.setPressed(false);
+                    if (swipe.finish(x, y) && event.getEventTime() - event.getDownTime()
+                            < ViewConfiguration.getLongPressTimeout()) v.performClick();
+                    break;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    swipe.cancel();
+                    v.setPressed(false);
+                    break;
+            }
+            return true;
+        });
+    }
+
+    /** Pinyin and numbers share row positions and the three-row punctuation column. */
+    private final class GridBoard extends FrameLayout {
+        private final LayoutParams[][] cells = new LayoutParams[PinyinGrid.ROWS][PinyinGrid.COLUMNS];
+
+        private final boolean numbers;
+
+        GridBoard(boolean numbers) {
+            super(s.context);
+            this.numbers = numbers;
+        }
+
+        void place(View v, int col, int row) {
+            int h = col == 0 && row == 0 ? pinyinGrid.sideHeight() : pinyinGrid.keyHeight();
+            LayoutParams lp = new LayoutParams(0, h, Gravity.TOP | Gravity.START);
+            lp.topMargin = pinyinGrid.top(row);
+            cells[row][col] = lp;
+            addView(v, lp);
+        }
+
+        void key(View v, int col, int row, int bg, String action) {
+            bindKey(v, bg, action);
+            place(v, col, row);
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            pinyinGrid.setWidth(MeasureSpec.getSize(widthSpec));
+            for (int row = 0; row < cells.length; row++) {
+                boolean bottom = row == cells.length - 1;
+                for (int col = 0; col < cells[row].length; col++) {
+                    LayoutParams lp = cells[row][col];
+                    if (lp == null) continue;
+                    float left = numbers ? pinyinGrid.numberLeft(col) : pinyinGrid.left(col, bottom);
+                    float right = numbers ? pinyinGrid.numberRight(col) : pinyinGrid.right(col, bottom);
+                    lp.leftMargin = Math.round(left);
+                    lp.width = Math.round(right) - lp.leftMargin;
+                }
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
+    private void pinyinLayout() {
+        GridBoard board = new GridBoard(false);
+        pad.addView(board, MATCH_PARENT, height * PinyinGrid.ROWS);
+        side = new SideColumn(false);
+        board.place(side.scroll, 0, 0);
+        String[] keys = {"分词", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
+        for (int i = 0; i < keys.length; i++) t9(board, i + 1, keys[i]);
+        board.key(eraseKey(), 4, 0, s.alt(), "退格");
+        retype = fitted("重输", KeyboardGrid.LABEL_SP, s.ink());
+        board.key(retype, 4, 1, s.alt(), "重输");
+        board.key(fitted("0", 21, s.ink()), 4, 2, s.keySurface(), "0");
+        pinyinEnter = fitted(enterLabel, KeyboardGrid.LABEL_SP, s.ink());
+        board.key(pinyinEnter, 4, 3, s.alt(), "回车");
+        bottomPinyin(board);
+    }
+
+    private void bottomPinyin(GridBoard board) {
+        board.key(fitted("符号", KeyboardGrid.LABEL_SP, s.ink()), 0, 3, s.alt(), "符号");
+        board.key(fitted("123", KeyboardGrid.LABEL_SP, s.ink()), 1, 3, s.keySurface(), "数字");
+
+        FrameLayout space = new FrameLayout(s.context);
+        spaceFace(space);
+        board.key(space, 2, 3, s.keySurface(), "空格");
+        bindSpace(space);
+
+        FrameLayout language = new FrameLayout(s.context);
+        language.setContentDescription("中/英，切换到英文");
+        int inset = s.dp(6);
+        int room = pinyinGrid.keyHeight() - 2 * inset;
+        int upper = Math.round(room * 16f / (16 + 13));
+        languageLabel(language, "中", 16, s.ink(), Gravity.TOP | Gravity.START, upper, inset);
+        languageLabel(language, "英", 13, s.muted(), Gravity.BOTTOM | Gravity.END, room - upper, inset);
+        board.key(language, 3, 3, s.keySurface(), "英文");
+    }
+
+    private void languageLabel(FrameLayout key, String text, int size, int color, int gravity, int h, int inset) {
+        TextView label = fitted(text, size, color);
+        languageLabel(key, label, gravity, h, inset);
+    }
+
+    private void languageLabel(FrameLayout key, TextView label, int gravity, int h, int inset) {
+        label.setGravity(gravity);
+        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH_PARENT, h, gravity);
+        lp.setMargins(inset, inset, inset, inset);
+        key.addView(label, lp);
+    }
+
+    private void numbersLayout(boolean phone) {
+        GridBoard board = new GridBoard(true);
+        pad.addView(board, MATCH_PARENT, height * PinyinGrid.ROWS);
+        SideColumn marks = new SideColumn(false);
+        marks.showNumbers(phone);
+        board.place(marks.scroll, 0, 0);
+        board.key(fitted("符号", KeyboardGrid.LABEL_SP, s.ink()), 0, 3, s.alt(), "符号");
+        for (int row = 0; row < PinyinGrid.ROWS; row++) {
+            for (int col = 1; col < PinyinGrid.COLUMNS; col++) {
+                String action = KeyboardGrid.numberAction(row, col);
+                if ("退格".equals(action)) {
+                    board.key(eraseKey(), col, row, s.alt(), action);
+                } else if ("空格".equals(action)) {
+                    FrameLayout space = new FrameLayout(s.context);
+                    spaceFace(space);
+                    board.key(space, col, row, s.keySurface(), action);
+                    bindSpace(space);
+                } else if ("返回".equals(action) || "回车".equals(action)) {
+                    String label = "回车".equals(action) ? enterLabel : "返回";
+                    board.key(fitted(label, KeyboardGrid.LABEL_SP, s.ink()), col, row, s.alt(), action);
+                } else {
+                    board.key(fitted(action, 21, s.ink()), col, row, s.keySurface(), action);
+                }
+            }
+        }
+    }
+
+    private final class EnglishBoard extends FrameLayout {
+        private final EnglishGrid grid = new EnglishGrid(s.context.getResources().getDisplayMetrics().density);
+        private final LayoutParams[][] cells = new LayoutParams[PinyinGrid.ROWS][];
+
+        EnglishBoard() {
+            super(s.context);
+            for (int row = 0; row < cells.length; row++) cells[row] = new LayoutParams[EnglishGrid.columns(row)];
+        }
+
+        void key(View key, int row, int col, int bg, String action) {
+            bindKey(key, bg, action);
+            LayoutParams lp = new LayoutParams(0, pinyinGrid.keyHeight(), Gravity.TOP | Gravity.START);
+            lp.topMargin = pinyinGrid.top(row);
+            cells[row][col] = lp;
+            addView(key, lp);
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            grid.setWidth(MeasureSpec.getSize(widthSpec));
+            for (int row = 0; row < cells.length; row++) {
+                for (int col = 0; col < cells[row].length; col++) {
+                    LayoutParams lp = cells[row][col];
+                    lp.leftMargin = Math.round(grid.left(row, col));
+                    lp.width = Math.round(grid.right(row, col)) - lp.leftMargin;
+                }
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
+    private ImageView shiftKey(boolean upper, boolean locked) {
+        ImageView arrow = new ImageView(s.context);
+        arrow.setImageResource(locked ? R.drawable.shift_locked : upper ? R.drawable.shift_upper : R.drawable.shift_lower);
+        arrow.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        arrow.setColorFilter(s.ink());
+        arrow.setContentDescription(locked ? "大写锁定" : upper ? "小写" : "大写");
+        return arrow;
+    }
+
+    private void lettersLayout(boolean chinese, boolean upper, boolean locked) {
+        EnglishBoard board = new EnglishBoard();
+        pad.addView(board, MATCH_PARENT, height * PinyinGrid.ROWS);
+        for (int row = 0; row < 3; row++) {
+            if (row == 2) board.key(shiftKey(upper, locked), 2, 0, s.englishFunction(), "大写");
+            for (int i = 0; i < EnglishGrid.letterCount(row); i++) {
+                String text = EnglishGrid.letter(row, i, upper);
+                String hold = EnglishGrid.hold(row, i);
+                FrameLayout key = new FrameLayout(s.context);
+                keyFace(key, text, height < s.dp(50) ? 16 : 20, hold);
+                board.key(key, row, row == 2 ? i + 1 : i, s.keySurface(), text);
+                if (!hold.isEmpty()) bindStrip(key, SelectionStrip.english(text, hold));
+            }
+        }
+        board.key(eraseKey(), 2, 8, s.englishFunction(), "退格");
+        bottomLetters(board, chinese);
+    }
+
+    private void bottomLetters(EnglishBoard board, boolean chinese) {
+        board.key(fitted("符号", KeyboardGrid.LABEL_SP, s.ink()), 3, 0, s.englishFunction(), "符号");
+        board.key(fitted("123", KeyboardGrid.LABEL_SP, s.ink()), 3, 1, s.keySurface(), "数字");
+        board.key(fitted(",", 21, s.ink()), 3, 2, s.keySurface(), ",");
+        FrameLayout space = new FrameLayout(s.context);
+        spaceFace(space);
+        board.key(space, 3, 3, s.keySurface(), "空格");
+        bindSpace(space);
+        board.key(fitted(".", 21, s.ink()), 3, 4, s.keySurface(), ".");
+
+        FrameLayout language = new FrameLayout(s.context);
+        language.setContentDescription(chinese ? "中/英，切换到中文" : "中/英");
+        int inset = s.dp(6);
+        int room = pinyinGrid.keyHeight() - 2 * inset;
+        int upper = Math.round(room * 13f / (16 + 13));
+        // Keep the secondary glyph smaller even when both would hit the same width limit.
+        TextView secondary = s.text("中", 13, s.muted());
+        fitLabel(secondary, 13f / 16);
+        languageLabel(language, secondary, Gravity.TOP | Gravity.START, upper, inset);
+        languageLabel(language, "英", 16, s.ink(), Gravity.BOTTOM | Gravity.END, room - upper, inset);
+        board.key(language, 3, 5, s.englishFunction(), chinese ? "中文" : "英文");
+        board.key(fitted(enterLabel, KeyboardGrid.LABEL_SP, s.ink()), 3, 6, s.englishFunction(), "回车");
+    }
+
+    private void symbolKey(LinearLayout row, String symbol) {
+        if ("删除".equals(symbol)) {
+            erase(row, 1);
+            return;
+        }
+        String action = symbol.isEmpty() ? "无动作" : "符号/" + symbol;
+        TextView key = fitted(symbol, symbol.length() > 2 ? 14 : 21, s.ink());
+        item(row, key, 1, s.keySurface(), action);
+    }
+
+    private void symbolsLayout() {
+        ScrollView scroll = new ScrollView(s.context);
+        LinearLayout pages = column();
+        scroll.addView(pages, MATCH_PARENT, WRAP_CONTENT);
+        pad.addView(scroll, MATCH_PARENT, 3 * height);
+        for (List<String> grid : SymbolLayout.pages(symbolCategory, recentSymbols)) {
+            for (int i = 0; i < 3; ++i) {
+                LinearLayout r = row(pages, height);
+                for (int j = 0; j < 10; ++j) symbolKey(r, grid.get(i * 10 + j));
+            }
+        }
+        LinearLayout categories = row(pad, height);
+        LinearLayout strip = strip(categories);
+        for (String category : SymbolLayout.categories())
+            label(strip, category, 13, category.equals(symbolCategory) ? s.accent() : s.ink(),
+                    "返回".equals(category) ? "符号返回" : "符号分类/" + category, Gravity.CENTER_VERTICAL);
+    }
+
+    void layout(Mode mode, boolean chinese, boolean upper, boolean shiftLocked,
+                String symbolCategory, List<String> recentSymbols, boolean phone) {
+        clear();
+        this.symbolCategory = symbolCategory == null ? "默认" : symbolCategory;
+        this.recentSymbols = recentSymbols == null ? Collections.emptyList() : new ArrayList<>(recentSymbols);
+        pad.removeAllViews();
+        retype = null;
+        pinyinEnter = null;
+        if (mode == Mode.PINYIN) pinyinLayout();
+        else if (mode == Mode.NUMBERS) numbersLayout(phone);
+        else if (mode == Mode.LETTERS) lettersLayout(chinese, upper, shiftLocked);
+        else symbolsLayout();
+    }
+
+    void setEnterLabel(String label) {
+        enterLabel = label == null || label.isEmpty() ? "回车" : label;
+        if (pinyinEnter != null && !enterLabel.contentEquals(pinyinEnter.getText()))
+            pinyinEnter.setText(enterLabel);
+    }
+
+    private LinearLayout strip(LinearLayout parent) {
+        HorizontalScrollView scroll = new HorizontalScrollView(s.context);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout inner = new LinearLayout(s.context);
+        inner.setGravity(Gravity.CENTER_VERTICAL);
+        scroll.addView(inner, WRAP_CONTENT, MATCH_PARENT);
+        parent.addView(scroll, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        return inner;
+    }
+
+    private TextView label(LinearLayout r, String title, int size, int color, String action, int verticalGravity) {
+        TextView v = s.text(title, size, color);
+        v.setSingleLine();
+        v.setGravity(Gravity.CENTER_HORIZONTAL | verticalGravity);
+        v.setPadding(s.dp(12), 0, s.dp(12), 0);
+        if (action != null) {
+            v.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
+            v.setBackground(s.key(0, 9));
+            v.setOnClickListener(button -> listener.key(action));
+        }
+        r.addView(v, WRAP_CONTENT, MATCH_PARENT);
+        return v;
+    }
+
+    private void buildExpandedPanel() {
+        int bodyHeight = CandidateBox.expandedBodyHeight(height, pad.getPaddingTop() + pad.getPaddingBottom(),
+                s.dp(CandidateBox.COLLAPSED_HEIGHT_DP), s.dp(CandidateBox.EXPANDED_HEADER_DP));
+        expandedBody = row(view, bodyHeight);
+        expandedBody.setGravity(Gravity.TOP);
+        expandedBody.setVisibility(View.GONE);
+        int bottomPadding = s.dp(4);
+        expandedBody.setPadding(s.dp(3), 0, s.dp(3), 0);
+        expandedSide = new SideColumn(true);
+        int margin = s.dp(KeyboardGrid.MARGIN_DP);
+        LinearLayout.LayoutParams sideParams = new LinearLayout.LayoutParams(0, MATCH_PARENT, 0.82f);
+        sideParams.setMargins(margin, margin, margin, margin + bottomPadding);
+        expandedBody.addView(expandedSide.scroll, sideParams);
+
+        int lineHeight = s.dp(CandidateBox.EXPANDED_ROW_DP);
+        int viewport = CandidateBox.expandedViewport(bodyHeight, lineHeight);
+        FrameLayout right = new FrameLayout(s.context);
+        right.setBackgroundColor(s.keySurface());
+        LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(0, MATCH_PARENT, 3.82f);
+        // Keep the old bottom inset unless rounding the individual dp sizes would cost a row.
+        rightParams.bottomMargin = Math.min(bottomPadding, bodyHeight - viewport);
+        expandedBody.addView(right, rightParams);
+        expandedScroll = new ScrollView(s.context) {
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                if (getHeight() > 0) scrollTo(0, expandedPosition.restore(getScrollY(),
+                        StripMetrics.end(flow.getHeight(), getHeight())));
+            }
+        };
+        FrameLayout.LayoutParams eraseParams = new FrameLayout.LayoutParams(
+                s.dp(CandidateBox.ERASE_WIDTH_DP), s.dp(CandidateBox.ERASE_HEIGHT_DP),
+                Gravity.RIGHT | Gravity.BOTTOM);
+        eraseParams.rightMargin = eraseParams.bottomMargin = s.dp(CandidateBox.ERASE_MARGIN_DP);
+        flow = new CandidateFlow(s, lineHeight);
+        // Only the content scrolls past the key. The viewport still starts with full rows.
+        flow.setPadding(0, 0, 0, eraseParams.height + eraseParams.bottomMargin);
+        expandedScroll.addView(flow, MATCH_PARENT, WRAP_CONTENT);
+        right.addView(expandedScroll, MATCH_PARENT, viewport);
+
+        // Keep the delete target attached throughout a long press, including async refreshes.
+        ImageView back = eraseKey();
+        bindKey(back, s.alt(), "退格");
+        right.addView(back, eraseParams);
+    }
+
+    private void showPanel(boolean expanded) {
+        if (textScroll != null) {
+            view.removeView(textScroll);
+            textScroll = null;
+        }
+        pad.setVisibility(expanded ? View.GONE : View.VISIBLE);
+        expandedBody.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (!expanded) flow.removeAllViews();
+    }
+
+    void showTexts(TextPanel panel, TextPanel.Listener actions) {
+        int previous = textScroll == null ? 0 : textScroll.getScrollY();
+        repeat.stop();
+        hideToolMenu();
+        showPanel(false);
+        pad.setVisibility(View.GONE);
+        toolbar.removeAllViews();
+        LinearLayout header = row(toolbar, s.dp(CandidateBox.COLLAPSED_HEIGHT_DP));
+        panelButton(header, "返回", panel, actions, TextPanel.Action.BACK, -1);
+        TextView title = s.text(panel.clipboard ? "剪贴板" : "常用语", 17, s.ink());
+        header.addView(title, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        if (panel.clipboard) panelButton(header, "清空", panel, actions, TextPanel.Action.CLEAR, -1);
+        else header.addView(new Space(s.context), s.dp(62), MATCH_PARENT);
+
+        ScrollView scroll = new ScrollView(s.context);
+        textScroll = scroll;
+        scroll.setFillViewport(true);
+        LinearLayout rows = column();
+        rows.setGravity(Gravity.CENTER_VERTICAL);
+        scroll.addView(rows, MATCH_PARENT, WRAP_CONTENT);
+        view.addView(scroll, MATCH_PARENT, 4 * height + pad.getPaddingTop() + pad.getPaddingBottom());
+        if (panel.size() == 0) {
+            String hint = panel.clipboard ? "暂无记录，复制文本后在此查看" : "请在引导页添加常用语";
+            rows.addView(s.text(hint, 15, s.muted()), MATCH_PARENT, s.dp(60));
+        } else {
+            rows.setGravity(Gravity.TOP);
+            for (int i = 0; i < panel.size(); i++) {
+                int index = i;
+                LinearLayout line = row(rows, s.dp(58));
+                line.setPadding(s.dp(5), s.dp(2), s.dp(5), s.dp(2));
+                TextView text = s.text(panel.text(i), 16, s.ink());
+                text.setMaxLines(2);
+                text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                text.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                text.setPadding(s.dp(12), 0, s.dp(8), 0);
+                text.setBackground(s.key(s.keySurface(), 9));
+                text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index));
+                line.addView(text, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+                if (panel.clipboard) {
+                    panelButton(line, panel.pinned(i) ? "取消置顶" : "置顶", panel, actions, TextPanel.Action.PIN, i);
+                    panelButton(line, "删除", panel, actions, TextPanel.Action.DELETE, i);
+                }
+            }
+        }
+        if (previous > 0) scroll.post(() -> scroll.scrollTo(0, previous));
+    }
+
+    void showToolMenu() {
+        if (toolMenu) return;
+        repeat.stop();
+        showPanel(false);
+        pad.setVisibility(View.GONE);
+        toolbar.removeAllViews();
+        LinearLayout header = row(toolbar, s.dp(CandidateBox.COLLAPSED_HEIGHT_DP));
+        label(header, "返回", 15, s.accent(), "工具返回", Gravity.CENTER_VERTICAL);
+        TextView title = s.text("工具", 17, s.ink());
+        title.setGravity(Gravity.CENTER);
+        header.addView(title, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        header.addView(new Space(s.context), s.dp(62), MATCH_PARENT);
+        menuView = column();
+        view.addView(menuView, MATCH_PARENT, 4 * height + pad.getPaddingTop() + pad.getPaddingBottom());
+        LinearLayout actions = row(menuView, height);
+        label(actions, "剪贴板", 16, s.accent(), "剪贴板", Gravity.CENTER_VERTICAL);
+        label(actions, "常用语", 16, s.accent(), "常用语", Gravity.CENTER_VERTICAL);
+        LinearLayout overview = row(menuView, height);
+        label(overview, "功能速览", 16, s.accent(), "功能速览", Gravity.CENTER_VERTICAL);
+        LinearLayout clear = row(menuView, height);
+        for (String action : new String[]{"清除剪贴板历史", "清除最近符号"}) {
+            TextView button = label(clear, action, 15, s.accent(), null, Gravity.CENTER_VERTICAL);
+            button.setOnClickListener(v -> {
+                menuView.removeAllViews();
+                LinearLayout confirm = row(menuView, height);
+                label(confirm, "取消", 15, s.ink(), "工具返回", Gravity.CENTER_VERTICAL);
+                label(confirm, "确认" + action, 15, s.accent(), action, Gravity.CENTER_VERTICAL);
+            });
+        }
+        toolMenu = true;
+    }
+
+    void showOverview() {
+        if (!toolMenu) return;
+        menuView.removeAllViews();
+        ScrollView scroll = new ScrollView(s.context);
+        TextView text = s.text(GuideActivity.OVERVIEW, 15, s.ink());
+        text.setGravity(Gravity.START);
+        text.setPadding(s.dp(16), s.dp(8), s.dp(16), s.dp(12));
+        text.setLineSpacing(s.dp(5), 1);
+        scroll.addView(text, MATCH_PARENT, WRAP_CONTENT);
+        menuView.addView(scroll, MATCH_PARENT, MATCH_PARENT);
+    }
+
+    private void hideToolMenu() {
+        if (menuView != null) {
+            view.removeView(menuView);
+            menuView = null;
+        }
+        toolMenu = false;
+    }
+
+    private void panelButton(LinearLayout row, String title, TextPanel panel, TextPanel.Listener actions,
+                             TextPanel.Action action, int index) {
+        TextView button = label(row, title, 15, s.accent(), null, Gravity.CENTER_VERTICAL);
+        button.setMinWidth(s.dp(56));
+        button.setBackground(s.key(0, 9));
+        button.setOnClickListener(v -> actions.click(panel, action, index));
+    }
+
+    boolean expanded() { return candidateBox.expanded(); }
+
+    private void tool(LinearLayout top, int drawable, String action, String description) {
+        ImageView icon = new ImageView(s.context);
+        icon.setImageResource(drawable);
+        icon.setColorFilter(s.muted());
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        icon.setBackground(s.key(s.keySurface(), 24));
+        icon.setContentDescription(description);
+        if (android.os.Build.VERSION.SDK_INT >= 26) icon.setTooltipText(description);
+        icon.setFocusable(true);
+        icon.setOnClickListener(v -> listener.key(action));
+        int size = s.dp(44);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.setMargins(s.dp(4), 0, s.dp(4), 0);
+        top.addView(icon, lp);
+    }
+
+    void bar(Mode mode, Composition c, String[] words, ExpandedCandidates more,
+             boolean loading, boolean failed, String[] suggestions, boolean toolsAllowed, List<String> pins) {
+        boolean same = !c.empty() && c.isLiteral() == barLiteral && c.input().equals(barInput);
+        if (same && touching) {
+            pendingBar = () -> bar(mode, c, words, more, loading, failed, suggestions, toolsAllowed, pins);
+            return;
+        }
+        pendingBar = null;
+        barInput = c.empty() ? null : c.input();
+        barLiteral = c.isLiteral();
+        composing = !c.empty();
+        if (retype != null) {
+            retype.setEnabled(composing);
+            retype.setClickable(composing);
+            retype.setTextColor(composing ? s.ink() : s.muted());
+        }
+        hideToolMenu();
+        boolean wasExpanded = candidateBox.expanded();
+        candidateBox.update(!c.empty() && !barLiteral, words.length + (more == null ? 0 : more.extraEnds.size()));
+        boolean expanded = candidateBox.expanded();
+        if (wasExpanded && !expanded) repeat.stop();
+        showPanel(expanded);
+        if (mode == Mode.PINYIN) (expanded ? expandedSide : side).update(c);
+        boolean reuse = same && reading != null && expanded == (candidates == null);
+        if (!reuse) {
+            toolbar.removeAllViews();
+            reading = candidates = null;
+        }
+        int collapsedHeight = s.dp(CandidateBox.COLLAPSED_HEIGHT_DP);
+        if (c.empty()) {
+            readingText = "";
+            LinearLayout top = row(toolbar, collapsedHeight);
+            if (mode == Mode.PINYIN && suggestions.length > 0) {
+                LinearLayout list = strip(top);
+                for (String suffix : suggestions)
+                    label(list, suffix, 21, s.ink(), "联想/" + suffix, Gravity.CENTER_VERTICAL);
+                label(top, "切换", 15, s.accent(), "切换", Gravity.CENTER_VERTICAL)
+                        .setContentDescription("切换输入法");
+                return;
+            }
+            top.setBackgroundColor(s.panel());
+            top.setPadding(s.dp(6), 0, s.dp(6), 0);
+            if (toolsAllowed) tool(top, R.drawable.tool_menu, "菜单", "工具菜单");
+            String title = "";
+            if (mode == Mode.PINYIN && failed) title = "拼音加载失败";
+            if (mode == Mode.PINYIN && loading) title = "正在准备拼音…";
+            TextView status = s.text(title, 15, s.muted());
+            status.setSingleLine();
+            status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            status.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            status.setPadding(s.dp(9), 0, 0, 0);
+            top.addView(status, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+            if (toolsAllowed) {
+                tool(top, R.drawable.tool_clip, "剪贴板", "剪贴板");
+                tool(top, R.drawable.tool_phrases, "常用语", "常用语");
+            }
+            tool(top, R.drawable.tool_hide, "收起", "收起键盘");
+            return;
+        }
+
+        int topHeight = s.dp(expanded ? CandidateBox.EXPANDED_HEADER_DP : CandidateBox.PINYIN_ROW_DP);
+        if (!reuse) {
+            LinearLayout top = row(toolbar, topHeight);
+            top.setBaselineAligned(false);
+            reading = new ReadingStrip(s, true);
+            top.addView(reading, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+            if (expanded) candidateArrow(top);
+            else {
+                TextView clear = label(top, "清空", 13, s.muted(), "清空", Gravity.CENTER_VERTICAL);
+                fitRow(clear, topHeight);
+                LinearLayout lower = row(toolbar, collapsedHeight - topHeight);
+                lower.setBackgroundColor(s.keySurface());
+                candidates = new ReadingStrip(s, false);
+                lower.addView(candidates, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+                if (!barLiteral) candidateArrow(lower);
+            }
+        }
+        String display = c.display(words, more, loading, pins);
+        readingText = display;
+        reading.refill(reuse);
+        LinearLayout segments = reading.items;
+        segments.setPadding(s.dp(9), 0, s.dp(4), 0);
+        String[] parts = display.split("'");
+        for (int i = 0; i < parts.length; i++) {
+            final int index = i;
+            String title = (i == 0 ? "" : "'") + parts[i]
+                    + (i == parts.length - 1 && display.endsWith("'") ? "'" : "");
+            TextView pinyin = s.text(title, 13, s.accent());
+            pinyin.setGravity(Gravity.CENTER);
+            pinyin.setPadding(s.dp(3), 0, s.dp(3), 0);
+            pinyin.setMinWidth(s.dp(24));
+            pinyin.setSingleLine();
+            pinyin.setBackground(s.key(0, 6));
+            if (barLiteral) {
+                pinyin.setContentDescription(title);
+            } else if (c.inFallback()) {
+                pinyin.setContentDescription("简拼 " + parts[i]);
+            } else {
+                pinyin.setContentDescription("改选第" + (index + 1) + "音节 " + parts[i]);
+                pinyin.setOnClickListener(v -> listener.key("改音/" + index));
+            }
+            fitRow(pinyin, topHeight);
+            segments.addView(pinyin, WRAP_CONTENT, MATCH_PARENT);
+        }
+        String status = loading ? "正在查询…" : failed ? "拼音加载失败，请切换输入法" : "暂无候选，请调整拼音";
+        if (expanded) {
+            expandedPosition.save(reuse, false, expandedScroll.getScrollY(),
+                    StripMetrics.end(flow.getHeight(), expandedScroll.getHeight()));
+            flow.removeAllViews();
+            int line = s.dp(CandidateBox.EXPANDED_ROW_DP);
+            Map<String, List<String>> groups = more == null ? c.groups(words) : more.groups;
+            if (groups.isEmpty()) flow.add(fitRow(s.text(status, 15, s.muted()), line), true);
+            for (List<String> group : CandidatePins.groups(groups, pins)) {
+                boolean firstInGroup = true;
+                for (String word : group) {
+                    TextView v = s.text(word, 20, words.length > 0 && word.equals(words[0]) ? s.accent() : s.ink());
+                    v.setSingleLine();
+                    v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    v.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
+                    v.setBackground(s.key(0, 9));
+                    v.setPadding(s.dp(12), 0, s.dp(12), 0);
+                    v.setOnClickListener(button -> listener.key("词/" + word));
+                    bindPin(v, word, pins);
+                    fitRow(v, line);
+                    flow.add(v, firstInGroup);
+                    firstInGroup = false;
+                }
+            }
+        } else {
+            candidates.refill(reuse);
+            int line = collapsedHeight - topHeight - 2 * s.dp(1);
+            LinearLayout list = candidates.items;
+            if (words.length == 0) fitRow(label(list, status, 15, s.muted(), null, Gravity.TOP), line);
+            for (int i = 0; i < words.length; i++) {
+                TextView v = label(list, words[i], 22, i == 0 ? s.accent() : s.ink(), "词/" + words[i], Gravity.TOP);
+                v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                if (!barLiteral) bindPin(v, words[i], pins);
+                else v.setOnLongClickListener(button -> true); // Do not pin or turn a hold into a tap.
+                fitRow(v, line);
+            }
+        }
+    }
+
+    private TextView fitRow(TextView label, int room) {
+        if (label.isClickable()) guardBounds(label);
+        label.setSingleLine();
+        label.setIncludeFontPadding(true);
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        String text = label.getText().toString();
+        while (label.getTextSize() > 1) {
+            android.graphics.Paint.FontMetricsInt fm = label.getPaint().getFontMetricsInt();
+            label.getPaint().getTextBounds(text, 0, text.length(), bounds);
+            int measured = Math.max(fm.bottom, bounds.bottom) - Math.min(fm.top, bounds.top);
+            if (measured <= room) break;
+            label.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                    Math.max(1, (float) Math.floor(label.getTextSize() * room / measured)));
+        }
+        return label;
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private static void guardBounds(TextView key) {
+        // Disallow the normal tap slop across a neighbouring syllable, clear or candidate row.
+        key.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if ((action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)
+                    && (event.getX() < 0 || event.getX() >= v.getWidth()
+                    || event.getY() < 0 || event.getY() >= v.getHeight())) {
+                return cancelPress(v, event);
+            }
+            return false;
+        });
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private static boolean cancelPress(View key, MotionEvent event) {
+        MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        key.onTouchEvent(cancel);
+        cancel.recycle();
+        return true;
+    }
+
+    private void bindPin(TextView view, String word, List<String> pins) {
+        boolean pinned = pins.contains(word);
+        if (pinned) view.setText("★" + word);
+        view.setContentDescription(word + (pinned ? "，已置顶，长按取消" : "，长按置顶"));
+        view.setOnLongClickListener(v -> {
+            listener.key("置顶/" + word);
+            return true;
+        });
+    }
+
+    private void candidateArrow(LinearLayout row) {
+        ImageView arrow = new ImageView(s.context);
+        arrow.setImageResource(R.drawable.candidate_arrow);
+        arrow.setColorFilter(s.accent());
+        arrow.setScaleType(ImageView.ScaleType.CENTER);
+        arrow.setRotation(candidateBox.expanded() ? 180f : 0f);
+        arrow.setContentDescription(candidateBox.expanded() ? "收起候选" : "展开候选");
+        arrow.setBackground(s.key(0, 9));
+        arrow.setOnClickListener(v -> listener.key("候选切换"));
+        row.addView(arrow, s.dp(48), MATCH_PARENT);
+    }
+
+    void toggleCandidates() {
+        repeat.stop();
+        candidateBox.toggle();
+    }
+}

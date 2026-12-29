@@ -1,0 +1,779 @@
+package app.jiugong.ime;
+
+import android.content.ClipboardManager;
+import android.content.SharedPreferences;
+import android.inputmethodservice.InputMethodService;
+import android.view.*;
+import android.view.inputmethod.*;
+import java.io.*;
+import java.util.*;
+
+public final class JiugongService extends InputMethodService {
+    enum Mode { PINYIN, LETTERS, NUMBERS, SYMBOLS }
+    private Keyboard keyboard;
+    private Composition composition;
+    private Composition suspended;
+    private long revision;
+    private Composition beforeCommit;
+    private String committedWord;
+    private int committedPosition = -1;
+    private InputConnection committedEditor;
+    private Associations associations;
+    private String[] suggestions = Associations.EMPTY;
+    private EngineWorker engine;
+    private LocalTexts.History history;
+    private ClipboardMonitor monitor;
+    private boolean inputActive, viewActive, windowVisible;
+    private TextPanel panel;
+    private Mode mode = Mode.LETTERS;
+    private Mode symbolReturnMode = Mode.PINYIN;
+    private Mode numberReturnMode = Mode.LETTERS;
+    private String symbolCategory = "默认";
+    private List<String> recentSymbols = new ArrayList<>();
+    private SharedPreferences symbolStore;
+    private boolean chinese, upper, upperLocked, autoUpper = true, sentenceStart;
+    private boolean address, phone, temporaryEnglish, typedEnglish;
+    private boolean manualCase;
+    private SharedPreferences settings;
+    private final SharedPreferences.OnSharedPreferenceChangeListener settingChanged = (store, key) -> {
+        if ((key == null || "auto_upper".equals(key)) && readUpperSetting() && viewActive)
+            drawLayout();
+    };
+    private long lastUpperTap;
+    private boolean loading, failed, waiting;
+    private String enterLabel = "回车";
+    private boolean noEnterAction;
+    private String[] words = {};
+    private String[] primary = Associations.EMPTY;
+    private CandidatePins pinStore;
+    private List<String> pins = Collections.emptyList();
+    private ExpandedCandidates expanded;
+    private final ArrayDeque<Runnable> deferred = new ArrayDeque<>();
+
+    @Override public void onCreate() {
+        super.onCreate();
+        engine = new EngineWorker(this);
+        pinStore = new CandidatePins(getSharedPreferences("candidate_pins", MODE_PRIVATE));
+        history = new LocalTexts.History(getSharedPreferences(LocalTexts.CLIPS, MODE_PRIVATE));
+        symbolStore = getSharedPreferences("symbols", MODE_PRIVATE);
+        settings = getSharedPreferences("settings", MODE_PRIVATE);
+        settings.registerOnSharedPreferenceChangeListener(settingChanged);
+        readUpperSetting();
+        monitor = new ClipboardMonitor(getSystemService(ClipboardManager.class), history, () -> {
+            if (panel != null && panel.clipboard) openPanel(true);
+        });
+        Associations initials = null;
+        try (InputStream table = getAssets().open("initials.tsv")) {
+            initials = new Associations(table);
+        } catch (IOException ignored) {
+            // Full spelling remains available if the optional table is missing.
+        }
+        try (InputStream spellings = getAssets().open("rime/spellings.tsv");
+             InputStream dictionary = getAssets().open("rime/pinyin_simp.dict.yaml");
+             InputStream han = getAssets().open("rime/common-han.bin")) {
+            composition = new Composition(spellings, dictionary, han, initials);
+        } catch (IOException e) {
+            throw new IllegalStateException("缺少拼音表", e);
+        }
+        try (InputStream table = getAssets().open("associations.tsv")) {
+            associations = new Associations(table);
+        } catch (IOException ignored) {
+            // A missing optional index must not stop normal typing.
+        }
+    }
+
+    @Override public boolean onEvaluateFullscreenMode() { return false; }
+
+    @Override public View onCreateInputView() {
+        if (keyboard != null) keyboard.clear();
+        keyboard = new Keyboard(this, this::key);
+        drawLayout();
+        return keyboard.view;
+    }
+
+    @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        super.onStartInput(info, restarting);
+        monitor.pause();
+        inputActive = true;
+        viewActive = false;
+        reset();
+        enterLabel = EnterActionLabel.text(info == null ? 0 : info.imeOptions);
+        noEnterAction = info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
+        chinese = InputPolicy.chineseAllowed(info.inputType);
+        address = InputPolicy.address(info.inputType);
+        phone = InputPolicy.phone(info.inputType);
+        temporaryEnglish = typedEnglish = false;
+        lastUpperTap = 0;
+        upper = upperLocked = manualCase = false;
+        sentenceStart = true;
+        mode = chinese && !address ? Mode.PINYIN : InputPolicy.numeric(info.inputType) ? Mode.NUMBERS : Mode.LETTERS;
+        numberReturnMode = Mode.LETTERS;
+        readUpperSetting();
+        if (keyboard != null) drawLayout();
+    }
+
+    @Override public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
+        viewActive = true;
+        readUpperSetting();
+        updateMonitor();
+        monitor.maintain();
+        drawLayout();
+        if (mode == Mode.PINYIN) refresh();
+    }
+
+    @Override public void onFinishInputView(boolean finishing) {
+        viewActive = false;
+        monitor.pause();
+        reset();
+        super.onFinishInputView(finishing);
+    }
+
+    @Override public void onFinishInput() {
+        inputActive = viewActive = false;
+        monitor.pause();
+        reset();
+        super.onFinishInput();
+    }
+
+    @Override public void onDestroy() {
+        settings.unregisterOnSharedPreferenceChangeListener(settingChanged);
+        monitor.stop();
+        reset();
+        super.onDestroy();
+    }
+
+    @Override public void onWindowShown() {
+        super.onWindowShown();
+        windowVisible = true;
+        updateMonitor();
+        if (readUpperSetting() && viewActive) drawLayout();
+    }
+
+    @Override public void onWindowHidden() {
+        hideWindowState();
+        super.onWindowHidden();
+    }
+
+    private void hideWindowState() {
+        windowVisible = false;
+        monitor.pause();
+        forgetCommit();
+        if (keyboard != null) keyboard.stopTouch();
+        // A pending lookup may own queued selections that must not run after hiding.
+        if (!composition.empty() || suspended != null) {
+            reset();
+            drawBar();
+        }
+    }
+
+    private boolean ordinaryText() { return chinese && !address; }
+
+    private void updateMonitor() {
+        if (inputActive && viewActive && windowVisible && ordinaryText()) monitor.resume();
+        else monitor.pause();
+    }
+
+    private boolean readUpperSetting() {
+        autoUpper = settings.getBoolean("auto_upper", true);
+        if (mode != Mode.LETTERS || manualCase || upperLocked) return false;
+        boolean next = ordinaryText() && autoUpper && sentenceStart;
+        if (upper == next) return false;
+        upper = next;
+        return true;
+    }
+
+    private void reset() {
+        revision++;
+        suspended = null;
+        forgetCommit();
+        panel = null;
+        engine.reset();
+        suggestions = Associations.EMPTY;
+        composition.clear();
+        expanded = null;
+        primary = words = Associations.EMPTY;
+        pins = Collections.emptyList();
+        loading = failed = waiting = false;
+        deferred.clear();
+        if (keyboard != null) keyboard.clear();
+    }
+
+    private void drawLayout() {
+        panel = null;
+        if (keyboard == null) return;
+        keyboard.setEnterLabel(enterLabel);
+        recentSymbols = ordinaryText() ? RecentSymbols.load(symbolStore) : Collections.emptyList();
+        keyboard.layout(mode, chinese, upper, upperLocked, symbolCategory, recentSymbols, phone);
+        drawBar();
+    }
+
+    private void drawBar() {
+        if (keyboard != null && panel == null) {
+            keyboard.setEnterLabel(composition.empty() ? enterLabel : "确认");
+            keyboard.bar(mode, composition, words, expanded, loading, failed, suggestions, toolsAllowed(), pins);
+        }
+    }
+
+    private boolean toolsAllowed() {
+        return ordinaryText() && composition.empty() && suggestions.length == 0;
+    }
+
+    private void openPanel(boolean clipboard) {
+        if (keyboard == null || !toolsAllowed()) return;
+        if (clipboard) {
+            monitor.maintain();
+            panel = new TextPanel(history);
+        } else {
+            panel = new TextPanel(new LocalTexts.Phrases(getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE)));
+        }
+        keyboard.showTexts(panel, this::panelClick);
+    }
+
+    private void panelClick(TextPanel source, TextPanel.Action action, int index) {
+        if (source != panel || !toolsAllowed()) return;
+        if (action == TextPanel.Action.BACK) {
+            panel = null;
+            drawBar();
+            return;
+        }
+        if (source.clipboard && monitor.maintain()) {
+            openPanel(true);
+            return; // Expiry may have moved the row under the finger.
+        }
+        if (action == TextPanel.Action.CLEAR && source.clipboard) {
+            history.clear();
+        } else if (index < 0 || index >= source.size()) {
+            return;
+        } else if (action == TextPanel.Action.SELECT) {
+            if (commit(source.text(index))) {
+                panel = null;
+                drawBar();
+            }
+            return;
+        } else if (action == TextPanel.Action.PIN && source.clipboard) {
+            history.toggle(index, System.currentTimeMillis());
+        } else if (action == TextPanel.Action.DELETE && source.clipboard) {
+            history.delete(index);
+        } else {
+            return;
+        }
+        openPanel(true);
+    }
+
+    private void refresh() {
+        revision++;
+        suggestions = Associations.EMPTY;
+        expanded = null;
+        primary = words = Associations.EMPTY;
+        if (composition.isLiteral()) {
+            engine.cancel();
+            pins = Collections.emptyList();
+            loading = failed = false;
+            words = new String[]{composition.input()};
+            drawBar();
+            return;
+        }
+        pins = pinStore.load(composition.input());
+        loading = true;
+        failed = false;
+        drawBar();
+        engine.query(composition, pins, (result, ready) -> {
+            loading = false;
+            failed = result == null;
+            primary = failed ? Associations.EMPTY : composition.resolveCandidates(result, ready);
+            // For generated words both panels use Composition's current first-letter groups.
+            expanded = composition.inFallback() ? null : ready;
+            words = CandidatePins.rank(primary, expanded, pins);
+            drawBar();
+            waiting = false;
+            while (!waiting && !deferred.isEmpty()) deferred.removeFirst().run();
+        }, more -> {
+            expanded = more;
+            if (keyboard != null && (keyboard.expanded() || words.length == 0)) drawBar();
+        });
+    }
+
+    private void clear() {
+        revision++;
+        engine.cancel();
+        expanded = null;
+        composition.clear();
+        primary = words = Associations.EMPTY;
+        pins = Collections.emptyList();
+        loading = false;
+        drawBar();
+    }
+
+    private boolean commit(String text) {
+        InputConnection ic = getCurrentInputConnection();
+        return ic != null && ic.commitText(text, 1);
+    }
+
+    private void commitLiteral(String text) {
+        String right = (mode == Mode.PINYIN && chinese) || mode == Mode.NUMBERS
+                ? Punctuation.closing(text) : null;
+        if (right == null) {
+            commit(text);
+            return;
+        }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        // commitText cannot address the inside of its argument. Leave the cursor
+        // after the first half, then at the start of the second half.
+        ic.beginBatchEdit();
+        try {
+            if (ic.commitText(text, 1)) ic.commitText(right, 0);
+        } finally {
+            ic.endBatchEdit();
+        }
+    }
+
+    private void suggest(String word) {
+        // A queued key was pressed before suggestions were visible. In particular,
+        // a queued backspace must still delete the preceding commit.
+        suggestions = associations != null && chinese && mode == Mode.PINYIN && deferred.isEmpty()
+                ? associations.lookup(word) : Associations.EMPTY;
+    }
+
+    private void dismissSuggestions() {
+        if (suggestions.length == 0) return;
+        suggestions = Associations.EMPTY;
+        drawBar();
+    }
+
+    /** Literal strings never become pinyin undo snapshots or association seeds. */
+    private boolean commitCurrent() {
+        if (!commit(composition.input())) {
+            deferred.clear();
+            return false;
+        }
+        forgetCommit();
+        clear();
+        return true;
+    }
+
+    /** Commit a selected candidate and keep any raw keys it did not consume. */
+    private void commitCandidate(String word) {
+        InputConnection ic = getCurrentInputConnection();
+        int start = ic != null && deferred.isEmpty() ? cursor(ic) : -1;
+        if (ic == null || !ic.commitText(word, 1)) {
+            deferred.clear();
+            return;
+        }
+        // Keys already queued before the editor accepted the word are not post-commit edits.
+        if (deferred.isEmpty()) {
+            beforeCommit = new Composition(composition);
+            committedWord = word;
+            committedEditor = ic;
+            int after = cursor(ic);
+            committedPosition = start >= 0 && after == start + word.length() ? after : -1;
+        }
+        composition.consumeCandidate(word, expanded);
+        if (composition.empty()) {
+            suggest(word);
+            clear();
+        } else {
+            refresh();
+        }
+    }
+
+    private void forgetCommit() {
+        beforeCommit = null;
+        committedWord = null;
+        committedEditor = null;
+        committedPosition = -1;
+    }
+
+    // A null selected string alone cannot distinguish a collapsed cursor from an unsupported API.
+    private static int cursor(InputConnection ic) {
+        ExtractedTextRequest request = new ExtractedTextRequest();
+        request.hintMaxChars = 1;
+        request.hintMaxLines = 1;
+        ExtractedText text;
+        try {
+            text = ic.getExtractedText(request, 0);
+        } catch (UnsupportedOperationException unsupported) {
+            return -1;
+        }
+        if (text == null || text.startOffset < 0 || text.selectionStart < 0
+                || text.selectionStart != text.selectionEnd) return -1;
+        return text.startOffset + text.selectionStart;
+    }
+
+    @Override public void onUpdateSelection(int oldStart, int oldEnd, int start, int end,
+                                            int candidatesStart, int candidatesEnd) {
+        super.onUpdateSelection(oldStart, oldEnd, start, end, candidatesStart, candidatesEnd);
+        if (start != committedPosition || end != committedPosition) committedPosition = -1;
+    }
+
+    private boolean restoreCommit() {
+        if (beforeCommit == null) return false;
+        Composition saved = beforeCommit;
+        String word = committedWord;
+        int position = committedPosition;
+        InputConnection editor = committedEditor;
+        forgetCommit();
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || ic != editor || position < 0) return false;
+        ic.beginBatchEdit();
+        try {
+            if (cursor(ic) != position) return false;
+            CharSequence selected = ic.getSelectedText(0);
+            if (selected != null && selected.length() != 0) return false;
+            CharSequence prefix = ic.getTextBeforeCursor(word.length(), 0);
+            if (prefix == null || !word.contentEquals(prefix)) return false;
+            if (!ic.deleteSurroundingText(word.length(), 0)) return true;
+        } finally {
+            ic.endBatchEdit();
+        }
+        composition = saved;
+        refresh();
+        return true;
+    }
+
+    private void reselect(int index) {
+        if (!chinese || mode != Mode.PINYIN || composition.empty() || composition.isLiteral()) return;
+        long version = revision;
+        String displayed = keyboard.readingText();
+        Composition.Segment target = composition.segment(index, displayed);
+        Runnable select = () -> {
+            if (version != revision || mode != Mode.PINYIN) return;
+            String current = composition.display(words, expanded, loading, pins);
+            int at = target != null ? composition.locate(target, current)
+                    : displayed.equals(current) ? index : -1;
+            if (at >= 0 && composition.reselect(at, current)) refresh();
+        };
+        if (!waiting) select.run();
+        else if (target != null && deferred.size() < 64) deferred.addLast(select);
+    }
+
+    private void key(String k) {
+        if (panel != null) return;
+        if (k.equals("重输") && composition.empty()) return;
+        if (k.startsWith("长按空格")) return;
+        if (!k.equals("退格")) forgetCommit();
+        if (k.equals("剪贴板") || k.equals("常用语")) {
+            openPanel(k.equals("剪贴板"));
+            return;
+        }
+        if (SpaceSwipe.LEFT.equals(k) || SpaceSwipe.RIGHT.equals(k)) {
+            if (!waiting && composition.empty()) {
+                dismissSuggestions();
+                sendDownUpKeyEvents(SpaceSwipe.LEFT.equals(k) ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
+            }
+            return;
+        }
+        if (BackspaceRepeat.TICK.equals(k)) {
+            // Do not replay auto-repeat ticks after a delayed candidate commit.
+            if (waiting) return;
+            k = "退格";
+        }
+        if (k.equals("切换")) {
+            if (composition.isLiteral() && !commitCurrent()) return;
+            reset();
+            drawBar();
+            getSystemService(InputMethodManager.class).showInputMethodPicker();
+            return;
+        }
+        if (k.equals("清空")) {
+            reset();
+            drawBar();
+            return;
+        }
+        if (k.equals("重输")) {
+            reset();
+            drawBar();
+            return;
+        }
+        if (k.equals("收起")) {
+            hideWindowState();
+            requestHideSelf(0);
+            return;
+        }
+        if (k.equals("工具返回")) {
+            drawBar();
+            return;
+        }
+        if (k.equals("无动作")) {
+            return;
+        }
+        if (k.equals("功能速览")) {
+            if (toolsAllowed() && keyboard != null) keyboard.showOverview();
+            return;
+        }
+        if (k.equals("菜单")) {
+            if (toolsAllowed() && keyboard != null) keyboard.showToolMenu();
+            return;
+        }
+        if (k.equals("清除剪贴板历史") || k.equals("清除最近符号")) {
+            if (!toolsAllowed()) return;
+            if (k.equals("清除剪贴板历史")) {
+                history.clear();
+                monitor.maintain();
+            } else {
+                symbolStore.edit().clear().apply();
+            }
+            drawLayout();
+            return;
+        }
+        if (k.startsWith("英文长按/")) {
+            if (mode == Mode.LETTERS) {
+                String selected = k.substring(5);
+                if (commit(selected) && selected.length() == 1 && Character.isLetter(selected.charAt(0))) {
+                    typedEnglish = true;
+                    sentenceStart = false;
+                    lastUpperTap = 0;
+                }
+            }
+            return;
+        }
+        if (k.startsWith("符号分类/")) {
+            if (mode == Mode.SYMBOLS) {
+                symbolCategory = k.substring(5);
+                drawLayout();
+            }
+            return;
+        }
+        if (k.equals("符号返回")) {
+            if (mode == Mode.SYMBOLS) switchMode(symbolReturnMode);
+            return;
+        }
+        if (k.startsWith("符号/")) {
+            if (mode == Mode.SYMBOLS) {
+                String symbol = k.substring(3);
+                if ("删除".equals(symbol)) {
+                    key("退格");
+                    return;
+                }
+                if (commit(symbol)) {
+                    if (ordinaryText()) {
+                        recentSymbols = RecentSymbols.record(recentSymbols, symbol);
+                        RecentSymbols.save(symbolStore, recentSymbols);
+                    }
+                    switchMode(symbolReturnMode);
+                }
+            }
+            return;
+        }
+        if (k.equals("候选切换")) {
+            if (keyboard != null && !composition.empty() && !composition.isLiteral()) {
+                keyboard.toggleCandidates();
+                drawBar();
+            }
+            return;
+        }
+        // Preserve typing order even if space arrives before a slow lookup.
+        if (k.startsWith("改音/")) {
+            reselect(Integer.parseInt(k.substring(3)));
+            return;
+        }
+        final String action = k;
+        if (waiting) {
+            if (deferred.size() < 64) deferred.addLast(() -> key(action));
+            return;
+        }
+        if (k.equals("退格")) {
+            if (beforeCommit != null) {
+                if (restoreCommit()) return;
+                dismissSuggestions(); // Editor content changed, these no longer apply.
+            }
+            if (suggestions.length > 0) dismissSuggestions();
+            else if (composition.backspace()) {
+                if (composition.empty()) { engine.reset(); clear(); }
+                else refresh();
+            } else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+            return;
+        }
+        if (k.equals("分词")) {
+            dismissSuggestions();
+            if (mode == Mode.PINYIN && composition.separate()) refresh();
+            return;
+        }
+        if (k.startsWith("联想/")) {
+            String suffix = k.substring(3);
+            if (chinese && mode == Mode.PINYIN && composition.empty()
+                    && Arrays.asList(suggestions).contains(suffix) && commit(suffix)) {
+                suggest(suffix);
+                drawBar();
+            }
+            return;
+        }
+        if (k.startsWith("音/")) {
+            if (!chinese || mode != Mode.PINYIN) return;
+            String value = k.substring(2);
+            if (composition.inFallback()) {
+                if (value.length() != 1) return;
+                char key = value.charAt(0);
+                if (key == composition.input().charAt(0)) {
+                    if (commit(value)) clear();
+                    else deferred.clear();
+                    return;
+                }
+                String[] selected = composition.selectInitial(key);
+                if (selected != null) {
+                    primary = selected;
+                    words = CandidatePins.rank(primary, expanded, pins);
+                    drawBar();
+                }
+            } else if (composition.lock(value)) refresh();
+            return;
+        }
+        if (k.startsWith("解锁/")) {
+            if (chinese && mode == Mode.PINYIN && composition.fullyLocked()
+                    && composition.unlockFrom(Integer.parseInt(k.substring(3)))) refresh();
+            return;
+        }
+        if (k.startsWith("词/") || k.startsWith("置顶/")) {
+            boolean pin = k.startsWith("置顶/");
+            String word = k.substring(pin ? 3 : 2);
+            if (chinese && mode == Mode.PINYIN && !composition.empty() && (Arrays.asList(words).contains(word)
+                    || (expanded != null && keyboard != null && keyboard.expanded()
+                    && expanded.extraEnds.containsKey(word)))) {
+                if (composition.isLiteral()) {
+                    if (!pin && word.equals(composition.input())) commitCurrent();
+                } else if (pin) {
+                    pins = pinStore.toggle(composition.input(), word);
+                    words = CandidatePins.rank(primary, expanded, pins);
+                    drawBar();
+                } else commitCandidate(word);
+            }
+            return;
+        }
+        if (mode == Mode.PINYIN && k.length()==1 && k.charAt(0)>='2' && k.charAt(0)<='9') {
+            if (composition.push(k.charAt(0))) refresh();
+            return;
+        }
+        // Only 1 retains its original long-press action. A strip selection never commits.
+        boolean held = k.startsWith("长按/");
+        if (held) {
+            if (mode != Mode.PINYIN || !chinese || k.length() != 4) return;
+            char selected = k.charAt(3);
+            if (selected != '1') {
+                String visible = keyboard == null ? composition.display(words, expanded, loading, pins)
+                        : keyboard.readingText();
+                if (composition.select(selected, visible)) refresh();
+                return;
+            }
+        }
+        if (composition.isLiteral()) {
+            if (!commitCurrent() || k.equals("空格") || k.equals("回车")) return;
+        }
+        if (!composition.empty()) {
+            if (loading) {
+                deferred.addFirst(() -> key(action));
+                waiting = true;
+                return;
+            }
+            boolean digit = held || k.equals("0");
+            boolean page = k.equals("数字") || k.equals("英文") || k.equals("符号");
+            if (words.length == 0) {
+                if (!page && !digit) return;
+                if (digit && !commit(held ? k.substring(3) : k)) {
+                    deferred.clear();
+                    return;
+                }
+                clear();
+                if (digit) return;
+            } else if (k.equals("空格")) {
+                commitCandidate(words[0]);
+                return;
+            } else {
+                String first = words[0];
+                if (!commit(first)) {
+                    deferred.clear();
+                    return;
+                }
+                composition.consumeCandidate(first, expanded);
+                if (digit) {
+                    if (!commit(held ? k.substring(3) : k)) deferred.clear();
+                    else if (composition.empty()) suggest(first);
+                }
+                if (composition.empty()) clear();
+                else if (!page) refresh();
+                if (digit || k.equals("回车")) return;
+            }
+        }
+        dismissSuggestions();
+        switch (k) {
+            case "中文": if (chinese) switchMode(Mode.PINYIN); break;
+            case "英文":
+                temporaryEnglish = mode == Mode.PINYIN && chinese && !address;
+                typedEnglish = false;
+                switchMode(Mode.LETTERS);
+                break;
+            case "符号":
+                symbolReturnMode = mode;
+                switchMode(Mode.SYMBOLS);
+                break;
+            case "数字":
+                numberReturnMode = chinese && mode == Mode.PINYIN ? Mode.PINYIN : Mode.LETTERS;
+                switchMode(Mode.NUMBERS);
+                break;
+            case "返回":
+                if (mode == Mode.NUMBERS) switchMode(numberReturnMode);
+                break;
+            case "大写":
+                long now = System.currentTimeMillis();
+                manualCase = true;
+                if (upperLocked) {
+                    upperLocked = false;
+                    upper = false;
+                    lastUpperTap = 0;
+                } else if (lastUpperTap != 0 && now >= lastUpperTap && now - lastUpperTap <= 450) {
+                    upperLocked = true;
+                    upper = true;
+                    lastUpperTap = 0;
+                } else {
+                    upper = !upper;
+                    lastUpperTap = now;
+                }
+                drawLayout();
+                break;
+            case "空格":
+                if (commit(" ") && mode == Mode.LETTERS && temporaryEnglish && typedEnglish)
+                    switchMode(Mode.PINYIN);
+                break;
+            case "回车":
+                if (noEnterAction || !sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
+                break;
+            default:
+                boolean returnToPinyin = chinese && mode == Mode.SYMBOLS;
+                String literal = held ? k.substring(3) : k;
+                commitLiteral(literal);
+                if (mode == Mode.LETTERS && literal.length() == 1 && Character.isLetter(literal.charAt(0))
+                        && upper && !upperLocked) {
+                    upper = false;
+                    drawLayout();
+                }
+                if (mode == Mode.LETTERS && literal.length() == 1 && Character.isLetter(literal.charAt(0))) {
+                    lastUpperTap = 0;
+                    manualCase = upperLocked;
+                    sentenceStart = false;
+                    typedEnglish = true;
+                } else if (".?!。！？".contains(literal)) {
+                    sentenceStart = true;
+                    if (!upperLocked) manualCase = false;
+                    if (mode == Mode.LETTERS && ".".equals(literal) && chinese && !address && autoUpper && !upper) {
+                        upper = true;
+                        drawLayout();
+                    }
+                }
+                if (returnToPinyin) switchMode(Mode.PINYIN);
+        }
+    }
+
+    private void switchMode(Mode next) {
+        lastUpperTap = 0;
+        // A page may interrupt a prefix commit. Only carry its remainder within this input session.
+        Composition remainder = mode == Mode.PINYIN && !composition.empty() ? new Composition(composition) : suspended;
+        mode = next;
+        if (mode == Mode.PINYIN) temporaryEnglish = typedEnglish = false;
+        reset();
+        if (mode != Mode.PINYIN) suspended = remainder;
+        else if (remainder != null) composition = remainder;
+        readUpperSetting();
+        drawLayout();
+        if (mode == Mode.PINYIN) refresh();
+    }
+}
