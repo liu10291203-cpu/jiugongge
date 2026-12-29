@@ -3,7 +3,7 @@ package app.jiugong.ime;
 import java.util.*;
 import java.util.function.Function;
 
-/** Extra Rime results for the expanded panel only. Built on the engine thread. */
+/** Extra Rime results and optional folded correction. Built on the engine thread. */
 final class ExpandedCandidates {
     private static final int LIMIT = 200;
     private static final int FALLBACK_LIMIT = 20;
@@ -11,31 +11,55 @@ final class ExpandedCandidates {
     final Map<String, Integer> extraEnds = new HashMap<>();
     String[] corrections = Associations.EMPTY;
     boolean correctionsFolded;
+    boolean promote;
+    Corrections.Edit[] edits;
+
+    // The original exact array also backs space/undo and pin toggles. Never mutate it.
+    String[] folded(String[] original) {
+        if (!promote) return original;
+        String[] result = new String[original.length + 1];
+        result[0] = original[0];
+        result[1] = corrections[0];
+        System.arraycopy(original, 1, result, 2, original.length - 1);
+        return result;
+    }
 
     private ExpandedCandidates() {}
 
     /** Keep the exact merge (including its fallback budget) ahead of a separate tail group. */
     static ExpandedCandidates supplement(Composition c, String[] primary, Function<String, String[]> lookup) {
-        if (c.empty() || c.lockedCount() != 0) return null;
-        ExpandedCandidates result;
-        if (c.options().isEmpty()) {
-            result = new ExpandedCandidates();
-            result.groups.putAll(c.groups(primary));
-        } else {
-            result = query(c, primary, lookup);
-            if (result == null) return null;
-        }
-        Set<String> exact = new HashSet<>(Arrays.asList(primary));
-        exact.addAll(result.extraEnds.keySet());
-        result.corrections = c.corrections(exact, lookup);
-        if (result.corrections == null) return null;
-        if (result.corrections.length > 0) {
-            result.correctionsFolded = primary.length == 0;
-            result.groups.put("容错", Arrays.asList(result.corrections));
-            int end = c.input().length();
-            for (String word : result.corrections) result.extraEnds.put(word, end);
-        }
+        ExpandedCandidates result = exactGroups(c, primary, lookup);
+        if (result == null) return null;
+        Corrections ranked = c.correct(result.exclusions(primary), lookup);
+        if (ranked == null) return null;
+        result.addCorrections(c, primary, ranked);
         return result;
+    }
+
+    static ExpandedCandidates exactGroups(Composition c, String[] primary, Function<String, String[]> lookup) {
+        if (c.empty() || c.lockedCount() != 0) return null;
+        if (!c.options().isEmpty()) return query(c, primary, lookup);
+        ExpandedCandidates result = new ExpandedCandidates();
+        result.groups.putAll(c.groups(primary));
+        return result;
+    }
+
+    Set<String> exclusions(String[] primary) {
+        Set<String> exact = new HashSet<>(Arrays.asList(primary));
+        exact.addAll(extraEnds.keySet());
+        return exact;
+    }
+
+    void addCorrections(Composition c, String[] primary, Corrections ranked) {
+        corrections = ranked.words;
+        edits = ranked.edits;
+        promote = primary.length > 0 && ranked.promote(c, primary[0]);
+        if (corrections.length > 0) {
+            correctionsFolded = primary.length == 0;
+            groups.put("容错", Arrays.asList(corrections));
+            int end = c.input().length();
+            for (String word : corrections) extraEnds.put(word, end);
+        }
     }
 
     // A null lookup means the request was superseded. Never publish a partial merge.

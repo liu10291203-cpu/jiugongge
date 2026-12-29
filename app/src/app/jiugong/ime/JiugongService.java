@@ -290,7 +290,10 @@ public final class JiugongService extends InputMethodService {
             while (!waiting && !deferred.isEmpty()) deferred.removeFirst().run();
         }, more -> {
             expanded = more;
-            if (keyboard != null && (keyboard.expanded() || words.length == 0)) drawBar();
+            if (more.promote && pins.isEmpty()) {
+                words = CandidatePins.rank(primary, more, pins);
+                drawBar();
+            } else if (keyboard != null && (keyboard.expanded() || words.length == 0)) drawBar();
         });
     }
 

@@ -12,7 +12,12 @@ final class Composition {
     private final char[] remembered = new char[8];
     private static final int MAX_DIGITS = 32;
     private final Map<String, List<String>> spellings;
-    private final Map<String, List<String>> readings;
+    // One weight per word, shared by all pronunciations and worker snapshots.
+    private static final class Readings extends ArrayList<String> {
+        int weight;
+    }
+    private final Map<String, Readings> readings;
+    private final Corrections.Syllables codes;
     private final Map<String, String> syllableDigits;
     private final StringBuilder raw = new StringBuilder();
     private static final class Lock {
@@ -71,11 +76,13 @@ final class Composition {
             syllableDigits.put(spelling, key);
             longest = Math.max(longest, key.length());
         }
+        codes = new Corrections.Syllables(spellings.keySet());
         if (dictionary != null) loadReadings(dictionary);
     }
 
     /** Worker snapshot. Only share lookup tables, which never change after loading. */
     Composition(Composition source) {
+        codes = source.codes;
         spellings = source.spellings;
         readings = source.readings;
         syllableDigits = source.syllableDigits;
@@ -105,10 +112,12 @@ final class Composition {
             String word = row.substring(0, split);
             String spelling = row.substring(split + 1, end < 0 ? row.length() : end);
             if (!word.isEmpty() && !spelling.isEmpty()) {
-                if (!readings.containsKey(word)) readings.put(word, new ArrayList<>());
-                if (!readings.get(word).contains(spelling)) readings.get(word).add(spelling);
+                Readings entry = readings.computeIfAbsent(word, k -> new Readings());
+                if (!entry.contains(spelling)) entry.add(spelling);
+                int weight = end < 0 ? 0 : Integer.parseInt(row.substring(end + 1));
+                entry.weight = Math.max(entry.weight, weight);
                 if (end >= 0 && word.length() >= 2 && word.charAt(0) == word.charAt(1) && commonHan(word))
-                    initialFallback.add(word, spelling, Integer.parseInt(row.substring(end + 1)));
+                    initialFallback.add(word, spelling, weight);
             }
         }
     }
@@ -504,41 +513,26 @@ final class Composition {
         return generated.keySet().toArray(new String[0]);
     }
 
-    // Neighbours of 2..9 on the physical keypad. Key 1 separates syllables.
-    private static final String[] ADJACENT = {"35", "26", "57", "2468", "359", "48", "579", "68"};
-    private static final int CORRECTION_LIMIT = 16;
+    int weight(String word) {
+        Readings entry = readings.get(word);
+        return entry == null ? 0 : entry.weight;
+    }
 
-    /** Query one substitution at a time, never changing the request or its explicit breaks. */
+    // Only the unlocked scratch copy is edited. Keep raw offsets and key count in sync.
+    void setTrial(String code, int digits) {
+        raw.setLength(0);
+        raw.append(code);
+        digitCount = digits;
+    }
+
+    Corrections correct(Set<String> exact, Function<String, String[]> lookup) {
+        if (empty() || isLiteral() || lockedCount() != 0 || inFallback()) return new Corrections();
+        return Corrections.search(this, digitCount, codes, exact, lookup);
+    }
+
     String[] corrections(Set<String> exact, Function<String, String[]> lookup) {
-        if (empty() || isLiteral() || lockedCount() != 0) return Associations.EMPTY;
-        Composition trial = new Composition(this);
-        List<List<String>> batches = new ArrayList<>();
-        for (int i = 0; i < raw.length(); i++) {
-            char key = raw.charAt(i);
-            if (key == '\'') continue;
-            for (char neighbour : ADJACENT[key - '2'].toCharArray()) {
-                trial.raw.setCharAt(i, neighbour);
-                String[] matches = lookup.apply(trial.input());
-                if (matches == null) return null; // Superseded by a newer keystroke.
-                List<String> batch = new ArrayList<>();
-                for (String word : matches) {
-                    if (!exact.contains(word) && commonHan(word)
-                            && trial.matchedEnd(word, null) == raw.length()) batch.add(word);
-                    if (batch.size() == CORRECTION_LIMIT) break;
-                }
-                if (!batch.isEmpty()) batches.add(batch);
-            }
-            trial.raw.setCharAt(i, key);
-        }
-        // Give later positions a turn before offering the second word for an early key.
-        Set<String> result = new LinkedHashSet<>();
-        for (int rank = 0; rank < CORRECTION_LIMIT; rank++) {
-            for (List<String> batch : batches) {
-                if (rank < batch.size()) result.add(batch.get(rank));
-                if (result.size() == CORRECTION_LIMIT) return result.toArray(new String[0]);
-            }
-        }
-        return result.toArray(new String[0]);
+        Corrections result = correct(exact, lookup);
+        return result == null ? null : result.words;
     }
 
     /** Group only for presentation. Keep Rime's order within groups and every unclassified item. */
@@ -602,6 +596,20 @@ final class Composition {
     int matchedEnd(String word, String first) {
         Match match = matchReading(word, first);
         return match == null ? -1 : match.position;
+    }
+
+    // Same matchedEnd check, plus the number of untyped letters in the final syllable.
+    // The bundled spellings use one digit per letter, with spaces between syllables.
+    int correctionCompletion(String word) {
+        // The bundled dictionary has one syllable per BMP character, also for a
+        // sentence assembled from its phrases. Skip impossibly short prefix words.
+        if (word.length() * longest < digitCount) return -1;
+        Match match = matchReading(word);
+        if (match == null || match.position != raw.length()) return -1;
+        int letters = 0;
+        for (int i = 0; i < match.spelling.length(); i++)
+            if (match.spelling.charAt(i) != ' ') letters++;
+        return letters - digitCount;
     }
 
     private Match matchReading(String word, String first) {

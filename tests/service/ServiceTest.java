@@ -1503,7 +1503,7 @@ public final class ServiceTest {
         fresh();
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         ime = new JiugongService();
         LocalTexts.History stored = new LocalTexts.History(ime.getSharedPreferences(LocalTexts.CLIPS, 0));
         stored.add("x", false, 1);
@@ -1721,6 +1721,7 @@ public final class ServiceTest {
         ime.onDestroy();
         check(ime.clipboard.listener == null && android.os.Handler.pending == null, "销毁服务解绑剪贴板和定时器");
         testAutoUpperOff();
+        CorrectionServiceChecks.run(args[0]);
         System.out.println("ServiceTest passed=" + count);
     }
 }

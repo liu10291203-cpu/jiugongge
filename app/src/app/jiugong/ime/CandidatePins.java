@@ -50,7 +50,7 @@ final class CandidatePins {
 
     // Never invent a match. Expanded-only results need the current lookup's consumption offset.
     static String[] rank(String[] original, ExpandedCandidates more, List<String> pins) {
-        if (pins.isEmpty()) return original;
+        if (pins.isEmpty()) return more == null ? original : more.folded(original);
         List<String> base = Arrays.asList(original);
         Set<String> result = new LinkedHashSet<>();
         for (String word : pins)
