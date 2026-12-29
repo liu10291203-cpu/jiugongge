@@ -32,15 +32,26 @@ final class CorrectionServiceChecks {
         ime.onCreateInputView();
         if (!Rime.open(root, true)) throw new AssertionError("真实服务测试引擎启动失败");
         int cases = 0;
+        // Frozen on 0.1.36 before any personal fixtures. Include all folded words and ordered groups.
+        java.security.MessageDigest baseline = java.security.MessageDigest.getInstance("SHA-256");
         for (String line : Files.readAllLines(Path.of("tests/accuracy-0.1.34.tsv"))) {
             String[] fields = line.split("\t");
             lookup(fields[0]);
             if (!fields[1].equals(Keyboard.shown[0])) throw new AssertionError(fields[0]);
+            // An unchanged folded bar deliberately skips redrawing after the supplement.
+            String folded = String.join("\n", Keyboard.shown);
+            tap("候选切换");
+            baseline.update((folded + "\n" + Keyboard.more.groups + "\n")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            tap("候选切换");
             tap("空格");
             if (!fields[1].contentEquals(ime.text)) throw new AssertionError(fields[0]);
             cases++;
         }
         check(cases == 254, "全 254 条打对样本真实候选与空格上屏逐条符合 0.1.34 首选");
+        check(HexFormat.of().formatHex(baseline.digest())
+                .equals("d276c2c09e59288b1a6237ee61fa5d1395166f1bdd088d2bd5b4f4c29b472464"),
+                "全 254 条短串折叠及展开各组完整候选与 0.1.36 顺序一致");
 
         for (String row : new String[]{
                 "746946 拼音 拼音", "64426 你好 你好", "9426924 现在 现在",
@@ -99,6 +110,7 @@ final class CorrectionServiceChecks {
             check("你好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), code + " 模拟救援空格整串上屏");
         }
         PersonalWordChecks.run();
+        LongInputChecks.run();
         Rime.closeSession();
         ime.onDestroy();
     }

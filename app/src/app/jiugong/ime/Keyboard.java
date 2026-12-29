@@ -1027,8 +1027,7 @@ final class Keyboard {
                     + (i == parts.length - 1 && display.endsWith("'") ? "'" : "");
             TextView pinyin = s.text(title, 13, s.accent());
             pinyin.setGravity(Gravity.CENTER);
-            pinyin.setPadding(s.dp(3), 0, s.dp(3), 0);
-            pinyin.setMinWidth(s.dp(24));
+            pinyin.setPadding(0, 0, 0, 0);
             pinyin.setSingleLine();
             pinyin.setBackground(s.key(0, 6));
             if (barLiteral) {
@@ -1077,7 +1076,6 @@ final class Keyboard {
             for (int i = 0; i < visibleWords.length; i++) {
                 TextView v = label(list, visibleWords[i], 22, i == 0 ? s.accent() : s.ink(),
                         "词/" + visibleWords[i], Gravity.TOP);
-                v.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 if (!barLiteral) bindPin(v, visibleWords[i], pins);
                 else v.setOnLongClickListener(button -> true); // Do not pin or turn a hold into a tap.
                 fitRow(v, line);

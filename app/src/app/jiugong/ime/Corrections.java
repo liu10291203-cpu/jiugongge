@@ -124,6 +124,9 @@ final class Corrections {
     static Corrections search(Composition source, int digits, Syllables codes,
                               Set<String> exact, Function<String, String[]> lookup) {
         Corrections result = new Corrections();
+        // Count keys, never delimiters. Stop before allocating any long-code variants.
+        if (digits > 24) return result;
+        int budget = digits <= 16 ? MAX_QUERIES : 48;
         Composition trial = new Composition(source);
         Map<String, Edit> variants = variants(source.input(), digits);
         result.variants = variants.size();
@@ -132,7 +135,7 @@ final class Corrections {
             String code = variant.getKey();
             if (!codes.accepts(code)) continue;
             result.legal++;
-            if (result.queries == MAX_QUERIES) continue;
+            if (result.queries == budget) continue;
             result.queries++;
             String[] matches = lookup.apply(code);
             if (matches == null) return null;

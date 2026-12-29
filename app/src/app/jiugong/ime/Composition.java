@@ -10,7 +10,7 @@ final class Composition {
     private State state = State.PINYIN;
     private final StringBuilder literal = new StringBuilder();
     private final char[] remembered = new char[8];
-    private static final int MAX_DIGITS = 32;
+    static final int MAX_DIGITS = 96;
     private final Map<String, List<String>> spellings;
     // One weight per word, shared by all pronunciations and worker snapshots.
     private static final class Readings extends ArrayList<String> {
@@ -133,7 +133,7 @@ final class Composition {
     }
 
     boolean push(char d) {
-        if (d < '2' || d > '9' || digitCount == MAX_DIGITS) return false;
+        if (d < '2' || d > '9' || digitCount >= MAX_DIGITS) return false;
         generated = Collections.emptyMap();
         raw.append(d);
         digitCount++;
@@ -192,7 +192,7 @@ final class Composition {
             return true;
         }
         State next = digit ? State.DIGITS : State.UPPER;
-        if (next == state && digitCount == MAX_DIGITS) return false;
+        if (next == state && digitCount >= MAX_DIGITS) return false;
         if (!digit) remembered[d - '2'] = choice;
         if (next == state) return push(d);
 
@@ -274,6 +274,11 @@ final class Composition {
         }
         standard.addAll(deprioritized);
         return standard;
+    }
+
+    // Only speculative first-syllable lookups are optional. Manual locks always use options().
+    List<String> expansionOptions() {
+        return digitCount <= 48 ? options() : Collections.emptyList();
     }
 
     boolean lock(String syllable) {

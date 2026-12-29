@@ -95,7 +95,7 @@ final class ExpandedCandidates {
 
     static ExpandedCandidates exactGroups(Composition c, String[] primary, Function<String, String[]> lookup) {
         if (c.empty() || c.lockedCount() != 0) return null;
-        if (!c.options().isEmpty()) return query(c, primary, lookup);
+        if (!c.expansionOptions().isEmpty()) return query(c, primary, lookup);
         ExpandedCandidates result = new ExpandedCandidates();
         result.groups.putAll(c.groups(primary));
         return result;
@@ -122,7 +122,7 @@ final class ExpandedCandidates {
     // A null lookup means the request was superseded. Never publish a partial merge.
     static ExpandedCandidates query(Composition c, String[] primary, Function<String, String[]> lookup) {
         if (c.empty() || c.lockedCount() != 0) return null;
-        List<String> options = c.options();
+        List<String> options = c.expansionOptions();
         if (options.isEmpty()) return null;
         ExpandedCandidates result = new ExpandedCandidates();
         List<Iterator<String>> batches = new ArrayList<>();

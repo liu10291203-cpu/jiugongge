@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.36-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.37-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='37' versionName='0.1.36'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='38' versionName='0.1.37'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -326,12 +326,22 @@ check('String display = c.display(words, more, loading, pins)' in keyboard_sourc
       and 'candidateArrow(top)' in keyboard_source and all(s not in keyboard_source for s in ('全部', '单字', '手写', '语音', '⌃', '⌄', 'cycleOptions')),
       "顶部按音节点击改切分，展开顶部右侧收起，无页签和其他入口")
 segments = keyboard_source.split('String[] parts = display.split(', 1)[1].split('String status = loading ? ""', 1)[0]
+check("""String title = (i == 0 ? "" : "'") + parts[i]""" in segments
+      and 'pinyin.setPadding(0, 0, 0, 0)' in segments
+      and all(t not in segments for t in ('setMinWidth', 'setMinimumWidth', 'setWidth(', 'setMargins', 'setEms'))
+      and 'segments.addView(pinyin, WRAP_CONTENT, MATCH_PARENT)' in segments,
+      "拼音逐段只占文字与撇号的自然宽度，无音节内边距或最小宽度")
 check("""display.endsWith("'")""" in segments and 'if (c.inFallback()) {' in segments
       and 'pinyin.setContentDescription("简拼 " + parts[i])' in segments
       and segments.index('if (c.inFallback()) {') < segments.index('} else {') < segments.index('pinyin.setOnClickListener')
       and segments.count('pinyin.setOnClickListener') == 1,
       "兜底顶部保留末撇号，只给正常音节挂改音点击")
 reading_source = Path('app/src/app/jiugong/ime/ReadingStrip.java').read_text()
+folded = keyboard_source.split('candidates.refill(reuse);', 1)[1].split('private TextView fitRow', 1)[0]
+check('setEllipsize' not in folded and 'label.measure(MeasureSpec.UNSPECIFIED, heightSpec)' in reading_source
+      and 'addView(items, WRAP_CONTENT, MATCH_PARENT)' in reading_source
+      and 'r.addView(v, WRAP_CONTENT, MATCH_PARENT)' in keyboard_source,
+      "折叠长首选用自然宽度，单项与多项都可随整行横滑看尾字")
 check('candidates = new ReadingStrip(s, false)' in keyboard_source
       and 'LinearLayout list = candidates.items' in keyboard_source
       and 'StripMetrics.peek(MeasureSpec.getSize(widthSpec), widths, ink, glyph)' in reading_source
@@ -363,6 +373,11 @@ check('extends HorizontalScrollView' in reading_source and 'super.onInterceptTou
       "原生横滑拦截子按钮，快速松手同样防误选音节")
 pins_source = Path('app/src/app/jiugong/ime/CandidatePins.java').read_text()
 worker_source = Path('app/src/app/jiugong/ime/EngineWorker.java').read_text()
+check('if (id == revision) callback.show(words, null)' in worker_source
+      and 'input -> id == revision ? Rime.lookup(input) : null' in worker_source
+      and 'if (id != revision) return;' in worker_source.split('if (id == revision &&', 1)[1]
+              .split('if (fallback) callback.show', 1)[0],
+      "精确回包、逐项补查和整批发布均检查查询版本")
 check('request.filterCandidates(Rime.lookup(request.input()))' in worker_source
       and 'primary.length == 0 ||' in pins_source
       and 'if (!fallback) ui.post(' in worker_source
@@ -488,11 +503,12 @@ refill = keyboard_source.split('if (expanded) {\n            expandedPosition.sa
 flow_source = (src / "CandidateFlow.java").read_text()
 panel_files = ("CandidateBox", "CandidateFlow", "ThemeColors")
 # Use the 0.1.34 baseline (expanded refill keeps the previous candidates while a lookup runs).
-# Keep the actual scrolling, exposure, offset retention and gesture code frozen.
+# Exclude only folded-row peek from StripMetrics. Digest computed on the old sources.
+# KeyboardGridTest covers both natural-width long words and ordinary exposure.
 metrics = (src / "StripMetrics.java").read_bytes()
-scrolling = metrics.split(b'static boolean ellipsis(', 1)[0].rstrip() + metrics[metrics.index(b'static final class Gesture'):]
+scrolling = metrics[metrics.index(b'static int end('):].split(b'static boolean ellipsis(', 1)[0].rstrip() + metrics[metrics.index(b'static final class Gesture'):]
 check(hashlib.sha256((panel + refill).encode() + b"".join((src / (name + ".java")).read_bytes()
-      for name in panel_files) + scrolling).hexdigest() == "7d936c946e42740ebacfe84ce308c2009aada88237a52e878471457f457d5dd6",
+      for name in panel_files) + scrolling).hexdigest() == "d993d3895022eee70986a8496325e19bea1ae59a4281c194ed71e0cbea4920e7",
       "展开构造、分组填充、滚动、浮键和分割线与 0.1.34 基线逐字节一致")
 check('EXPANDED_ROW_DP = 44;' in box_source
       and 'int lineHeight = s.dp(CandidateBox.EXPANDED_ROW_DP)' in panel
@@ -615,7 +631,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.36  ·  37".encode() in dex, "引导页版本已同步打包")
+    check("版本 0.1.37  ·  38".encode() in dex, "引导页版本已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     check(all(part in overview and part.encode() in dex for part in (
           "点 123", "直输数字", "半角冒号", "电话框", "左列上下滑动", "长按左列的「", "双击 Shift 锁定大写",

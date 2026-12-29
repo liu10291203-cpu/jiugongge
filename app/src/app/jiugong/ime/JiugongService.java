@@ -52,6 +52,8 @@ public final class JiugongService extends InputMethodService {
     private ExpandedCandidates engineMore;
     private List<String> pins = Collections.emptyList();
     private ExpandedCandidates expanded;
+    // Pending space, a full composition with manual breaks, and its commit.
+    private static final int MAX_DEFERRED = 2 * Composition.MAX_DIGITS + 2;
     private final ArrayDeque<Runnable> deferred = new ArrayDeque<>();
 
     @Override public void onCreate() {
@@ -471,7 +473,7 @@ public final class JiugongService extends InputMethodService {
             if (at >= 0 && composition.reselect(at, current)) refresh();
         };
         if (!waiting) select.run();
-        else if (target != null && deferred.size() < 64) deferred.addLast(select);
+        else if (target != null && deferred.size() < MAX_DEFERRED) deferred.addLast(select);
     }
 
     private void key(String k) {
@@ -596,7 +598,7 @@ public final class JiugongService extends InputMethodService {
         }
         final String action = k;
         if (waiting) {
-            if (deferred.size() < 64) deferred.addLast(() -> key(action));
+            if (deferred.size() < MAX_DEFERRED) deferred.addLast(() -> key(action));
             return;
         }
         if (k.equals("退格")) {

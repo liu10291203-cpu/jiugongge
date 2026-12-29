@@ -101,19 +101,48 @@ final class CorrectionChecks {
         check(c.select('N', c.display()) && c.isLiteral()
                 && c.correct(Collections.emptySet(), code -> { throw new AssertionError(); }).queries == 0,
                 "直输状态零容错查询");
-        for (int n : new int[]{12, 13, 32}) {
-            String original = "62".repeat(16).substring(0, n);
+        for (int n : new int[]{12, 13, 16, 17, 24}) {
+            String original = "62".repeat(12).substring(0, n);
             type(c, original);
             calls.clear();
             Corrections ranked = c.correct(Collections.emptySet(), code -> { calls.add(code); return Associations.EMPTY; });
-            check(ranked.queries == calls.size() && calls.size() == Math.min(128, ranked.legal)
-                    && (n == 13 ? ranked.legal == 58 : ranked.legal > 128)
+            check(ranked.queries == calls.size() && calls.size() == Math.min(n <= 16 ? 128 : 48, ranked.legal)
+                    && (n == 12 ? ranked.legal > 128 : n == 13 ? ranked.legal == 58 : ranked.legal > 48)
                     && calls.get(0).equals(original.substring(1)) && calls.get(n).startsWith("26")
                     && calls.get(2 * n - 1).startsWith("32")
                     && calls.stream().anyMatch(k -> k.length() == n + 1) == (n == 12)
                     && calls.size() == new HashSet<>(calls).size() && original.equals(c.input()),
-                    n + " 位按删位、换位、邻键、插入截断，超过 12 位不插入，硬限 128");
+                    n + " 位按删位、换位、邻键、插入截断，超过 12 位不插入，按档限次");
         }
+        for (int n : new int[]{25, 32, 33, 48, 49, 64, 96}) {
+            String original = "62".repeat(48).substring(0, n);
+            type(c, original);
+            Corrections ranked = c.correct(Collections.emptySet(), code -> { throw new AssertionError(); });
+            check(ranked.queries == 0 && ranked.variants == 0 && original.equals(c.input()),
+                    n + " 位不生成容错变体，组合完整");
+            String[] primary = c.filterCandidates(Rime.lookup(original));
+            calls.clear();
+            ExpandedCandidates more = ExpandedCandidates.supplement(c, primary, code -> {
+                calls.add(code);
+                return Associations.EMPTY;
+            });
+            check(primary.length > 0 && !c.options().isEmpty() && more != null
+                    && calls.size() == (n <= 48 ? c.options().size() : 0)
+                    && Arrays.equals(primary, more.folded(c.resolveCandidates(primary, more)))
+                    && more.groups.values().stream().flatMap(List::stream).collect(Collectors.toSet())
+                            .containsAll(Arrays.asList(primary)),
+                    n + " 位按档合并首音切分，完整保留精确候选与手动选音");
+        }
+        type(c, "62'".repeat(24));
+        calls.clear();
+        ExpandedCandidates.supplement(c, Associations.EMPTY, code -> { calls.add(code); return Associations.EMPTY; });
+        check(calls.size() > 0 && calls.size() == c.options().size() && c.push('6')
+                && c.expansionOptions().isEmpty() && c.lock("na"), "手动分词不占 48 位补查预算，越档仍可锁音");
+        type(c, "62".repeat(23));
+        int[] count = {0};
+        check(ExpandedCandidates.supplement(c, Associations.EMPTY,
+                code -> ++count[0] == 2 ? null : new String[]{"那"}) == null && count[0] == 2,
+                "长串补查中途换码整批作废");
         c.clear();
     }
 }

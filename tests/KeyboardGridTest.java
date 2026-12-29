@@ -301,6 +301,14 @@ public final class KeyboardGridTest {
         check(pos.restore(0, 740) == 117, "同组合主回包与补查连续刷新不覆盖横滚位置");
         pos.save(true, true, 740, 740);
         check(pos.restore(740, 800) == 800, "拼音本来在末端才跟随延长");
+        // Simulate an edit while viewing the middle, then a new split arriving before layout.
+        for (int content : new int[]{1260, 1248, 1235}) {
+            pos.save(false, true, 320, 900);
+            pos.save(true, true, 0, 0);
+            int x = pos.restore(0, StripMetrics.end(content, 275));
+            check(x > 0 && x + 275 == content && pos.restore(x, content - 275) == x,
+                    "长拼音输入、退格、改音后末段可见，重复布局保位 " + content);
+        }
         pos.save(true, false, 216, 480);
         check(pos.restore(0, 900) == 216, "展开补查与置顶刷新保持纵滚位置");
         pos.save(true, false, 216, 480);
@@ -331,9 +339,22 @@ public final class KeyboardGridTest {
                         if (left + pad < viewport && viewport < left + widths[i] - pad) partial = true;
                         left += widths[i];
                     }
-                    exposed &= widths[0] > 0 && partial && left > viewport;
+                    boolean room = viewport >= (row[0] + 12 + 11) * scale;
+                    exposed &= left > viewport && widths[0] >= row[0] * scale
+                            && (room ? partial : widths[0] == row[0] * scale);
                 }
-                check(exposed, "候选首屏右端露出下个词的字面，宽度组 " + row[0] + "/" + row[1] + " @" + scale);
+                check(exposed, "能露下个候选时保留露头，首选不缩宽 " + row[0] + "/" + row[1] + " @" + scale);
+            }
+            for (int chars : new int[]{12, 30, 96}) {
+                int first = (24 + 22 * chars) * scale, viewport = 280 * scale;
+                int[] widths = {first, 46 * scale};
+                StripMetrics.peek(viewport, widths, new int[]{first - 24 * scale, 22 * scale}, 22 * scale);
+                int end = StripMetrics.end(widths[0] + widths[1], viewport);
+                int tail = first - viewport;
+                pos.save(true, false, tail, end);
+                check(widths[0] == first && tail > 0 && tail <= end
+                        && pos.restore(0, end) + viewport == first,
+                        "长首选横滑可到末字且同码刷新保位 " + chars + " 字 @" + scale);
             }
         }
         int range = StripMetrics.end(960, 280);

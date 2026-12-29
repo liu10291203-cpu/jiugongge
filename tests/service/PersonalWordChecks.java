@@ -227,6 +227,26 @@ final class PersonalWordChecks {
             lookup(split[0]);
             check(folded().get(0).equals(split[1]), split[0] + " 无个人设置干扰时首选不变");
         }
+        String fixture = "A".repeat(16);
+        String syllable = "zhuang";
+        String digits = EngineWorker.request.digitsFor(syllable);
+        String full = digits.repeat(16);
+        check(full.length() == 96 && db.save(table, -1, fixture, (syllable + " ").repeat(16)).status == SAVED,
+                "十六音节长全拼保存成功");
+        lookup(full.substring(0, 95));
+        check(!folded().contains(fixture) && !expanded().contains(fixture), "差一位不触发长全拼匹配");
+        lookup(full);
+        check(folded().get(0).equals(fixture) && expanded().get(0).equals(fixture)
+                && Keyboard.more.extraEnds.get(fixture) == 96, "满 96 位自定义全拼两面板居首且消费长度正确");
+        tap("空格");
+        check(fixture.contentEquals(ime.text) && Keyboard.raw.isEmpty(), "满位自定义全拼空格整词提交");
+        tap("退格");
+        check(ime.text.length() == 0 && full.equals(Keyboard.raw), "满位自定义全拼退格原码完整");
+        String divided = digits + "'" + digits.repeat(15);
+        lookup(divided);
+        check(divided.equals(Keyboard.raw) && folded().get(0).equals(fixture)
+                && Keyboard.more.extraEnds.get(fixture) == divided.length(), "分词符不挤占 96 位自定义全拼");
+        db.delete(0);
         check(db.hidden().isEmpty() && db.words().isEmpty() && store.getAll().isEmpty(),
                 "逐条撤销后无加词、隐藏、置顶或输入记录残留");
     }

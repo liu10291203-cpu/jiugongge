@@ -132,11 +132,11 @@ public final class EngineTest {
         c.push('6');
         check(!c.reselect(3, "ni'l'bad'ni") && "64'l'6".equals(c.input()) && c.lockedCount() == 1,
                 "失效改音回滚保留未连接的字母锁");
-        type(c, "55555555555555555555555555555555");
-        check(!c.select('l', c.display()) && c.select('K', c.display()) && c.input().length() == 32
+        type(c, "5".repeat(96));
+        check(!c.select('l', c.display()) && c.select('K', c.display()) && c.input().length() == 96
                 && !c.push('5') && !c.select('L', c.display()) && c.select('5', c.display())
-                && c.input().length() == 32 && !c.select('5', c.display()) && c.select('N', c.display())
-                && c.input().matches("K{32}"), "32 位上限拒绝追加但允许等长转换，拒绝不改记忆");
+                && c.input().length() == 96 && !c.select('5', c.display()) && c.select('N', c.display())
+                && c.input().matches("K{96}"), "96 位上限拒绝追加但允许等长转换，拒绝不改记忆");
         c.clear();
     }
 
@@ -214,9 +214,9 @@ public final class EngineTest {
         type(c, "9426'924");
         check(c.lock("xian") && c.lock("zai") && c.separate() && "zai'".equals(c.consumeCandidate("现"))
                 && c.fullyLocked(), "显式边界和尾部分词符随未消耗锁定保留");
-        for (int i = 0; i < 29; ++i) if (!c.push('4')) throw new AssertionError("early digit limit");
+        for (int i = 0; i < 93; ++i) if (!c.push('4')) throw new AssertionError("early digit limit");
         check(!c.push('4') && c.backspace() && !c.push('4') && c.backspace() && c.push('4') && !c.push('4'),
-                "部分上屏后仅计剩余数字，32 位上限不会因解锁或分词符改变");
+                "部分上屏后仅计剩余数字，96 位上限不会因解锁或分词符改变");
         c.clear();
         check(c.lockedCount() == 0 && c.empty() && c.options().isEmpty(), "清空移除全部数字和锁定");
     }
@@ -677,16 +677,16 @@ public final class EngineTest {
 
         for (String labels : new String[]{"abc2","def3","ghi4","jkl5","mno6","pqrs7","tuv8","wxyz9"}) {
             char key = labels.charAt(labels.length() - 1);
-            type(c, key + "5".repeat(31));
+            type(c, key + "5".repeat(95));
             String[] words = c.resolveCandidates(none, ExpandedCandidates.supplement(c, none, k -> none));
             check(words.length > 0 && !c.push('5') && c.options().equals(Arrays.asList(labels.split("")))
-                    && c.selectInitial(key) == null, key + " 开头 32 位空结果的左列与输入上限");
+                    && c.selectInitial(key) == null, key + " 开头 96 位空结果的左列与输入上限");
             for (char letter : labels.substring(0, labels.length() - 1).toCharArray()) {
                 String[] selected = c.selectInitial(letter);
                 check(selected != null && selected.length > 0 && Arrays.stream(selected).allMatch(w ->
-                        w.length() == 32 && c.display(new String[]{w}).startsWith(letter + "'"))
-                        && c.display(selected).equals(letter + "'" + "l'".repeat(31)) && c.lockedCount() == 0,
-                        "左列字母 " + letter + " 只改首位，保留其余 31 位");
+                        w.length() == 96 && c.display(new String[]{w}).startsWith(letter + "'"))
+                        && c.display(selected).equals(letter + "'" + "l'".repeat(95)) && c.lockedCount() == 0,
+                        "左列字母 " + letter + " 只改首位，保留其余 95 位");
             }
         }
         c.clear();

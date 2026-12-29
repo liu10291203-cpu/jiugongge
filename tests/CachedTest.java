@@ -23,8 +23,8 @@ public final class CachedTest {
         while (c.backspace()) Rime.lookup(c.input());
         EngineTest.check(c.empty() && Rime.lookup(c.input()).length==0, "连续退格至空");
         EngineTest.check(!c.push('0') && !c.push('1') && !c.push('a'), "仅 2 到 9 进入拼音串");
-        for (int i=0;i<32;i++) c.push('7');
-        EngineTest.check(!c.push('7') && c.input().length()==32, "输入串长度上限");
+        for (int i=0;i<96;i++) c.push('7');
+        EngineTest.check(!c.push('7') && c.input().length()==96, "输入串长度上限");
         Rime.lookup(c.input());
         EngineTest.check(Rime.lookup("ni")[0].equals("你"), "长串查询后新输入独立");
         Rime.closeSession();

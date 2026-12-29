@@ -15,11 +15,8 @@ final class StripMetrics {
             int half = Math.max(1, Math.min(glyph, ink[i]) / 2);
             int padding = (widths[i] - ink[i]) / 2;
             int visible = viewport - left;
-            if (visible < padding + half) {
-                // An unusually long first word is ellipsized so the next one can still peek out.
-                if (i == 1) widths[0] = Math.max(1, viewport - padding - half);
-                break;
-            }
+            // Never shrink the first item. Its full text must remain reachable by scrolling.
+            if (visible < padding + half) break;
             if (visible <= widths[i] - padding - half) return;
             target = i;
             extra = visible - widths[i] / 2;

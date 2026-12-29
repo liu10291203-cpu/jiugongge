@@ -103,7 +103,7 @@ public final class GuideActivity extends Activity {
         wordRows = section();
         hiddenRows = section();
         renderWords();
-        add(s.text("版本 0.1.36  ·  37", 13, s.muted()), 36);
+        add(s.text("版本 0.1.37  ·  38", 13, s.muted()), 36);
         setContentView(scroll);
     }
 
