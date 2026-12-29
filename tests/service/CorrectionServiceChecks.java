@@ -6,12 +6,12 @@ import static app.jiugong.ime.ServiceTest.*;
 
 /** Actual Rime results, with the two service callbacks delivered in worker order. */
 final class CorrectionServiceChecks {
-    private static void enter(String code) {
+    static void enter(String code) {
         fresh();
         for (char d : code.toCharArray()) tap(d == '\'' ? "分词" : String.valueOf(d));
     }
 
-    private static void lookup(String code) {
+    static void lookup(String code) {
         enter(code);
         String[] raw = Rime.lookup(code);
         Composition request = EngineWorker.request;
@@ -98,6 +98,7 @@ final class CorrectionServiceChecks {
             tap("空格");
             check("你好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), code + " 模拟救援空格整串上屏");
         }
+        PersonalWordChecks.run();
         Rime.closeSession();
         ime.onDestroy();
     }

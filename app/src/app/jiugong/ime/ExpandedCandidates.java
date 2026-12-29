@@ -5,6 +5,8 @@ import java.util.function.Function;
 
 /** Extra Rime results and optional folded correction. Built on the engine thread. */
 final class ExpandedCandidates {
+    static final String CUSTOM = "自定义", SHORT = "简拼";
+    Set<String> customExact = Collections.emptySet(), customInitials = Collections.emptySet();
     private static final int LIMIT = 200;
     private static final int FALLBACK_LIMIT = 20;
     final Map<String, List<String>> groups = new LinkedHashMap<>();
@@ -25,6 +27,61 @@ final class ExpandedCandidates {
     }
 
     private ExpandedCandidates() {}
+
+    // Project a worker result without modifying the original or feeding personal data to Rime.
+    // Also used before the supplement arrives, so even an immediate tap consumes the full code.
+    static ExpandedCandidates personalize(Composition c, String[] primary, ExpandedCandidates source,
+                                           Set<String> full, Set<String> abbreviated, Set<String> hidden) {
+        if (full.isEmpty() && abbreviated.isEmpty() && (source == null || hidden.isEmpty())) return source;
+        ExpandedCandidates result = new ExpandedCandidates();
+        Set<String> seen = new HashSet<>(hidden);
+        int end = c.input().length();
+        result.customExact = full;
+        if (!full.isEmpty()) {
+            result.groups.put(CUSTOM, new ArrayList<>(full));
+            seen.addAll(full);
+            for (String word : full) result.extraEnds.put(word, end);
+        }
+        Map<String, List<String>> groups = source == null ? c.groups(primary) : source.groups;
+        for (Map.Entry<String, List<String>> group : groups.entrySet()) {
+            if (group.getKey().equals("容错")) continue;
+            List<String> visible = new ArrayList<>();
+            for (String word : group.getValue()) {
+                if (!seen.add(word)) continue;
+                visible.add(word);
+                if (source != null && source.extraEnds.containsKey(word))
+                    result.extraEnds.put(word, source.extraEnds.get(word));
+            }
+            if (!visible.isEmpty()) result.groups.put(group.getKey(), visible);
+        }
+        Set<String> shortOnly = new LinkedHashSet<>(abbreviated);
+        shortOnly.removeAll(seen);
+        if (!shortOnly.isEmpty()) {
+            result.customInitials = shortOnly;
+            result.groups.put(SHORT, new ArrayList<>(shortOnly));
+            seen.addAll(shortOnly);
+            for (String word : shortOnly) result.extraEnds.put(word, end);
+        }
+        if (source != null && source.corrections.length > 0) {
+            List<String> tail = new ArrayList<>();
+            List<Corrections.Edit> edits = new ArrayList<>();
+            for (int i = 0; i < source.corrections.length; i++) {
+                String word = source.corrections[i];
+                if (!seen.add(word)) continue;
+                tail.add(word);
+                edits.add(source.edits[i]);
+                result.extraEnds.put(word, end);
+            }
+            if (!tail.isEmpty()) {
+                result.groups.put("容错", tail);
+                result.corrections = tail.toArray(new String[0]);
+                result.edits = edits.toArray(new Corrections.Edit[0]);
+                result.correctionsFolded = full.isEmpty() && source.correctionsFolded;
+                result.promote = full.isEmpty() && source.promote && tail.get(0).equals(source.corrections[0]);
+            }
+        }
+        return result;
+    }
 
     /** Keep the exact merge (including its fallback budget) ahead of a separate tail group. */
     static ExpandedCandidates supplement(Composition c, String[] primary, Function<String, String[]> lookup) {

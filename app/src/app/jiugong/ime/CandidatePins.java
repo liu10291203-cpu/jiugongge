@@ -6,7 +6,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
-/** Per-composition opt-in pins. The only write path is a validated long press. */
+/** Per-composition opt-in pins. Hiding a pin removes it in the same preference transaction. */
 final class CandidatePins {
     private final SharedPreferences store;
 
@@ -37,10 +37,21 @@ final class CandidatePins {
         List<String> next = new ArrayList<>(load(code));
         if (code.isEmpty() || word.isEmpty() || word.indexOf('\n') >= 0) return next;
         if (!next.remove(word)) next.add(0, word);
-        String key = index(code);
-        if (next.isEmpty()) store.edit().remove(key).apply();
-        else store.edit().putString(key, String.join("\n", next)).apply();
+        SharedPreferences.Editor editor = store.edit();
+        update(editor, code, next);
+        editor.apply();
         return next;
+    }
+
+    void unpin(SharedPreferences.Editor editor, String code, String word) {
+        List<String> next = new ArrayList<>(load(code));
+        if (next.remove(word)) update(editor, code, next);
+    }
+
+    private void update(SharedPreferences.Editor editor, String code, List<String> next) {
+        String key = index(code);
+        if (next.isEmpty()) editor.remove(key);
+        else editor.putString(key, String.join("\n", next));
     }
 
     static boolean needsSupplement(Composition request, String[] primary, List<String> pins) {
@@ -54,7 +65,8 @@ final class CandidatePins {
         List<String> base = Arrays.asList(original);
         Set<String> result = new LinkedHashSet<>();
         for (String word : pins)
-            if (base.contains(word) || (more != null && more.extraEnds.containsKey(word))) result.add(word);
+            if (base.contains(word) || (more != null && more.extraEnds.containsKey(word)
+                    && !more.customInitials.contains(word))) result.add(word);
         result.addAll(base);
         return result.toArray(new String[0]);
     }
@@ -63,6 +75,18 @@ final class CandidatePins {
     static Collection<List<String>> groups(Map<String, List<String>> original, List<String> pins) {
         if (pins.isEmpty()) return original.values();
         List<List<String>> ordered = new ArrayList<>();
+        // Keep a pinned engine group's unpinned neighbors behind explicit full matches.
+        if (original.containsKey(ExpandedCandidates.CUSTOM) || original.containsKey(ExpandedCandidates.SHORT)) {
+            List<String> first = new ArrayList<>();
+            for (List<String> group : original.values()) {
+                List<String> rest = new ArrayList<>();
+                for (String word : group) (pins.contains(word) ? first : rest).add(word);
+                if (!rest.isEmpty()) ordered.add(rest);
+            }
+            first.sort(Comparator.comparingInt(pins::indexOf));
+            if (!first.isEmpty()) ordered.add(0, first);
+            return ordered;
+        }
         for (List<String> group : original.values()) {
             if (group.isEmpty()) continue;
             List<String> copy = new ArrayList<>(group);

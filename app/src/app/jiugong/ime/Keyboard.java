@@ -29,6 +29,8 @@ final class Keyboard {
     private ReadingStrip reading, candidates;
     private String[] lastCandidates = {};
     private String barInput;
+    private PopupMenu candidateMenu;
+    private boolean barLoading;
     private boolean touching;
     private boolean singleTouch, barLiteral;
     private float fingerX, fingerY;
@@ -133,6 +135,7 @@ final class Keyboard {
     }
 
     void stopTouch() {
+        if (candidateMenu != null) candidateMenu.dismiss();
         touching = false;
         closeStrip();
         pendingBar = null;
@@ -932,6 +935,8 @@ final class Keyboard {
             return;
         }
         pendingBar = null;
+        if (!same && candidateMenu != null) candidateMenu.dismiss();
+        barLoading = loading;
         barInput = c.empty() ? null : c.input();
         barLiteral = c.isLiteral();
         composing = !c.empty();
@@ -1123,9 +1128,26 @@ final class Keyboard {
     private void bindPin(TextView view, String word, List<String> pins) {
         boolean pinned = pins.contains(word);
         if (pinned) view.setText("★" + word);
-        view.setContentDescription(word + (pinned ? "，已置顶，长按取消" : "，长按置顶"));
+        view.setContentDescription(word + (pinned ? "，已置顶" : "") + "，长按打开候选菜单");
         view.setOnLongClickListener(v -> {
-            listener.key("置顶/" + word);
+            // The previous row can still be visible while a new lookup is in progress.
+            if (barLoading || barInput == null) return true;
+            String code = barInput;
+            PopupMenu menu = new PopupMenu(s.context, v);
+            menu.getMenu().add(0, 1, 0, pinned ? "取消置顶" : "置顶");
+            menu.getMenu().add(0, 2, 1, "隐藏此词");
+            menu.setOnMenuItemClickListener(item -> {
+                if (menu == candidateMenu && code.equals(barInput) && !barLoading) {
+                    if (item.getItemId() == 1) listener.key("置顶/" + word);
+                    else listener.key("隐藏/" + word);
+                }
+                return true;
+            });
+            menu.setOnDismissListener(closed -> {
+                if (candidateMenu == closed) candidateMenu = null;
+            });
+            candidateMenu = menu;
+            menu.show();
             return true;
         });
     }

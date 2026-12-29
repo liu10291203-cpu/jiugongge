@@ -46,6 +46,10 @@ public final class JiugongService extends InputMethodService {
     private String[] words = {};
     private String[] primary = Associations.EMPTY;
     private CandidatePins pinStore;
+    private PersonalWords personal;
+    private PersonalWords.Matches matches = new PersonalWords.Matches();
+    private String[] engineWords = Associations.EMPTY;
+    private ExpandedCandidates engineMore;
     private List<String> pins = Collections.emptyList();
     private ExpandedCandidates expanded;
     private final ArrayDeque<Runnable> deferred = new ArrayDeque<>();
@@ -53,7 +57,9 @@ public final class JiugongService extends InputMethodService {
     @Override public void onCreate() {
         super.onCreate();
         engine = new EngineWorker(this);
-        pinStore = new CandidatePins(getSharedPreferences("candidate_pins", MODE_PRIVATE));
+        SharedPreferences candidates = getSharedPreferences("candidate_pins", MODE_PRIVATE);
+        pinStore = new CandidatePins(candidates);
+        personal = new PersonalWords(candidates);
         history = new LocalTexts.History(getSharedPreferences(LocalTexts.CLIPS, MODE_PRIVATE));
         symbolStore = getSharedPreferences("symbols", MODE_PRIVATE);
         settings = getSharedPreferences("settings", MODE_PRIVATE);
@@ -191,8 +197,9 @@ public final class JiugongService extends InputMethodService {
         engine.reset();
         suggestions = Associations.EMPTY;
         composition.clear();
-        expanded = null;
-        primary = words = Associations.EMPTY;
+        expanded = engineMore = null;
+        engineWords = primary = words = Associations.EMPTY;
+        matches = new PersonalWords.Matches();
         pins = Collections.emptyList();
         loading = failed = waiting = false;
         deferred.clear();
@@ -264,8 +271,9 @@ public final class JiugongService extends InputMethodService {
     private void refresh() {
         revision++;
         suggestions = Associations.EMPTY;
-        expanded = null;
-        primary = words = Associations.EMPTY;
+        expanded = engineMore = null;
+        engineWords = primary = words = Associations.EMPTY;
+        matches = new PersonalWords.Matches();
         if (composition.isLiteral()) {
             engine.cancel();
             pins = Collections.emptyList();
@@ -281,28 +289,43 @@ public final class JiugongService extends InputMethodService {
         engine.query(composition, pins, (result, ready) -> {
             loading = false;
             failed = result == null;
-            primary = failed ? Associations.EMPTY : composition.resolveCandidates(result, ready);
-            // For generated words both panels use Composition's current first-letter groups.
-            expanded = composition.inFallback() ? null : ready;
-            words = CandidatePins.rank(primary, expanded, pins);
+            engineWords = failed ? Associations.EMPTY : result;
+            engineMore = ready;
+            mergeCandidates();
             drawBar();
             waiting = false;
             while (!waiting && !deferred.isEmpty()) deferred.removeFirst().run();
         }, more -> {
-            expanded = more;
-            if (more.promote && pins.isEmpty()) {
-                words = CandidatePins.rank(primary, more, pins);
-                drawBar();
-            } else if (keyboard != null && (keyboard.expanded() || words.length == 0)) drawBar();
+            engineMore = more;
+            String[] previous = words;
+            mergeCandidates();
+            if (!Arrays.equals(previous, words)
+                    || (keyboard != null && (keyboard.expanded() || words.length == 0))) drawBar();
         });
+    }
+
+    // Both worker callbacks and an immediate hide start from the untouched engine results.
+    private void mergeCandidates() {
+        matches = failed ? new PersonalWords.Matches() : personal.match(composition, ordinaryText());
+        String[] result = matches.prepend(engineWords);
+        ExpandedCandidates ready = ExpandedCandidates.personalize(composition, engineWords, engineMore,
+                matches.exact, matches.abbreviated, matches.excluded);
+        primary = failed ? Associations.EMPTY : composition.resolveCandidates(result, ready);
+        expanded = composition.inFallback() ? null : ready;
+        rankCandidates();
+    }
+
+    private void rankCandidates() {
+        words = matches.visible(CandidatePins.rank(primary, expanded, pins));
     }
 
     private void clear() {
         revision++;
         engine.cancel();
-        expanded = null;
+        expanded = engineMore = null;
         composition.clear();
-        primary = words = Associations.EMPTY;
+        engineWords = primary = words = Associations.EMPTY;
+        matches = new PersonalWords.Matches();
         pins = Collections.emptyList();
         loading = false;
         drawBar();
@@ -616,7 +639,7 @@ public final class JiugongService extends InputMethodService {
                 String[] selected = composition.selectInitial(key);
                 if (selected != null) {
                     primary = selected;
-                    words = CandidatePins.rank(primary, expanded, pins);
+                    rankCandidates();
                     drawBar();
                 }
             } else if (composition.lock(value)) refresh();
@@ -627,17 +650,23 @@ public final class JiugongService extends InputMethodService {
                     && composition.unlockFrom(Integer.parseInt(k.substring(3)))) refresh();
             return;
         }
-        if (k.startsWith("词/") || k.startsWith("置顶/")) {
+        if (k.startsWith("词/") || k.startsWith("置顶/") || k.startsWith("隐藏/")) {
             boolean pin = k.startsWith("置顶/");
-            String word = k.substring(pin ? 3 : 2);
+            boolean hide = k.startsWith("隐藏/");
+            String word = k.substring(pin || hide ? 3 : 2);
             if (chinese && mode == Mode.PINYIN && !composition.empty() && (Arrays.asList(words).contains(word)
                     || (expanded != null && keyboard != null && keyboard.expanded()
                     && expanded.extraEnds.containsKey(word)))) {
                 if (composition.isLiteral()) {
-                    if (!pin && word.equals(composition.input())) commitCurrent();
+                    if (!pin && !hide && word.equals(composition.input())) commitCurrent();
+                } else if (hide) {
+                    personal.hide(composition.input(), word, pinStore);
+                    pins = pinStore.load(composition.input());
+                    mergeCandidates();
+                    drawBar();
                 } else if (pin) {
                     pins = pinStore.toggle(composition.input(), word);
-                    words = CandidatePins.rank(primary, expanded, pins);
+                    rankCandidates();
                     drawBar();
                 } else commitCandidate(word);
             }

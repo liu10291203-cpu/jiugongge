@@ -5,7 +5,7 @@
 ~~~sh
 bash build/build.sh
 bash tests/run.sh
-sha256sum build/jiugong-ime-0.1.35-arm64-v8a-unsigned.apk
+sha256sum build/jiugong-ime-0.1.36-arm64-v8a-unsigned.apk
 ~~~
 
 ## 工具与输入
@@ -17,7 +17,7 @@ sha256sum build/jiugong-ime-0.1.35-arm64-v8a-unsigned.apk
 - build/schema.py 从字典生成拼音和数字的等价拼写，首次进入中文时由手机后台部署到应用私有 noBackupFilesDir。APK 没有预置用户数据。切换输入框会使过期查询失效。
 - 同一脚本用 Python 标准库生成并校验 `common-han.bin`。U+4E00 至 U+9FFF 每字一位，低位在前，共 2,624 字节，包含 GB2312 汉字区 6,763 字。输入法直接读取 APK 资产，升级时既有 Rime 部署也能使用新表。
 - `build/associations.py` 从随包 pinyin_simp 与 `engine/data/association-extra.tsv` 生成 `assets/associations.tsv`。补充表仅收录任务书给出的「谢谢你」，排序权重为 1，不加入 Rime。每个非空真前缀一行，去重后按最高词频降序、同频按字序保留前八个后缀。主机查询耗时随 `tests/run.sh` 输出。
-- `build/initials.py` 从原随包词库和常用字位图生成 `assets/initials.tsv`。每个音节只取首字母映射九键，同码同词取最高词频，每码至多十六项。简拼表独立于原有 Rime 部署，主机准确率测试也在查询时使用它。
+- `build/initials.py` 从原随包词库和常用字位图生成 `assets/initials.tsv`。每个音节只取首字母映射九键，同码同词取最高词频，每码至多十六项。简拼表独立于原有 Rime 部署，主机准确率测试也在查询时使用它。同一步从原词典提取每个单字的最高权重读音到 `assets/character-readings.tsv`，仅供引导页自动注音。
 - aapt2 编译与链接，javac --release 8 配合 android.jar 类路径，D8 脱糖并生成 DEX。build/package.py 固定条目时间、排列与压缩方式，将未压缩的 resources.arsc 按 4 字节对齐。原生库压缩存放，安装时由系统提取，ELF 最大页大小 16 KB。
 
 ## 依赖缺失时的恢复方法

@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.35-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.36-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='36' versionName='0.1.35'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='37' versionName='0.1.36'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -107,7 +107,7 @@ check('if (c.empty() || c.isLiteral()) showPunctuation();' in keyboard_source
       and 'if (!barLiteral) candidateArrow(lower)' in keyboard_source
       and 'candidateBox.update(!c.empty() && !barLiteral' in keyboard_source
       and 'if (!barLiteral) bindPin(v, visibleWords[i], pins)' in keyboard_source
-      and 'if (!pin && word.equals(composition.input())) commitCurrent();' in service_source
+      and 'if (!pin && !hide && word.equals(composition.input())) commitCurrent();' in service_source
       and 'words = new String[]{composition.input()}' in service_source,
       "大写数字原文独占候选，左列回标点，禁止展开与置顶")
 check(keyboard_source.count('bindSpace(space)') == 3 and '长按空格/0' not in keyboard_source + service_source
@@ -377,10 +377,28 @@ check(keyboard_source.count('bindPin(v, ') == 2 and 'view.setText("★" + word)'
       "展开和折叠共用长按标记，按原分组显示，必要时等待补查")
 check('getSharedPreferences("candidate_pins", MODE_PRIVATE)' in service_source
       and service_source.count('pinStore.toggle(') == 1 and 'pinStore.toggle(composition.input(), word)' in service_source
-      and 'store.edit().remove(key)' in pins_source and pins_source.count('.putString(') == 1
+      and 'editor.remove(key)' in pins_source and pins_source.count('.putString(') == 1
       and 'MessageDigest.getInstance("SHA-256")' in pins_source
       and all(t not in pins_source for t in ('putInt(', 'putLong(', 'Log.', 'System.out', 'currentTimeMillis')),
       "置顶仅长按写私有存储，按当前完整编码索引，撤销移除，无历史、计数或日志")
+personal_source = Path('app/src/app/jiugong/ime/PersonalWords.java').read_text()
+check(all(t in keyboard_source for t in ('PopupMenu menu = new PopupMenu(s.context, v)',
+      'pinned ? "取消置顶" : "置顶"', '"隐藏此词"', 'listener.key("隐藏/" + word)',
+      'if (barLoading || barInput == null) return true;', 'code.equals(barInput)'))
+      and 'if (item.getItemId() == 1) listener.key("置顶/" + word);' in keyboard_source
+      and 'personal.hide(composition.input(), word, pinStore)' in service_source,
+      "候选长按共用两项菜单，校验当前编码，等待中的旧行不可操作")
+check('getSharedPreferences("candidate_pins", MODE_PRIVATE)' in guide_source
+      and 'personal.save(readings, index,' in guide_source
+      and 'case PREVIEW:' in guide_source and 'sound.setText(result.reading)' in guide_source
+      and 'sound.setError(' in guide_source and 'word.setError(' in guide_source
+      and '.setTitle("删除这个词语？").setNegativeButton("取消", null)' in guide_source
+      and 'personal.delete(index);' in guide_source and 'personal.restore(entry)' in guide_source
+      and 'registerOnSharedPreferenceChangeListener(hiddenChanged)' in guide_source
+      and 'pins.unpin(editor, code, word);' in personal_source
+      and 'write(editor, HIDDEN, rows);' in personal_source
+      and all(t not in personal_source for t in ('putInt(', 'putLong(', 'Log.', 'System.out', 'currentTimeMillis')),
+      "引导页回填、框内报错、删除确认与逐条恢复，隐藏和撤销置顶共用一次写入")
 check('SymbolLayout.pages(symbolCategory, recentSymbols)' in keyboard_source
       and 'scroll.addView(pages' in keyboard_source and 'symbolKey(r, grid.get(i * 10 + j))' in keyboard_source,
       "符号滚动分页使用经主机验证的十列数据源")
@@ -597,14 +615,14 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.35  ·  36".encode() in dex, "引导页版本已同步打包")
+    check("版本 0.1.36  ·  37".encode() in dex, "引导页版本已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     check(all(part in overview and part.encode() in dex for part in (
           "点 123", "直输数字", "半角冒号", "电话框", "左列上下滑动", "长按左列的「", "双击 Shift 锁定大写",
           "输入字母后按空格回中文", "同一输入框原位置", "点候选或按空格", "无法确认位置",
           "从符号页成功输入", "直输框不显示旧项", "清除剪贴板历史和最近符号")),
           "七项速览要点和清除入口同时存在于共用文案与 DEX")
-    check(all(s.encode() in dex for s in ('点 1 分词，长按 1 输入 1', '长按九键 2–9', '长按候选词置顶',
+    check(all(s.encode() in dex for s in ('点 1 分词，长按 1 输入 1', '长按九键 2–9', '长按候选词会打开菜单',
                '英文页长按字母', '上屏原文', 'SelectionStrip', '英文长按/',
                'candidate_pins', '★', 'ReadingStrip', 'StripMetrics', 'CandidatePins'))
           and all(s.encode() not in dex for s in ('长按空格出 0', '长按空格/0', '长按 @# 分词', 'space_wave')),
@@ -640,6 +658,20 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
             aligned &= (item.header_offset+30+name_len+extra_len)%4 == 0
     check(aligned and z.getinfo("resources.arsc").compress_type==0, "未压缩资源四字节对齐")
     dictionary = z.read("assets/rime/pinyin_simp.dict.yaml")
+    check(all(label.encode() in dex for label in ("我的词语", "新增词语", "编辑词语", "已隐藏的词",
+              "还没有隐藏的词", "恢复", "隐藏此词", "相同词语和拼音已存在", "拼音音节无效")),
+          "自定义词管理、校验、菜单、隐藏管理和空状态入包")
+    best = {}
+    for line in dictionary.decode().splitlines():
+        if "\t" not in line or line.startswith("#"):
+            continue
+        word, reading, weight = line.split("\t")
+        if len(word) == 1 and (word not in best or int(weight) > best[word][0]):
+            best[word] = (int(weight), reading)
+    defaults = [(ch, syllable) for line in z.read("assets/character-readings.tsv").decode().splitlines()
+                for syllable, chars in [line.split("\t")] for ch in chars]
+    check(len(defaults) == len(best) and dict(defaults) == {k: v[1] for k, v in best.items()},
+          "逐字核对包内自动注音与原词典最高权重单字读音一致")
     # Independent reference: rank whole words first, then collect unique suffixes.
     ranked = {}
     for line in dictionary.decode().splitlines():

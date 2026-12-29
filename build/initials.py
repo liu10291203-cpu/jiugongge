@@ -13,11 +13,14 @@ def allowed(ch):
 
 
 rows = {}
+characters = {}
 with (root / "pinyin_simp.dict.yaml").open(encoding="utf-8") as source:
     for line in source:
         if "\t" not in line or line.startswith("#"):
             continue
         word, reading, weight = line.split("\t")
+        if len(word) == 1 and int(weight) > characters.get(word, (-1, ""))[0]:
+            characters[word] = (int(weight), reading)
         if len(word) < 2 or not all(map(allowed, word)):
             continue
         code = "".join(keys[part[0]] for part in reading.split())
@@ -29,3 +32,12 @@ with dest.open("w", encoding="utf-8", newline="\n") as output:
     for code, row in sorted(rows.items()):
         best = sorted(row, key=lambda word: (-row[word], word))[:16]
         print(code, *best, sep="\t", file=output)
+
+# The guide needs only the most frequent pronunciation per character.
+# Group by reading so it never has to parse the full Rime dictionary on the UI thread.
+by_reading = {}
+for char, (_, reading) in characters.items():
+    by_reading.setdefault(reading, []).append(char)
+with dest.with_name("character-readings.tsv").open("w", encoding="utf-8", newline="\n") as output:
+    for reading, chars in sorted(by_reading.items()):
+        print(reading, "".join(chars), sep="\t", file=output)

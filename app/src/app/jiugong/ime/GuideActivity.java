@@ -8,6 +8,9 @@ import android.provider.Settings;
 import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.List;
 
 import static android.view.ViewGroup.LayoutParams.*;
 
@@ -20,7 +23,7 @@ public final class GuideActivity extends Activity {
             + "没在拼字时，左右滑动空格移动光标。\n"
             + "用超级简拼，按 64 可选「你好」。\n"
             + "横滑查看已输拼音，点拼音改切分。点候选或按空格选词后，在同一输入框原位置立即按退格恢复拼音。移动光标、改变选区或无法确认位置时只做普通退格。\n"
-            + "拼音时长按候选词置顶，再次长按取消。★ 只对当前拼音或编码生效。\n"
+            + "长按候选词会打开菜单，再点「置顶」「取消置顶」或「隐藏此词」。★ 和隐藏只对当前编码生效。可在引导页恢复隐藏的词。\n"
             + "英文页长按字母，滑选大写、角标或小写，松手直接输入，Shift 状态不变。\n"
             + "英文页双击 Shift 锁定大写，再点解除。普通文本框从中文页点「中/英」进入临时英文，输入字母后按空格回中文。地址、网址等直输框不会自动返回。\n"
             + "符号页「最近使用」只收录普通文本框中从符号页成功输入的符号。直输框不显示旧项，也不记录。\n"
@@ -28,7 +31,13 @@ public final class GuideActivity extends Activity {
     private Style s;
     private LinearLayout page;
     private TextView enable, status;
-    private LinearLayout phraseRows;
+    private LinearLayout phraseRows, wordRows, hiddenRows;
+    private PersonalWords personal;
+    private SharedPreferences candidates;
+    private final SharedPreferences.OnSharedPreferenceChangeListener hiddenChanged = (prefs, key) -> {
+        if (PersonalWords.HIDDEN.equals(key)) renderHidden();
+    };
+    private PersonalWords.Readings readings;
     private LocalTexts.Phrases phrases;
 
     @Override public void onCreate(Bundle saved) {
@@ -89,8 +98,164 @@ public final class GuideActivity extends Activity {
         phraseRows.setOrientation(LinearLayout.VERTICAL);
         add(phraseRows, 24);
         renderPhrases();
-        add(s.text("版本 0.1.35  ·  36", 13, s.muted()), 36);
+        candidates = getSharedPreferences("candidate_pins", MODE_PRIVATE);
+        personal = new PersonalWords(candidates);
+        wordRows = section();
+        hiddenRows = section();
+        renderWords();
+        add(s.text("版本 0.1.36  ·  37", 13, s.muted()), 36);
         setContentView(scroll);
+    }
+
+    private LinearLayout section() {
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        add(rows, 24);
+        return rows;
+    }
+
+    private void heading(LinearLayout rows, String label, boolean create) {
+        rows.removeAllViews();
+        LinearLayout header = new LinearLayout(this);
+        TextView title = s.text(label, 17, s.ink());
+        title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        header.addView(title, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        if (create) {
+            TextView plus = button("新增", s.guideSecondary(), s.accent());
+            plus.setOnClickListener(v -> editWord(-1, null));
+            header.addView(plus, s.dp(76), MATCH_PARENT);
+        }
+        rows.addView(header, MATCH_PARENT, s.dp(48));
+    }
+
+    private TextView note(LinearLayout rows, String message) {
+        TextView label = s.text(message, 14, s.muted());
+        label.setGravity(Gravity.START);
+        label.setPadding(0, s.dp(6), 0, s.dp(6));
+        rows.addView(label, MATCH_PARENT, WRAP_CONTENT);
+        return label;
+    }
+
+    private void renderWords() {
+        List<PersonalWords.Entry> entries = personal.words();
+        heading(wordRows, "我的词语  " + entries.size(), true);
+        note(wordRows, "输入完整拼音时优先显示，简拼请展开候选查看。只保存你主动添加的词。");
+        for (int i = 0; i < entries.size(); i++) {
+            int index = i;
+            PersonalWords.Entry entry = entries.get(i);
+            LinearLayout row = wordRow(wordRows, entry);
+            View.OnClickListener open = v -> editWord(index, entry);
+            row.getChildAt(0).setOnClickListener(open);
+            action(row, "编辑", s.accent(), open);
+            action(row, "删除", s.muted(), v -> new AlertDialog.Builder(this)
+                    .setTitle("删除这个词语？").setNegativeButton("取消", null)
+                    .setPositiveButton("删除", (dialog, which) -> {
+                        personal.delete(index);
+                        renderWords();
+                    }).show());
+        }
+    }
+
+    private void renderHidden() {
+        List<PersonalWords.Entry> entries = personal.hidden();
+        heading(hiddenRows, "已隐藏的词  " + entries.size(), false);
+        if (entries.isEmpty()) note(hiddenRows, "还没有隐藏的词。");
+        for (PersonalWords.Entry entry : entries) {
+            LinearLayout row = wordRow(hiddenRows, entry);
+            action(row, "恢复", s.accent(), v -> personal.restore(entry));
+        }
+    }
+
+    private LinearLayout wordRow(LinearLayout rows, PersonalWords.Entry entry) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(s.dp(60));
+        TextView label = s.text(entry.word + "\n" + entry.reading, 16, s.ink());
+        label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        label.setPadding(0, s.dp(8), 0, s.dp(8));
+        row.addView(label, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        rows.addView(row, MATCH_PARENT, WRAP_CONTENT);
+        return row;
+    }
+
+    private void action(LinearLayout row, String label, int color, View.OnClickListener listener) {
+        TextView button = s.text(label, 15, color);
+        button.setOnClickListener(listener);
+        row.addView(button, s.dp(54), s.dp(48));
+    }
+
+    private EditText field(LinearLayout rows, String hint) {
+        EditText input = new EditText(this);
+        input.setHint(hint);
+        input.setSingleLine();
+        input.setSaveEnabled(false);
+        if (android.os.Build.VERSION.SDK_INT >= 26)
+            input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        rows.addView(input, MATCH_PARENT, WRAP_CONTENT);
+        return input;
+    }
+
+    private void editWord(int index, PersonalWords.Entry entry) {
+        if (readings == null) {
+            try (InputStream sounds = getAssets().open("rime/spellings.tsv");
+                 InputStream best = getAssets().open("character-readings.tsv")) {
+                readings = new PersonalWords.Readings(sounds, best);
+            } catch (IOException ignored) {
+                Toast.makeText(this, "无法读取拼音表", Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(s.dp(20), s.dp(10), s.dp(20), 0);
+        EditText word = field(content, "词语（必填，1–16 字）");
+        EditText sound = field(content, "拼音，如 liu a tan");
+        sound.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        TextView help = note(content, "音节之间用空格隔开。拼音留空时，点保存可自动填入，再核对读音。");
+        if (entry != null) {
+            word.setText(entry.word);
+            word.setSelection(word.length());
+            sound.setText(entry.reading);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content, MATCH_PARENT, WRAP_CONTENT);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(index < 0 ? "新增词语" : "编辑词语").setView(scroll)
+                .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            word.setError(null);
+            sound.setError(null);
+            PersonalWords.Result result = personal.save(readings, index,
+                    word.getText().toString(), sound.getText().toString());
+            switch (result.status) {
+                case SAVED:
+                    dialog.dismiss();
+                    renderWords();
+                    return;
+                case BAD_WORD:
+                    word.requestFocus();
+                    word.setError("请输入 1–16 个汉字、字母或数字");
+                    return;
+                case PREVIEW:
+                    sound.setText(result.reading);
+                    sound.setSelection(sound.length());
+                    help.setText("已填入拼音，请核对或修改后再点保存。");
+                    sound.requestFocus();
+                    return;
+                case DUPLICATE:
+                    sound.setText(result.reading);
+                    sound.requestFocus();
+                    sound.setError("相同词语和拼音已存在");
+                    return;
+                default:
+                    sound.requestFocus();
+                    sound.setError(result.status == PersonalWords.Status.NEED_READING
+                            ? "无法自动注音，请手动填写拼音" : "拼音音节无效，请用空格分隔");
+            }
+        });
     }
 
     private void renderPhrases() {
@@ -177,8 +342,16 @@ public final class GuideActivity extends Activity {
         page.addView(view, p);
     }
 
+    @Override public void onPause() {
+        candidates.unregisterOnSharedPreferenceChangeListener(hiddenChanged);
+        super.onPause();
+    }
+
     @Override public void onResume() {
         super.onResume();
+        // The same IME can hide a candidate while editing a word on this page.
+        candidates.registerOnSharedPreferenceChangeListener(hiddenChanged);
+        renderHidden();
         boolean on = false;
         for (InputMethodInfo info : getSystemService(InputMethodManager.class).getEnabledInputMethodList())
             if (getPackageName().equals(info.getPackageName())) on = true;

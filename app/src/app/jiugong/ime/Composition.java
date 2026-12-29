@@ -122,6 +122,8 @@ final class Composition {
         }
     }
 
+    String digitsFor(String syllable) { return syllableDigits.get(syllable); }
+
     State state() { return state; }
     boolean isLiteral() { return state != State.PINYIN; }
 
@@ -659,6 +661,9 @@ final class Composition {
     }
 
     String display(String[] words, ExpandedCandidates more) {
+        // Custom words can have unrelated dictionary readings. Keep the raw split editable.
+        if (more != null && words != null && words.length > 0 && more.customExact.contains(words[0]))
+            return displayTail(lockedPrefix(), tailStart(), false);
         // A corrected word describes a different code. Keep the original split editable.
         if (more != null && (more.correctionsFolded || (words != null && words.length > 0
                 && Arrays.asList(more.corrections).contains(words[0]))))
