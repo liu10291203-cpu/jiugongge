@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.33-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.34-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='34' versionName='0.1.33'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='35' versionName='0.1.34'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -92,7 +92,8 @@ check('boolean active = i == selection.selected();' in strip_binding
       and strip_binding.index('highlight();') < strip_binding.index('view.getOverlay().add(overlay)')
       and 'if (selection.selected() != old) highlight();' in keyboard_source,
       "正式视图按选择带索引着色，初次展示与移动均刷新高亮")
-check('label(list, words[i], 22, i == 0 ? s.accent() : s.ink(), "词/" + words[i], Gravity.TOP)' in keyboard_source
+check('label(list, visibleWords[i], 22, i == 0 ? s.accent() : s.ink(),' in keyboard_source
+      and '"词/" + visibleWords[i], Gravity.TOP)' in keyboard_source
       and 'v.setOnClickListener(button -> listener.key(action))' in keyboard_source.split(
           'private TextView label(', 1)[1].split('return v;', 1)[0]
       and 'new Keyboard(this, this::key)' in service_source,
@@ -105,7 +106,7 @@ check('if (!touching || !singleTouch || !v.isShown()) return true;' in keyboard_
 check('if (c.empty() || c.isLiteral()) showPunctuation();' in keyboard_source
       and 'if (!barLiteral) candidateArrow(lower)' in keyboard_source
       and 'candidateBox.update(!c.empty() && !barLiteral' in keyboard_source
-      and 'if (!barLiteral) bindPin(v, words[i], pins)' in keyboard_source
+      and 'if (!barLiteral) bindPin(v, visibleWords[i], pins)' in keyboard_source
       and 'if (!pin && word.equals(composition.input())) commitCurrent();' in service_source
       and 'words = new String[]{composition.input()}' in service_source,
       "大写数字原文独占候选，左列回标点，禁止展开与置顶")
@@ -324,7 +325,7 @@ check('String display = c.display(words, more, loading, pins)' in keyboard_sourc
       and 'listener.key("改音/" + index)' in keyboard_source and 'composition.reselect(' in service_source
       and 'candidateArrow(top)' in keyboard_source and all(s not in keyboard_source for s in ('全部', '单字', '手写', '语音', '⌃', '⌄', 'cycleOptions')),
       "顶部按音节点击改切分，展开顶部右侧收起，无页签和其他入口")
-segments = keyboard_source.split('String[] parts = display.split(', 1)[1].split('String status = loading', 1)[0]
+segments = keyboard_source.split('String[] parts = display.split(', 1)[1].split('String status = loading ? ""', 1)[0]
 check("""display.endsWith("'")""" in segments and 'if (c.inFallback()) {' in segments
       and 'pinyin.setContentDescription("简拼 " + parts[i])' in segments
       and segments.index('if (c.inFallback()) {') < segments.index('} else {') < segments.index('pinyin.setOnClickListener')
@@ -344,6 +345,11 @@ check('setHorizontalScrollBarEnabled(false)' in reading_source
           strip_draw.index('canvas.drawRect(x, 0, x + w, getHeight(), paint)') < strip_draw.index('canvas.drawText("…"')
       and reading_source.count('canvas.draw') == 2,
       "候选无原生滚动条，所有自绘都在拼音省略判断之后，仅含省略背景和文字")
+check('else if (loading) visibleWords = lastCandidates;' in keyboard_source
+      and 'c.groups(visibleWords)' in keyboard_source
+      and 'visibleWords.length == 0 && !status.isEmpty()' in keyboard_source
+      and '正在查询' not in keyboard_source,
+      "查询等待时保留上一组候选显示，不闪状态小字")
 check('reading = new ReadingStrip(s, true)' in keyboard_source
       and 'LinearLayout segments = reading.items' in keyboard_source
       and 'segments.addView(pinyin, WRAP_CONTENT, MATCH_PARENT)' in keyboard_source
@@ -463,13 +469,13 @@ panel = keyboard_source.split('private void buildExpandedPanel()', 1)[1].split('
 refill = keyboard_source.split('if (expanded) {\n            expandedPosition.save(', 1)[1].split('candidates.refill(', 1)[0]
 flow_source = (src / "CandidateFlow.java").read_text()
 panel_files = ("CandidateBox", "CandidateFlow", "ThemeColors")
-# Use the 0.1.32 baseline (verified against 0.1.29) excluding only the row decorations.
+# Use the 0.1.34 baseline (expanded refill keeps the previous candidates while a lookup runs).
 # Keep the actual scrolling, exposure, offset retention and gesture code frozen.
 metrics = (src / "StripMetrics.java").read_bytes()
 scrolling = metrics.split(b'static boolean ellipsis(', 1)[0].rstrip() + metrics[metrics.index(b'static final class Gesture'):]
 check(hashlib.sha256((panel + refill).encode() + b"".join((src / (name + ".java")).read_bytes()
-      for name in panel_files) + scrolling).hexdigest() == "59422ccaf514f03742ec51fbcbd1a11ecc3f56e2f69eb06ac2f3fe637adfd22c",
-      "展开构造、分组填充、滚动、浮键和分割线与 0.1.29 逐字节一致")
+      for name in panel_files) + scrolling).hexdigest() == "7d936c946e42740ebacfe84ce308c2009aada88237a52e878471457f457d5dd6",
+      "展开构造、分组填充、滚动、浮键和分割线与 0.1.34 基线逐字节一致")
 check('EXPANDED_ROW_DP = 44;' in box_source
       and 'int lineHeight = s.dp(CandidateBox.EXPANDED_ROW_DP)' in panel
       and 'new CandidateFlow(s, lineHeight)' in panel
@@ -518,7 +524,7 @@ check('flow.setPadding(0, 0, 0, eraseParams.height + eraseParams.bottomMargin)' 
       and 'StripMetrics.end(flow.getHeight(), expandedScroll.getHeight())' in refill
       and 'StripMetrics.end(flow.getHeight(), getHeight())' in panel,
       "浮键高度加下边距计入滚动内容，保位和末端范围均包含内衬")
-check('more == null ? c.groups(words) : more.groups' in refill
+check('more == null ? c.groups(visibleWords) : more.groups' in refill
       and 'for (List<String> group : CandidatePins.groups(groups, pins))' in refill
       and 'for (String word : group)' in refill and 'flow.add(v, firstInGroup)' in refill
       and 'v.setOnClickListener(button -> listener.key("词/" + word))' in refill and 'bindPin(v, word, pins)' in refill
@@ -591,7 +597,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.33  ·  34".encode() in dex, "引导页版本已同步打包")
+    check("版本 0.1.34  ·  35".encode() in dex, "引导页版本已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     check(all(part in overview and part.encode() in dex for part in (
           "点 123", "直输数字", "半角冒号", "电话框", "左列上下滑动", "长按左列的「", "双击 Shift 锁定大写",

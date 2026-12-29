@@ -4,7 +4,7 @@ import struct
 import zipfile
 
 out = Path("build/out")
-dest = Path("build/jiugong-ime-0.1.33-arm64-v8a-unsigned.apk")
+dest = Path("build/jiugong-ime-0.1.34-arm64-v8a-unsigned.apk")
 with zipfile.ZipFile(out/"resources.apk") as res, zipfile.ZipFile(dest, "w") as apk:
     def add(name, data):
         info = zipfile.ZipInfo(name, (2000, 1, 1, 0, 0, 0))

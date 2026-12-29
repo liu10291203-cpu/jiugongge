@@ -89,7 +89,7 @@ public final class GuideActivity extends Activity {
         phraseRows.setOrientation(LinearLayout.VERTICAL);
         add(phraseRows, 24);
         renderPhrases();
-        add(s.text("版本 0.1.33  ·  34", 13, s.muted()), 36);
+        add(s.text("版本 0.1.34  ·  35", 13, s.muted()), 36);
         setContentView(scroll);
     }
 

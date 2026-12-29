@@ -933,6 +933,12 @@ public final class ServiceTest {
                 "重输可取消正在查询的拼音");
         tap("6", "4");
         EngineWorker.deliver("你");
+        tap("2", "词/你");
+        check(ime.text.length() == 0 && "642".equals(Keyboard.raw),
+                "查询等待时保留显示的旧候选点按不上屏");
+        tap("重输");
+        tap("6", "4");
+        EngineWorker.deliver("你");
         tap("空格", "重输", "退格");
         check("64".equals(Keyboard.raw) && ime.text.length() == 0, "无组合重输不消耗退格恢复机会");
         tap("重输");

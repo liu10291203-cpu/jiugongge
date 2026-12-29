@@ -27,6 +27,7 @@ final class Keyboard {
     private ScrollView expandedScroll, textScroll;
     private final StripMetrics.Position expandedPosition = new StripMetrics.Position();
     private ReadingStrip reading, candidates;
+    private String[] lastCandidates = {};
     private String barInput;
     private boolean touching;
     private boolean singleTouch, barLiteral;
@@ -142,6 +143,7 @@ final class Keyboard {
         stopTouch();
         composing = false;
         barInput = null;
+        lastCandidates = new String[0];
         readingText = "";
         reading = candidates = null;
         candidateBox.clear();
@@ -933,6 +935,15 @@ final class Keyboard {
         barInput = c.empty() ? null : c.input();
         barLiteral = c.isLiteral();
         composing = !c.empty();
+        // A lookup clears the real candidates first. Keep showing the previous
+        // set until the new one lands, so the bar does not flash a status line
+        // on every key. Taps on the retained set are ignored by the service,
+        // whose own candidate list is already empty.
+        String[] visibleWords = words;
+        if (c.empty() || barLiteral) lastCandidates = new String[0];
+        else if (words.length > 0) lastCandidates = words;
+        else if (loading) visibleWords = lastCandidates;
+        else lastCandidates = new String[0];
         if (retype != null) {
             retype.setEnabled(composing);
             retype.setClickable(composing);
@@ -1026,18 +1037,20 @@ final class Keyboard {
             fitRow(pinyin, topHeight);
             segments.addView(pinyin, WRAP_CONTENT, MATCH_PARENT);
         }
-        String status = loading ? "正在查询…" : failed ? "拼音加载失败，请切换输入法" : "暂无候选，请调整拼音";
+        String status = loading ? "" : failed ? "拼音加载失败，请切换输入法" : "暂无候选，请调整拼音";
         if (expanded) {
             expandedPosition.save(reuse, false, expandedScroll.getScrollY(),
                     StripMetrics.end(flow.getHeight(), expandedScroll.getHeight()));
             flow.removeAllViews();
             int line = s.dp(CandidateBox.EXPANDED_ROW_DP);
-            Map<String, List<String>> groups = more == null ? c.groups(words) : more.groups;
-            if (groups.isEmpty()) flow.add(fitRow(s.text(status, 15, s.muted()), line), true);
+            Map<String, List<String>> groups = more == null ? c.groups(visibleWords) : more.groups;
+            if (groups.isEmpty() && !status.isEmpty())
+                flow.add(fitRow(s.text(status, 15, s.muted()), line), true);
             for (List<String> group : CandidatePins.groups(groups, pins)) {
                 boolean firstInGroup = true;
                 for (String word : group) {
-                    TextView v = s.text(word, 20, words.length > 0 && word.equals(words[0]) ? s.accent() : s.ink());
+                    TextView v = s.text(word, 20,
+                            visibleWords.length > 0 && word.equals(visibleWords[0]) ? s.accent() : s.ink());
                     v.setSingleLine();
                     v.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     v.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
@@ -1054,11 +1067,13 @@ final class Keyboard {
             candidates.refill(reuse);
             int line = collapsedHeight - topHeight - 2 * s.dp(1);
             LinearLayout list = candidates.items;
-            if (words.length == 0) fitRow(label(list, status, 15, s.muted(), null, Gravity.TOP), line);
-            for (int i = 0; i < words.length; i++) {
-                TextView v = label(list, words[i], 22, i == 0 ? s.accent() : s.ink(), "词/" + words[i], Gravity.TOP);
+            if (visibleWords.length == 0 && !status.isEmpty())
+                fitRow(label(list, status, 15, s.muted(), null, Gravity.TOP), line);
+            for (int i = 0; i < visibleWords.length; i++) {
+                TextView v = label(list, visibleWords[i], 22, i == 0 ? s.accent() : s.ink(),
+                        "词/" + visibleWords[i], Gravity.TOP);
                 v.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                if (!barLiteral) bindPin(v, words[i], pins);
+                if (!barLiteral) bindPin(v, visibleWords[i], pins);
                 else v.setOnLongClickListener(button -> true); // Do not pin or turn a hold into a tap.
                 fitRow(v, line);
             }
