@@ -109,7 +109,7 @@ final class GuideChecks {
 
     private static void settingsChecks(SharedPreferences candidates) {
         SharedPreferences settings = new SharedPreferences();
-        InputSettings.Setting[] items = {InputSettings.UPPER, InputSettings.RESTORE_PINYIN,
+        InputSettings.Setting[] items = {InputSettings.UPPER, InputSettings.RESTORE_PINYIN, InputSettings.AUTO_CALCULATE,
                 InputSettings.ROW_HEIGHT, InputSettings.CANDIDATE_SIZE, InputSettings.LEARNING,
                 InputSettings.PROMOTIONS, InputSettings.THRESHOLD};
         for (InputSettings.Setting item : items)
@@ -126,6 +126,7 @@ final class GuideChecks {
         settings.edit().putString("unrelated", "keep").apply();
         InputSettings.UPPER.save(settings, false);
         InputSettings.RESTORE_PINYIN.save(settings, false);
+        InputSettings.AUTO_CALCULATE.save(settings, false);
         InputSettings.LEARNING.save(settings, true);
         InputSettings.ROW_HEIGHT.save(settings, "70");
         InputSettings.CANDIDATE_SIZE.save(settings, "19");
@@ -134,7 +135,7 @@ final class GuideChecks {
         Map<String, ?> changed = settings.getAll();
         int writes = settings.writes;
         InputSettings.resetAll(settings, false);
-        check(settings.writes == writes && settings.getAll().equals(changed), "取消恢复零写入、七项原值和其他键不变");
+        check(settings.writes == writes && settings.getAll().equals(changed), "取消恢复零写入、所有原值和其他键不变");
         for (InputSettings.Setting item : items) {
             Map<String, ?> expected = settings.getAll();
             expected.remove(item.key);
@@ -154,14 +155,21 @@ final class GuideChecks {
         List<SharedPreferences> stores = Arrays.asList(candidates, phrases, clips, symbols);
         List<Map<String, ?>> snapshots = new ArrayList<>();
         for (SharedPreferences store : stores) snapshots.add(store.getAll());
+        settings.edit().putString(InputSettings.CHINESE_SYMBOLS.key, "。\n，")
+                .putString(InputSettings.NUMBER_SYMBOLS.key, "/\n÷").apply();
+        check(InputSettings.CHINESE_SYMBOLS.modified(settings) && InputSettings.NUMBER_SYMBOLS.modified(settings),
+                "全局恢复前两列自定义与原七项设置共存");
         writes = settings.writes;
         InputSettings.resetAll(settings, true);
         check(settings.writes == writes + 1 && settings.getAll().equals(Collections.singletonMap("unrelated", "keep")),
-                "全局恢复用一次写入移除七个设置键，保留未知键");
-        check(InputSettings.UPPER.read(settings) && InputSettings.RESTORE_PINYIN.read(settings)
+                "全局恢复用一次写入移除全部设置键，保留未知键");
+        check(Arrays.equals(InputSettings.CHINESE_SYMBOLS.read(settings), Punctuation.items())
+                && Arrays.equals(InputSettings.NUMBER_SYMBOLS.read(settings), KeyboardGrid.numberSide(false)),
+                "同一次全局恢复后两列读回完整出厂顺序");
+        check(InputSettings.UPPER.read(settings) && InputSettings.RESTORE_PINYIN.read(settings) && InputSettings.AUTO_CALCULATE.read(settings)
                 && !InputSettings.LEARNING.read(settings) && InputSettings.ROW_HEIGHT.read(settings) == 62
                 && InputSettings.CANDIDATE_SIZE.read(settings) == 22 && InputSettings.limit(settings) == 5
-                && threshold.read(settings) == 3, "全局恢复后七项读数与出厂默认一致");
+                && threshold.read(settings) == 3, "全局恢复后全部读数与出厂默认一致");
         for (int index = 0; index < stores.size(); index++)
             check(!snapshots.get(index).isEmpty() && stores.get(index).getAll().equals(snapshots.get(index)),
                     "全局恢复完整保留" + Arrays.asList("我的词语、隐藏和多编码置顶", "常用语", "剪贴板及置顶", "最近符号").get(index));

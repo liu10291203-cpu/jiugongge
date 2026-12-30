@@ -27,6 +27,11 @@ public final class R {
         public static final int tool_menu = 13;
         public static final int tool_phrases = 14;
         public static final int tool_select = 15;
+        public static final int tool_overview = 18;
+        public static final int tool_clear_clip = 19;
+        public static final int tool_clear_symbols = 20;
+        public static final int tool_adjust = 21;
+        public static final int tool_settings = 22;
     }
     public static final class string {
         public static final int app_name = 17;
@@ -38,5 +43,5 @@ EOF
 "$jdk/bin/javac" -J-XX:-UsePerfData -encoding UTF-8 -classpath "$android" -d "$out/compile" "$out/gen/app/jiugong/ime/R.java" app/src/app/jiugong/ime/*.java
 
 # 2. Compile and run Review047Test against SharedPreferences stub and real app classes.
-"$jdk/bin/javac" -J-XX:-UsePerfData -encoding UTF-8 -classpath "$android" -d "$out/run" tests/service/SharedPreferences.java app/src/app/jiugong/ime/{Associations,CandidatePins,Corrections,ExpandedCandidates,InitialFallback,Composition,PersonalWords,LocalTexts,KeyboardGrid}.java tests/Review047Test.java
-"$jdk/bin/java" -XX:-UsePerfData -cp "$out/run:$android" app.jiugong.ime.Review047Test
+"$jdk/bin/javac" -J-XX:-UsePerfData -encoding UTF-8 -classpath "$out/compile:$android" -d "$out/run" tests/service/SharedPreferences.java app/src/app/jiugong/ime/{Associations,CandidatePins,Corrections,ExpandedCandidates,InitialFallback,Composition,PersonalWords,LocalTexts,KeyboardGrid}.java tests/Review047Test.java
+"$jdk/bin/java" -XX:-UsePerfData -cp "$out/run:$out/compile:$android" app.jiugong.ime.Review047Test

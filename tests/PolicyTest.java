@@ -2,6 +2,20 @@ package app.jiugong.ime;
 import static android.text.InputType.*;
 
 public final class PolicyTest {
+    private static void checkSyllables(int available, int count, int minimum, boolean scrollable) {
+        CandidateBox.SyllableRows rows = new CandidateBox.SyllableRows(available, count, minimum);
+        if (rows.scrollable != scrollable) throw new AssertionError("scroll: " + available + "/" + count);
+        int total = 0;
+        for (int index = 0; index < count; index++) {
+            int height = rows.cellHeight(index);
+            if (scrollable ? height != minimum : height < available / count || height > (available + count - 1) / count)
+                throw new AssertionError("cell: " + available + "/" + count + " -> " + height);
+            total += height;
+        }
+        if (count > 0 && total != (scrollable ? minimum * count : available))
+            throw new AssertionError("syllable column height: " + total);
+    }
+
     public static void main(String[] args) {
         int count=0;
         if (NavigationPadding.resolveBottom(48, 96) != 48
@@ -41,6 +55,12 @@ public final class PolicyTest {
             throw new AssertionError("expanded candidate or erase dimensions");
         System.out.println("PASS 展开候选行高 44dp，浮动退格键 64×52dp、右下边距 6dp");
         count++;
+        checkSyllables(176, 0, 44, false);
+        checkSyllables(175, 4, 44, true);
+        checkSyllables(176, 4, 44, false);
+        checkSyllables(179, 4, 44, false);
+        System.out.println("PASS 空音节不滚动；四格差 1px 滚动、恰满不滚动、多 3px 均摊不留白");
+        count++;
         for (boolean wide : new boolean[]{false, true}) {
             int visible = wide ? 4 : 6;
             for (int dpi = 120; dpi <= 640; dpi++) {
@@ -61,6 +81,16 @@ public final class PolicyTest {
                 int deleteTop = rightHeight - inset;
                 if (rightHeight < viewport || deleteTop >= viewport || deleteTop < line)
                     throw new AssertionError("floating erase must overlap the initial viewport at " + dpi);
+                int top = Math.round(KeyboardGrid.MARGIN_DP * scale);
+                int margin = Math.round(CandidateBox.ERASE_MARGIN_DP * scale);
+                int keyHeight = Math.round(CandidateBox.ERASE_HEIGHT_DP * scale);
+                int available = CandidateBox.syllableViewport(rightHeight - top, keyHeight, margin);
+                if (top + available + margin != deleteTop || available <= 0
+                        || (dpi == 160 && available != (wide ? 132 : 200)))
+                    throw new AssertionError("left return not aligned at " + dpi + "dpi, wide=" + wide);
+                checkSyllables(available, 1, line, false);
+                checkSyllables(available, 4, line, wide);
+                checkSyllables(available, 12, line, true);
                 for (int rows = 1; rows <= 40; ++rows) {
                     int scrollEnd = StripMetrics.end(rows * line + inset, viewport);
                     int lastBottom = rows * line - scrollEnd;
@@ -69,6 +99,8 @@ public final class PolicyTest {
                 }
             }
             System.out.println("PASS " + (wide ? "横屏四行" : "竖屏六行") + " 120–640dpi 逐档取满整行，顶部允许浮键覆盖，1–40 行滚到底末行完整且避开浮键");
+            count++;
+            System.out.println("PASS " + (wide ? "横屏" : "竖屏") + " 120–640dpi 返回与退格对齐，1/4/12 音节等分或按 44dp 滚动");
             count++;
         }
         box.update(true, 0);
@@ -173,6 +205,7 @@ public final class PolicyTest {
             throw new AssertionError("initial keypad");
         System.out.println("PASS 直输类型的初始布局");
         count++;
+        count += CalculationChecks.run();
         System.out.println("PolicyTest passed=" + count);
     }
 }

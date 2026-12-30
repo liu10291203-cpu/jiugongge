@@ -181,6 +181,7 @@ final class FrequencyChecks {
         InputSettings.CANDIDATE_SIZE.save(settings, "19");
         InputSettings.UPPER.save(settings, false);
         InputSettings.RESTORE_PINYIN.save(settings, false);
+        InputSettings.AUTO_CALCULATE.save(settings, false);
         InputSettings.THRESHOLD.save(settings, "4");
         InputSettings.PROMOTIONS.save(settings, "1");
         show();
@@ -190,10 +191,10 @@ final class FrequencyChecks {
         Map<String, ?> changed = settings.getAll();
         InputSettings.resetAll(settings, false);
         check(rank() == 2 && Keyboard.rowHeight == 70 && Keyboard.candidateSize == 19
-                && changed.equals(settings.getAll()), "取消全局恢复不影响当前排序、尺寸和七项设置");
+                && changed.equals(settings.getAll()), "取消全局恢复不影响当前排序、尺寸和全部设置");
         InputSettings.resetAll(settings, true);
-        check(rank() == 13 && data.count(key) == 4 && data.count("token") == 3,
-                "全局恢复关闭排序，保留中英文已学记录");
+        check(rank() == 13 && InputSettings.AUTO_CALCULATE.read(settings) && data.count(key) == 4 && data.count("token") == 3,
+                "全局恢复计算为开、关闭排序，保留中英文已学记录");
         ime.onWindowHidden();
         ime.onWindowShown();
         check(Keyboard.rowHeight == 62 && Keyboard.candidateSize == 22,

@@ -15,8 +15,12 @@ public class InputMethodService {
     public int left, right, batchDepth, edits, trailing;
     public boolean rejectCommit;
     public boolean rejectDelete;
+    public boolean delayDelete;
+    public boolean ignoreRange, unsupportedSelection, selectFirstMatch;
     public boolean handlesAction;
     public boolean hidden;
+    public Intent launched;
+    public void startActivity(Intent intent) { launched = intent; }
     public boolean unknownCursor;
     public int selectionLength;
     public int anchor = -1, lastAction, keyEvents, lastCode, lastMeta;
@@ -102,10 +106,16 @@ public class InputMethodService {
                 return noContext ? null : text.substring(high(), Math.min(text.length(), high() + length));
             }
             public CharSequence getSelectedText(int flags) {
+                if (unsupportedSelection) throw new UnsupportedOperationException();
                 return low() == high() ? null : text.substring(low(), high());
             }
             public boolean setSelection(int from, int to) {
                 if (rejectRange || Math.min(from, to) < 0 || Math.max(from, to) > text.length()) return false;
+                if (ignoreRange) return true;
+                if (selectFirstMatch && from < to) {
+                    to -= from;
+                    from = 0;
+                }
                 anchor = from == to ? -1 : from;
                 trailing = text.length() - to;
                 return true;
@@ -161,6 +171,7 @@ public class InputMethodService {
         }
         if (code != KeyEvent.KEYCODE_DEL) throw new AssertionError("unexpected key " + code);
         deletes++;
+        if (delayDelete) return;
         if (removeRange()) return;
         if (text.length() > trailing) text.deleteCharAt(text.length() - trailing - 1);
     }

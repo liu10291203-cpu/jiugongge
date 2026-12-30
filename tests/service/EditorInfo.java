@@ -1,6 +1,8 @@
 package android.view.inputmethod;
 
 public class EditorInfo {
+    public String packageName;
+    public int fieldId;
     public int inputType;
     public int initialSelStart = -1, initialSelEnd = -1;
     public int imeOptions;

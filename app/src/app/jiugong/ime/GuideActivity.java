@@ -77,7 +77,8 @@ public final class GuideActivity extends Activity {
             + "大写和数字状态下点键 → 续写，选小写只加一个字母。\n"
             + "大写和数字状态下点候选或按空格 → 上屏原文，随后退格只删一个字符。\n"
             + "点 123 → 进数字页直输数字、小数点和半角冒号。\n"
-            + "点数字页左列 → 输入 +、−、×、÷。\n"
+            + "点数字页左列 → 输入 +、−、×、/ 等，向上滑可找到 ÷。\n"
+            + "中文标点列或数字左列滑到底 → 点「自定义」调整符号。\n"
             + "上下滑动数字页左列 → 找更多运算符。\n"
             + "电话框点对应键 → 直接输入 *、#、+、-。\n"
             + "点数字页「返回」 → 回原页。\n"
@@ -103,7 +104,7 @@ public final class GuideActivity extends Activity {
             + "在「我的词语」 → 「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。";
-    private static final String VERSION = "版本 0.1.55  ·  56";
+    private static final String VERSION = "版本 0.1.56  ·  57";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用说明"), ABOUT("帮助与关于");
@@ -161,7 +162,14 @@ public final class GuideActivity extends Activity {
         pins = new CandidatePins(candidates);
         phrases = new LocalTexts.Phrases(getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE));
         if (saved != null) current = Screen.valueOf(saved.getString("screen", Screen.HOME.name()));
+        else if (Intent.ACTION_APPLICATION_PREFERENCES.equals(getIntent().getAction())) current = Screen.INPUT;
         setContentView(scroll);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (Intent.ACTION_APPLICATION_PREFERENCES.equals(intent.getAction())) open(Screen.INPUT);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -315,6 +323,7 @@ public final class GuideActivity extends Activity {
         sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE, null);
         toggle("句首自动大写", InputSettings.UPPER);
         toggle("删错恢复拼音", InputSettings.RESTORE_PINYIN);
+        toggle("算式自动计算", InputSettings.AUTO_CALCULATE);
         TextView reset = button("恢复全部默认设置", s.keySurface(), s.accent());
         DialogInterface.OnClickListener answer = (dialog, which) -> {
             if (InputSettings.resetAll(settings, which == DialogInterface.BUTTON_POSITIVE)) {
@@ -350,6 +359,35 @@ public final class GuideActivity extends Activity {
         number.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         number.setText(String.valueOf(size.read(settings)));
         number.selectAll();
+        if (size == InputSettings.ROW_HEIGHT) {
+            number.setSelectAllOnFocus(true);
+            number.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            number.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable text) {
+                    InputSettings.editRowHeight(settings, text.toString(), false);
+                    refresh.run();
+                }
+            });
+            AlertDialog live = show(dialog(title + "（" + range + "）").setView(content).setPositiveButton("完成", null));
+            Runnable finish = () -> {
+                String input = number.getText().toString();
+                String actual = String.valueOf(InputSettings.editRowHeight(settings, input, true));
+                if (!actual.equals(input)) number.setText(actual);
+                refresh.run();
+            };
+            number.setOnFocusChangeListener((view, focused) -> { if (!focused) finish.run(); });
+            live.setOnDismissListener(dialog -> finish.run());
+            number.setOnEditorActionListener((view, action, event) -> {
+                if (action != EditorInfo.IME_ACTION_DONE) return false;
+                live.dismiss();
+                return true;
+            });
+            number.requestFocus();
+            number.post(() -> getSystemService(InputMethodManager.class).showSoftInput(number, InputMethodManager.SHOW_IMPLICIT));
+            return;
+        }
         AlertDialog.Builder builder = dialog(title).setView(content)
                 .setNegativeButton("取消", null).setPositiveButton("保存", null);
         AlertDialog dialog = show(builder);

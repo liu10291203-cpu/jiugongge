@@ -11,13 +11,18 @@ final class KeyboardGrid {
             {"返回", "0", ".", "回车"}
     };
     private static final String[] MATH = {
-            "+", "−", "×", "÷", "=", "%", "(", ")", "[", "]", "<", ">", ";",
-            "±", "≠", "≤", "≥", "√", "^", "/", "*", "{", "}", "π", "∞"
+            "+", "−", "×", "/", "=", "%", "(", ")", "[", "]", "<", ">", ";",
+            "±", "≠", "≤", "≥", "√", "^", "÷", "*", "{", "}", "π", "∞"
     };
     private static final String[] PHONE = {"*", "#", "+", "-"};
 
     static String[] numberSide(boolean phone) {
-        String[] keys = MATH.clone();
+        return numberSide(phone, MATH);
+    }
+
+    static String[] numberSide(boolean phone, String[] symbols) {
+        int length = phone ? Math.max(PHONE.length, symbols.length) : symbols.length;
+        String[] keys = java.util.Arrays.copyOf(symbols, length);
         if (phone) System.arraycopy(PHONE, 0, keys, 0, PHONE.length);
         return keys;
     }

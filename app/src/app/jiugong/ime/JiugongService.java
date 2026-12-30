@@ -1,16 +1,21 @@
 package app.jiugong.ime;
 
 import android.content.ClipboardManager;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.inputmethodservice.InputMethodService;
 import android.view.*;
 import android.view.inputmethod.*;
 import java.io.*;
 import java.util.*;
+import java.util.function.LongSupplier;
 
 public final class JiugongService extends InputMethodService {
     enum Mode { PINYIN, LETTERS, NUMBERS, SYMBOLS }
     private Keyboard keyboard;
+    private final CandidateBox candidateBox = new CandidateBox();
+    private String editorPackage;
+    private int editorType;
     private Composition composition;
     private Composition suspended;
     private long revision;
@@ -23,12 +28,20 @@ public final class JiugongService extends InputMethodService {
     private InputConnection previousEditor;
     private int previousPosition;
     private String[] suggestions = Associations.EMPTY;
+    private final LongSupplier clock;
+    private long calculationGeneration;
+    private Calculation calculation;
+    private InputConnection calculationEditor;
+    private int calculationPosition;
+    private Integer pendingDeleteFrom;
     private EngineWorker engine;
     private LocalTexts.History history;
     private ClipboardMonitor monitor;
     private boolean inputActive, viewActive, windowVisible;
     private int heldEnter;
     private String activeTool;
+    private boolean adjustingHeight;
+    private String heightDraft;
     private TextPanel panel;
     private LocalTexts.History.Entry editing;
     private InputConnection clipConnection;
@@ -86,6 +99,16 @@ public final class JiugongService extends InputMethodService {
         } else if (InputSettings.LIMIT.equals(key) || InputSettings.THRESHOLD.key.equals(key)) rerank();
         if ((key == null || InputSettings.UPPER.key.equals(key)) && readUpperSetting() && viewActive)
             drawLayout();
+        SymbolColumn column = symbolColumn();
+        if (viewActive && activeTool == null && column != null && (key == null || column.key.equals(key)))
+            drawLayout();
+        if ((key == null || InputSettings.AUTO_CALCULATE.key.equals(key)) && !InputSettings.AUTO_CALCULATE.read(store))
+            dismissCalculation();
+        if ((key == null || InputSettings.ROW_HEIGHT.key.equals(key)) && viewActive && keyboard != null) {
+            boolean resized = updateSizes();
+            if (adjustingHeight) keyboard.previewHeight(heightText());
+            else if (resized) drawLayout();
+        }
     };
     private long lastUpperTap;
     private boolean loading, failed, waiting;
@@ -103,6 +126,10 @@ public final class JiugongService extends InputMethodService {
     // Pending space, a full composition with manual breaks, and its commit.
     private static final int MAX_DEFERRED = 2 * Composition.MAX_DIGITS + 2;
     private final ArrayDeque<Runnable> deferred = new ArrayDeque<>();
+
+    public JiugongService() { this(System::currentTimeMillis); }
+
+    JiugongService(LongSupplier clock) { this.clock = clock; }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -144,35 +171,54 @@ public final class JiugongService extends InputMethodService {
     @Override public boolean onEvaluateFullscreenMode() { return false; }
 
     @Override public View onCreateInputView() {
-        if (editing != null) resetSession();
+        String draft = null;
+        ExtractedText offsets = null;
+        if (editing != null) {
+            draft = keyboard.clipDraft();
+            if (clipConnection != null) offsets = EditorSelection.offsets(clipConnection);
+            keyboard.endClipEdit();
+        }
         if (keyboard != null) keyboard.clear();
-        keyboard = new Keyboard(this, this::key);
+        keyboard = new Keyboard(this, this::key, candidateBox);
         drawLayout();
+        if (editing != null) {
+            bindClipEdit(editing, draft);
+            if (offsets != null && clipConnection != null)
+                clipConnection.setSelection(offsets.startOffset + offsets.selectionStart, offsets.startOffset + offsets.selectionEnd);
+        }
         return keyboard.view;
     }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
         monitor.pause();
+        int type = info == null ? 0 : info.inputType;
+        boolean keep = restarting && inputActive && info != null && editorPackage != null && !editorPackage.isEmpty()
+                && editorPackage.equals(info.packageName) && InputPolicy.compatible(editorType, type);
+        if (keep) resetEditorContext();
+        else resetSession();
+        editorPackage = info == null ? null : info.packageName;
+        editorType = type;
         inputActive = true;
         viewActive = false;
-        resetSession();
         selection.update(info == null ? -1 : info.initialSelStart, info == null ? -1 : info.initialSelEnd);
         enterLabel = EnterActionLabel.text(info == null ? 0 : info.imeOptions);
         noEnterAction = info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
-        int type = info == null ? 0 : info.inputType;
         chinese = InputPolicy.chineseAllowed(type);
         address = InputPolicy.address(type);
         phone = InputPolicy.phone(type);
         learnedSearch = isLearnedSearch(info);
         learningAllowed = canLearn(info);
-        temporaryEnglish = typedEnglish = false;
+        if (!keep) {
+            temporaryEnglish = typedEnglish = false;
+            mode = chinese && !address ? Mode.PINYIN : InputPolicy.numeric(type) ? Mode.NUMBERS : Mode.LETTERS;
+            numberReturnMode = Mode.LETTERS;
+        }
         lastUpperTap = 0;
         upper = upperLocked = manualCase = false;
         sentenceStart = true;
-        mode = chinese && !address ? Mode.PINYIN : InputPolicy.numeric(type) ? Mode.NUMBERS : Mode.LETTERS;
-        numberReturnMode = Mode.LETTERS;
         readUpperSetting();
+        if (keep && !loading && !composition.empty() && !composition.isLiteral()) rankCandidates();
         if (keyboard != null) drawLayout();
     }
 
@@ -187,10 +233,11 @@ public final class JiugongService extends InputMethodService {
         readUpperSetting();
         updateMonitor();
         drawLayout();
-        if (mode == Mode.PINYIN) refresh();
+        if (mode == Mode.PINYIN && (!restarting || composition.empty() || loading || failed)) refresh();
     }
 
     @Override public void onFinishInputView(boolean finishing) {
+        editorPackage = null;
         viewActive = false;
         monitor.pause();
         resetSession();
@@ -198,6 +245,7 @@ public final class JiugongService extends InputMethodService {
     }
 
     @Override public void onFinishInput() {
+        editorPackage = null;
         learningAllowed = false;
         heldEnter = 0;
         inputActive = viewActive = false;
@@ -207,6 +255,7 @@ public final class JiugongService extends InputMethodService {
     }
 
     @Override public void onDestroy() {
+        editorPackage = null;
         frequency.onManage(null);
         settings.unregisterOnSharedPreferenceChangeListener(settingChanged);
         monitor.pause();
@@ -228,7 +277,10 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void hideWindowState() {
+        editorPackage = null;
         windowVisible = false;
+        dismissCalculation();
+        if (adjustingHeight) drawLayout();
         monitor.pause();
         forgetContext();
         forgetCommit();
@@ -285,28 +337,41 @@ public final class JiugongService extends InputMethodService {
         reset();
     }
 
-    private void reset() {
+    private void resetEditorContext() {
         revision++;
-        suspended = null;
+        forgetCalculation();
         parts = null;
         forgetContext();
         forgetCommit();
         leaveTool();
-        engine.reset();
         suggestions = Associations.EMPTY;
+        waiting = false;
+        deferred.clear();
+    }
+
+    private void reset() {
+        resetEditorContext();
+        suspended = null;
+        engine.reset();
         composition.clear();
+        candidateBox.clear();
         expanded = engineMore = null;
         ranked = null;
         engineWords = primary = words = Associations.EMPTY;
         matches = new PersonalWords.Matches();
         pins = Collections.emptyList();
-        loading = failed = waiting = false;
-        deferred.clear();
+        loading = failed = false;
         if (keyboard != null) keyboard.clear();
     }
 
     private boolean updateSizes() {
         return keyboard.updateSizes(InputSettings.ROW_HEIGHT.read(settings), InputSettings.CANDIDATE_SIZE.read(settings));
+    }
+
+    private SymbolColumn symbolColumn() {
+        if (mode == Mode.PINYIN) return InputSettings.CHINESE_SYMBOLS;
+        if (mode == Mode.NUMBERS) return InputSettings.NUMBER_SYMBOLS;
+        return null;
     }
 
     private void drawLayout() {
@@ -315,7 +380,9 @@ public final class JiugongService extends InputMethodService {
         updateSizes();
         keyboard.setEnterLabel(editing == null ? enterLabel : "回车");
         recentSymbols = ordinaryText() ? RecentSymbols.load(symbolStore) : Collections.emptyList();
-        keyboard.layout(mode, chinese, upper, upperLocked, symbolCategory, recentSymbols, phone);
+        SymbolColumn column = symbolColumn();
+        keyboard.layout(mode, chinese, upper, upperLocked, column == null ? null : column.read(settings),
+                symbolCategory, recentSymbols, phone);
         drawBar();
     }
 
@@ -324,15 +391,19 @@ public final class JiugongService extends InputMethodService {
             keyboard.setEnterLabel(composition.empty() ? (editing == null ? enterLabel : "回车") : "确认");
             ExpandedCandidates display = expanded;
             if (keyboard.expanded() && ranked != null) display = ranked.expanded();
-            keyboard.bar(mode, composition, words, display, loading, failed, suggestions, toolsAllowed(), pins, ranked);
+            keyboard.bar(mode, composition, words, display, loading, failed, suggestions, toolsAllowed(), pins, ranked, calculation);
         }
     }
 
     private boolean toolsAllowed() {
-        return editing == null && ordinaryText() && composition.empty() && suggestions.length == 0;
+        return editing == null && ordinaryText() && composition.empty() && suggestions.length == 0 && calculation == null;
     }
 
     private void leaveTool() {
+        if (adjustingHeight) {
+            finishHeightEntry();
+            adjustingHeight = false;
+        }
         activeTool = null;
         panel = null;
         selection.stop();
@@ -342,6 +413,10 @@ public final class JiugongService extends InputMethodService {
         // A click posted just before composition started must leave all raw keys intact.
         if (keyboard == null || !toolsAllowed()) return;
         boolean closing = name.equals(activeTool);
+        if (adjustingHeight) {
+            drawLayout();
+            if (closing) return;
+        }
         leaveTool();
         if (closing) {
             drawBar();
@@ -362,6 +437,51 @@ public final class JiugongService extends InputMethodService {
                 openPanel(true);
                 break;
             default: openPanel(false);
+        }
+    }
+
+    private String heightText() {
+        return heightDraft == null ? String.valueOf(InputSettings.ROW_HEIGHT.read(settings)) : heightDraft;
+    }
+
+    private void finishHeightEntry() {
+        if (heightDraft == null) return;
+        String input = heightDraft;
+        heightDraft = null;
+        InputSettings.editRowHeight(settings, input, true);
+    }
+
+    private void heightKey(String action) {
+        if (heightDraft != null) {
+            if (action.equals("完成")) {
+                finishHeightEntry();
+                keyboard.showHeightPanel(heightText(), false);
+                return;
+            }
+            if (action.equals("删除")) {
+                if (!heightDraft.isEmpty()) heightDraft = heightDraft.substring(0, heightDraft.length() - 1);
+            } else if (action.length() == 1 && action.charAt(0) >= '0' && action.charAt(0) <= '9' && heightDraft.length() < 4) {
+                heightDraft += action;
+            } else return;
+            InputSettings.editRowHeight(settings, heightDraft, false);
+            keyboard.previewHeight(heightText());
+            return;
+        }
+        switch (action) {
+            case "加": case "减":
+                int step = action.equals("加") ? 2 : -2;
+                int value = InputSettings.ROW_HEIGHT.read(settings) + step;
+                InputSettings.editRowHeight(settings, String.valueOf(value), true);
+                break;
+            case "默认": InputSettings.ROW_HEIGHT.reset(settings); break;
+            case "填写":
+                heightDraft = "";
+                keyboard.showHeightPanel(heightText(), true);
+                break;
+            case "返回":
+                drawLayout();
+                toggleTool("菜单");
+                break;
         }
     }
 
@@ -451,8 +571,13 @@ public final class JiugongService extends InputMethodService {
         reset();
         editing = entry;
         drawLayout();
-        clipConnection = keyboard.beginClipEdit(entry.text, value -> {
-            if (editing != entry) return;
+        bindClipEdit(entry, entry.text);
+    }
+
+    private void bindClipEdit(LocalTexts.History.Entry entry, String text) {
+        Keyboard owner = keyboard;
+        clipConnection = keyboard.beginClipEdit(text, value -> {
+            if (keyboard != owner || editing != entry) return;
             if (value != null) {
                 String error = history.edit(entry, value);
                 if (error != null) {
@@ -642,9 +767,14 @@ public final class JiugongService extends InputMethodService {
         String right = (mode == Mode.PINYIN && chinese) || mode == Mode.NUMBERS
                 ? Punctuation.closing(text) : null;
         if (right == null) {
-            commit(text);
+            boolean accepted = commit(text);
+            if (mode == Mode.NUMBERS) {
+                if (accepted && !text.isEmpty() && Calculation.canEnd(text.charAt(text.length() - 1))) recalculate();
+                else dismissCalculation();
+            }
             return;
         }
+        dismissCalculation();
         InputConnection ic = target();
         if (ic == null) return;
         // commitText cannot address the inside of its argument. Leave the cursor
@@ -657,6 +787,98 @@ public final class JiugongService extends InputMethodService {
             }
         } finally {
             ic.endBatchEdit();
+        }
+    }
+
+    private boolean calculationAllowed() {
+        return mode == Mode.NUMBERS && ordinaryText() && viewActive && windowVisible && editing == null
+                && activeTool == null && composition.empty() && suspended == null && suggestions.length == 0
+                && InputSettings.AUTO_CALCULATE.read(settings);
+    }
+
+    private void forgetCalculation() {
+        calculation = null;
+        calculationEditor = null;
+        pendingDeleteFrom = null;
+    }
+
+    private void dismissCalculation() {
+        boolean visible = calculation != null;
+        forgetCalculation();
+        if (visible) drawBar();
+    }
+
+    private CharSequence calculationText(InputConnection editor, int position) {
+        if (position <= 0) return null;
+        try {
+            return editor.getTextBeforeCursor(Calculation.LIMIT + 2, 0);
+        } catch (UnsupportedOperationException unsupported) {
+            return null;
+        }
+    }
+
+    private void recalculate() {
+        InputConnection editor = calculationAllowed() ? target() : null;
+        int position = editor == null ? -1 : cursor(editor);
+        if (editor != null && pendingDeleteFrom != null && position == pendingDeleteFrom) {
+            dismissCalculation();
+            pendingDeleteFrom = position;
+            return;
+        }
+        pendingDeleteFrom = null;
+        Calculation next = Calculation.before(calculationText(editor, position), position, clock.getAsLong(),
+                ++calculationGeneration);
+        if (next == null) {
+            dismissCalculation();
+            return;
+        }
+        calculation = next;
+        calculationEditor = editor;
+        calculationPosition = position;
+        drawBar();
+    }
+
+    private void chooseCalculation(String action) {
+        Calculation current = calculation;
+        if (current == null) return;
+        Calculation.Choice choice = current.choice(action);
+        if (choice == null) return;
+        InputConnection editor = calculationEditor;
+        int position = calculationPosition;
+        dismissCalculation();
+        if (!calculationAllowed() || target() != editor) return;
+        editor.beginBatchEdit();
+        try {
+            if (cursor(editor) != position) return;
+            String verified = Calculation.expressionBefore(calculationText(editor, position), position);
+            if (!current.expression.equals(verified)) return;
+            boolean committed = choice.append ? editor.commitText("=" + current.result, 1)
+                    : replaceCalculation(editor, position, current.expression, choice.text);
+            if (committed) forgetContext();
+        } finally {
+            editor.endBatchEdit();
+        }
+    }
+
+    private static boolean replaceCalculation(InputConnection editor, int position, String expression, String replacement) {
+        try {
+            int start = position - expression.length();
+            if (!editor.setSelection(start, position)) return false;
+            boolean committed = false;
+            try {
+                ExtractedText selected = EditorSelection.offsets(editor);
+                if (selected == null
+                        || selected.startOffset + Math.min(selected.selectionStart, selected.selectionEnd) != start
+                        || selected.startOffset + Math.max(selected.selectionStart, selected.selectionEnd) != position)
+                    return false;
+                CharSequence range = editor.getSelectedText(0);
+                committed = range != null && expression.contentEquals(range) && editor.commitText(replacement, 1);
+                return committed;
+            } finally {
+                if (!committed) editor.setSelection(position, position);
+            }
+        } catch (UnsupportedOperationException unsupported) {
+            return false;
         }
     }
 
@@ -786,6 +1008,10 @@ public final class JiugongService extends InputMethodService {
         if (editing != null) return;
         selection.update(start, end);
         selectionState();
+        if (pendingDeleteFrom != null) recalculate();
+        else if (calculation != null && (start != calculationPosition || end != start)
+                && (target() != calculationEditor || cursor(calculationEditor) != calculationPosition))
+            dismissCalculation();
         if (previousWord != null && (start != previousPosition || end != previousPosition)) {
             forgetContext();
             rerank();
@@ -842,6 +1068,38 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void key(String k) {
+        if ("自定义".equals(activeTool) && !k.equals("收起")) {
+            if (k.equals("工具返回")) drawLayout();
+            return;
+        }
+        if (k.equals("自定义")) {
+            SymbolColumn column = symbolColumn();
+            if (column != null && keyboard != null && viewActive && windowVisible && activeTool == null
+                    && (composition.empty() || composition.isLiteral())) {
+                activeTool = k;
+                keyboard.showSymbolEditor(column.edit(settings));
+            }
+            return;
+        }
+        pendingDeleteFrom = null;
+        if (k.startsWith("计算/")) {
+            chooseCalculation(k);
+            return;
+        }
+        if (k.equals("设置") || k.equals("键盘调节") || k.startsWith("行高/")) {
+            if (!"菜单".equals(activeTool) || !windowVisible || !viewActive || !toolsAllowed()) return;
+            if (adjustingHeight) {
+                if (k.startsWith("行高/")) heightKey(k.substring(3));
+            } else if (k.equals("键盘调节")) {
+                adjustingHeight = true;
+                keyboard.showHeightPanel(heightText(), false);
+            } else if (k.equals("设置")) {
+                toggleTool("菜单");
+                startActivity(new Intent(this, GuideActivity.class).setAction(Intent.ACTION_APPLICATION_PREFERENCES)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            }
+            return;
+        }
         // Posted clicks from a detached selection panel must never become literal input.
         if (k.startsWith("选择/")) {
             if ("选择".equals(activeTool) && windowVisible && viewActive && toolsAllowed())
@@ -867,7 +1125,7 @@ public final class JiugongService extends InputMethodService {
             requestHideSelf(0);
             return;
         }
-        if ("选择".equals(activeTool) || panel != null) return;
+        if (adjustingHeight || "选择".equals(activeTool) || panel != null) return;
         if (k.equals("工具返回")) {
             leaveTool();
             drawBar();
@@ -880,6 +1138,7 @@ public final class JiugongService extends InputMethodService {
         if (activeTool != null && !k.equals("清除剪贴板历史") && !k.equals("清除最近符号")) return;
         if (SpaceSwipe.LEFT.equals(k) || SpaceSwipe.RIGHT.equals(k)) {
             if (!waiting && composition.empty()) {
+                dismissCalculation();
                 dismissSuggestions();
                 editKey(SpaceSwipe.LEFT.equals(k) ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
             }
@@ -979,7 +1238,12 @@ public final class JiugongService extends InputMethodService {
             } else if (composition.backspace()) {
                 if (composition.empty()) { engine.reset(); clear(); }
                 else refresh();
-            } else editKey(KeyEvent.KEYCODE_DEL);
+            } else {
+                InputConnection editor = calculationAllowed() ? target() : null;
+                if (editor != null) pendingDeleteFrom = cursor(editor);
+                editKey(KeyEvent.KEYCODE_DEL);
+                if (editor != null) recalculate();
+            }
             return;
         }
         if (k.equals("分词")) {
@@ -1183,10 +1447,12 @@ public final class JiugongService extends InputMethodService {
                 drawLayout();
                 break;
             case "空格":
+                dismissCalculation();
                 if (commit(" ") && mode == Mode.LETTERS && temporaryEnglish && typedEnglish)
                     switchMode(Mode.PINYIN);
                 break;
             case "回车":
+                dismissCalculation();
                 enter();
                 break;
             default:

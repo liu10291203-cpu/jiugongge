@@ -36,6 +36,13 @@ final class ToolChecks {
                 check(Keyboard.tools && Keyboard.activeTool == null && Keyboard.mode == page,
                         "同钮收起保留键盘页 " + page + name);
             }
+            tap("菜单", "选择");
+            check(open("选择") && !Keyboard.extending && Keyboard.panel == null && Keyboard.mode == page,
+                    "菜单选择与工具栏选择共用面板并保留原页 " + page);
+            tap("菜单", "剪贴板");
+            check(open("剪贴板") && Keyboard.panel.clipboard, "菜单直达剪贴板 " + page);
+            tap("菜单", "常用语");
+            check(open("常用语") && !Keyboard.panel.clipboard, "菜单直达常用语 " + page);
             tap("菜单", "功能速览", "常用语");
             check(open("常用语") && !Keyboard.panel.clipboard, "菜单速览保留工具栏可直切常用语 " + page);
             tap("选择");
@@ -220,8 +227,108 @@ final class ToolChecks {
         fresh();
     }
 
+    private static void menuClearing() {
+        fresh();
+        tap("清除剪贴板历史", "清除最近符号", "符号", "符号/+");
+        ime.clipboard.copy("测试", false);
+        android.content.SharedPreferences clips = ime.getSharedPreferences(LocalTexts.CLIPS, 0);
+        android.content.SharedPreferences symbols = ime.getSharedPreferences("symbols", 0);
+        tap("菜单", "工具返回");
+        check(Keyboard.activeTool == null && new LocalTexts.History(clips).size() == 1
+                && RecentSymbols.load(symbols).size() == 1, "取消清除退出菜单并保留两类记录");
+        tap("菜单", "清除剪贴板历史");
+        check(Keyboard.activeTool == null && new LocalTexts.History(clips).size() == 0
+                && RecentSymbols.load(symbols).size() == 1, "菜单确认清除剪贴板不影响最近符号并退出面板");
+        ime.clipboard.copy("另一条", false);
+        tap("菜单", "清除最近符号");
+        check(Keyboard.activeTool == null && RecentSymbols.load(symbols).isEmpty()
+                && new LocalTexts.History(clips).size() == 1, "菜单确认清除最近符号不影响剪贴板并退出面板");
+    }
+
+    private static void menuSettings() {
+        fresh();
+        ime.launched = null;
+        tap("设置", "键盘调节", "行高/加", "行高/7");
+        check(ime.launched == null && ime.text.length() == 0, "过期菜单和调节动作不启动设置也不写入宿主");
+        tap("菜单", "设置");
+        android.content.Intent intent = ime.launched;
+        check(intent != null && intent.target == GuideActivity.class
+                && (intent.flags & android.content.Intent.FLAG_ACTIVITY_NEW_TASK) != 0
+                && android.content.Intent.ACTION_APPLICATION_PREFERENCES.equals(intent.action),
+                "菜单设置从服务显式启动应用输入设置页并创建任务");
+        ime.launched = null;
+        fresh();
+        android.content.SharedPreferences settings = ime.getSharedPreferences("settings", 0);
+        InputSettings.Size height = InputSettings.ROW_HEIGHT;
+        height.reset(settings);
+        for (Mode page : Mode.values()) {
+            fresh();
+            if (page == Mode.LETTERS) tap("英文");
+            if (page == Mode.NUMBERS) tap("数字");
+            if (page == Mode.SYMBOLS) tap("符号");
+            tap("菜单", "键盘调节", "行高/加");
+            check(open("菜单") && Keyboard.rowHeight == 64 && "64".equals(Keyboard.heightText)
+                    && height.read(settings) == 64, "按加即时预览并保留菜单高亮 " + page);
+            tap("行高/减", "行高/减", "行高/返回", "菜单");
+            check(Keyboard.mode == page && Keyboard.rowHeight == 60 && Keyboard.activeTool == null,
+                    "调节返回网格再收起，原页行高同步 " + page);
+            InputSettings.editRowHeight(settings, "62", false);
+            check(Keyboard.rowHeight == 62 && Keyboard.mode == page, "设置页有效输入不重开就刷新 " + page);
+        }
+        fresh();
+        tap("菜单", "键盘调节");
+        Keyboard.repeat.down(Keyboard.repeat);
+        Keyboard.repeat.longPress(Keyboard.repeat, "行高/加");
+        Keyboard.tick();
+        check(Keyboard.rowHeight == 66 && Keyboard.next != null, "长按加号复用连发且重测高度不中断");
+        Keyboard.repeat.stop();
+        tap("行高/填写", "行高/7");
+        check(Keyboard.fillingHeight && "7".equals(Keyboard.heightText) && Keyboard.rowHeight == 66,
+                "填写一位中间值不改高度");
+        tap("行高/1");
+        check(Keyboard.rowHeight == 71 && height.read(settings) == 71 && Keyboard.fillingHeight,
+                "面板填入有效奇数行高立即生效且不退出输入");
+        tap("行高/删除", "行高/删除");
+        check(Keyboard.rowHeight == 71 && height.read(settings) == 71, "删空保留最后有效行高");
+        tap("行高/9", "行高/9");
+        check(Keyboard.rowHeight == 71, "上越界草稿暂不应用");
+        tap("行高/完成", "行高/加");
+        check(Keyboard.rowHeight == 78 && !Keyboard.fillingHeight && "78".equals(Keyboard.heightText),
+                "完成时上界钳到 78，继续加不越界且显示实际值");
+        tap("行高/填写", "行高/4", "行高/完成", "行高/减");
+        check(Keyboard.rowHeight == 50 && "50".equals(Keyboard.heightText), "下界钳到 50 且继续减不越界");
+        tap("行高/默认");
+        check(Keyboard.rowHeight == 62 && !height.modified(settings) && !settings.getAll().containsKey(height.key),
+                "面板恢复默认 62，复用单项恢复移除原偏好");
+        tap("行高/填写", "行高/6", "行高/7", "菜单");
+        check(Keyboard.activeTool == null && Keyboard.rowHeight == 67 && ime.text.length() == 0,
+                "边填边预览后同钮收起，不向宿主发送数字");
+        tap("菜单", "键盘调节", "行高/填写", "行高/8", "选择");
+        check(open("选择") && Keyboard.rowHeight == 50, "填写中切换其他工具也收尾钳制并同步键盘");
+        tap("选择");
+        start(android.text.InputType.TYPE_CLASS_NUMBER);
+        int writes = settings.writes;
+        for (String input : new String[]{"", "6", "49", "79", "999999999999", "bad"})
+            InputSettings.editRowHeight(settings, input, false);
+        check(settings.writes == writes && Keyboard.rowHeight == 50, "设置页空值、越界及无效草稿不写偏好");
+        InputSettings.editRowHeight(settings, "73", false);
+        check(Keyboard.rowHeight == 73 && Keyboard.mode == Mode.NUMBERS && !Keyboard.tools,
+                "设置页数字框当前键盘实时变高且仍为直输模式");
+        InputSettings.editRowHeight(settings, "7", false);
+        check(InputSettings.editRowHeight(settings, "7", true) == 50 && Keyboard.rowHeight == 50,
+                "设置页结束填写钳到下限并回显");
+        check(InputSettings.editRowHeight(settings, "999999999999", true) == 78 && Keyboard.rowHeight == 78,
+                "设置页超长数字结束填写钳到上限并回显");
+        fresh();
+        tap("菜单", "键盘调节");
+        check("78".equals(Keyboard.heightText), "输入会话重开后面板与设置页读取同一行高");
+        tap("行高/默认", "菜单");
+    }
+
     static void run() {
         panels();
+        menuClearing();
+        menuSettings();
         movement();
         linesAndSentences();
         hostAndRepeat();

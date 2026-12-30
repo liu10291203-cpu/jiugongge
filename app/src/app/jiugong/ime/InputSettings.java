@@ -7,13 +7,16 @@ final class InputSettings {
     static final String LIMIT = "learning_limit";
     static final Flag UPPER = new Flag("auto_upper", true);
     static final Flag RESTORE_PINYIN = new Flag(RESTORE, true);
+    static final Flag AUTO_CALCULATE = new Flag("auto_calculate", true);
     static final Flag LEARNING = new Flag(WordFrequency.ENABLED, false);
     static final Size ROW_HEIGHT = new Size("keyboard_row_height", KeyboardGrid.rowDp(false), 50, 78);
     static final Size CANDIDATE_SIZE = new Size("candidate_size", 22, 16, 30);
     static final Size PROMOTIONS = new Size(LIMIT, 5, 0, 50, false);
     static final Size THRESHOLD = new Size("learning_threshold", 3, 1, 10);
-    private static final Setting[] ALL = {UPPER, RESTORE_PINYIN, LEARNING, ROW_HEIGHT, CANDIDATE_SIZE,
-            PROMOTIONS, THRESHOLD};
+    static final SymbolColumn CHINESE_SYMBOLS = new SymbolColumn("chinese_symbols", "中文符号", Punctuation.items());
+    static final SymbolColumn NUMBER_SYMBOLS = new SymbolColumn("number_symbols", "数字符号", KeyboardGrid.numberSide(false));
+    private static final Setting[] ALL = {UPPER, RESTORE_PINYIN, AUTO_CALCULATE, LEARNING, ROW_HEIGHT, CANDIDATE_SIZE,
+            PROMOTIONS, THRESHOLD, CHINESE_SYMBOLS, NUMBER_SYMBOLS};
 
     static boolean resetAll(SharedPreferences settings, boolean confirmed) {
         if (!confirmed) return false;
@@ -92,6 +95,15 @@ final class InputSettings {
         }
 
         @Override boolean modified(SharedPreferences settings) { return read(settings) != fallback; }
+    }
+
+    static int editRowHeight(SharedPreferences settings, String input, boolean finished) {
+        int value = digits(input, ROW_HEIGHT.max + 1);
+        int current = ROW_HEIGHT.read(settings);
+        if (value < 0 || (!finished && (value < ROW_HEIGHT.min || value > ROW_HEIGHT.max))) return current;
+        int next = Math.max(ROW_HEIGHT.min, Math.min(ROW_HEIGHT.max, value));
+        if (next != current) ROW_HEIGHT.save(settings, input);
+        return next;
     }
 
     static int rowDp(int portrait, boolean wide) {

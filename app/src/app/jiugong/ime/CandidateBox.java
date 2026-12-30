@@ -35,6 +35,24 @@ final class CandidateBox {
         return available / lineHeight * lineHeight;
     }
 
+    static int syllableViewport(int columnHeight, int keyHeight, int keyMargin) {
+        return columnHeight - keyHeight - 2 * keyMargin;
+    }
+
+    static final class SyllableRows {
+        final boolean scrollable;
+        private final int height, extra;
+
+        SyllableRows(int available, int count, int minimum) {
+            int share = count == 0 ? 0 : available / count;
+            scrollable = count > 0 && share < minimum;
+            height = scrollable ? minimum : share;
+            extra = count == 0 || scrollable ? 0 : available % count;
+        }
+
+        int cellHeight(int index) { return height + (index < extra ? 1 : 0); }
+    }
+
     static int hanCount(String text) {
         int count = 0;
         for (int i = 0; i < text.length();) {

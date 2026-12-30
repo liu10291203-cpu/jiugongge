@@ -125,6 +125,8 @@ public final class KeyboardGridTest {
                 "中数两页沿用四行，左上滚动列占三行、左下单键和右侧十六格");
         check(KeyboardGrid.numberSide(false).length == 25 && KeyboardGrid.numberSide(true).length == 25,
                 "数字和电话滚动列与基线等长，首屏仍显示四项");
+        check(String.join("", KeyboardGrid.numberSide(false)).equals("+−×/=%()[]<>;±≠≤≥√^÷*{}π∞"),
+                "数字默认仅交换第 4 位 / 和第 20 位 ÷，不加反斜杠");
         String[][] expectedRows = {
                 {"1", "2", "3", "退格"},
                 {"4", "5", "6", "空格"},
@@ -180,7 +182,7 @@ public final class KeyboardGridTest {
                         && ":".equals(KeyboardGrid.numberAction(2,4)),
                 "冒号与空格同列，独立等高且相隔 6dp");
         fits("符号", side, 56);
-        for (String mark : new String[]{"+","−","×","÷","*","#","-"}) fits(mark, 21, side, 45);
+        for (String mark : new String[]{"+","−","×","/","÷","*","#","-"}) fits(mark, 21, side, 45);
         int rightWidth = Math.round(grid.numberRight(4)) - Math.round(grid.numberLeft(4));
         fits(":", 21, rightWidth, 56);
         fits("0", 21, roundedWidths[2], 56);

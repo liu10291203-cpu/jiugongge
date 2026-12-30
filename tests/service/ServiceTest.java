@@ -51,6 +51,8 @@ final class EngineWorker {
     }
 }
 
+final class GuideActivity {}
+
 final class Keyboard {
     interface Listener { void key(String action); }
     static Listener dispatch;
@@ -60,6 +62,7 @@ final class Keyboard {
     static Composition.State state;
     static String[] shown;
     static String[] suggestions = {};
+    static Calculation calculation;
     static ExpandedCandidates more;
     static java.util.List<String> expandedWords;
     static java.util.List<CandidatePanel.Item> expandedItems = java.util.Collections.emptyList();
@@ -68,9 +71,15 @@ final class Keyboard {
     static java.util.List<String> syllables;
     static JiugongService.Mode mode;
     static String enterLabel;
-    static final CandidateBox box = new CandidateBox();
+    static CandidateBox box;
     static boolean tools;
     static String activeTool;
+    static SymbolColumn.Editor symbolEditor;
+    static String[] marks;
+    void showSymbolEditor(SymbolColumn.Editor editor) {
+        activeTool = "自定义";
+        symbolEditor = editor;
+    }
     static boolean extending, canCopy;
     static TextPanel panel;
     static TextPanel.Listener actions;
@@ -83,6 +92,7 @@ final class Keyboard {
         finishEdit = finish;
         return local.getCurrentInputConnection();
     }
+    String clipDraft() { return local.text.toString(); }
     void endClipEdit() { local = null; finishEdit = null; }
     void clipKey(int code) { local.sendDownUpKeyEvents(code); }
     void feedback(String message) { feedback = message; }
@@ -97,6 +107,13 @@ final class Keyboard {
         actions = listener;
     }
     void showToolMenu() {}
+    static String heightText;
+    static boolean fillingHeight;
+    void showHeightPanel(String text, boolean filling) {
+        fillingHeight = filling;
+        heightText = text;
+    }
+    void previewHeight(String text) { heightText = text; }
     void showOverview() {}
     void showSelection() {}
     void updateSelection(boolean selecting, boolean selected) {
@@ -106,7 +123,8 @@ final class Keyboard {
     static int locks;
     static boolean allLocked;
     View view;
-    Keyboard(JiugongService service, Listener keys) {
+    Keyboard(JiugongService service, Listener keys, CandidateBox candidateBox) {
+        box = candidateBox;
         dispatch = keys;
         repeat = new BackspaceRepeat(keys, (task, delay) -> {
             if (delay != 72 || next != null) throw new AssertionError("timer scheduling");
@@ -122,7 +140,7 @@ final class Keyboard {
         next = null;
         task.run();
     }
-    void clear() { activeTool=null; panel=null; tools=false; repeat.stop(); raw=""; shown=new String[0]; suggestions=new String[0]; display=""; syllables=new java.util.ArrayList<>(); box.clear(); locks=0; allLocked=false; enterLabel="回车"; }
+    void clear() { activeTool=null; panel=null; tools=false; repeat.stop(); raw=""; shown=new String[0]; suggestions=new String[0]; display=""; syllables=new java.util.ArrayList<>(); locks=0; allLocked=false; enterLabel="回车"; }
     static boolean uppercase, locked;
     static boolean phone;
     static int rowHeight, candidateSize;
@@ -136,7 +154,9 @@ final class Keyboard {
     void stopTouch() { repeat.stop(); }
     static java.util.List<String> pins;
     void layout(JiugongService.Mode m, boolean chinese, boolean upper,
-                boolean shiftLocked, String symbolCategory, java.util.List<String> recentSymbols, boolean telephone) {
+                boolean shiftLocked, String[] sideSymbols, String symbolCategory, java.util.List<String> recentSymbols, boolean telephone) {
+        symbolEditor = null;
+        marks = m == JiugongService.Mode.NUMBERS ? KeyboardGrid.numberSide(telephone, sideSymbols) : sideSymbols;
         phone = telephone;
         mode = m;
         uppercase = upper;
@@ -148,7 +168,8 @@ final class Keyboard {
     boolean expanded() { return box.expanded(); }
     void bar(JiugongService.Mode m, Composition c, String[] words, ExpandedCandidates expanded,
              boolean loading, boolean failed, String[] next, boolean available, java.util.List<String> marked,
-             FrequencyRanking ranking) {
+             FrequencyRanking ranking, Calculation current) {
+        calculation = current;
         pins = marked;
         if (activeTool != null) repeat.stop();
         activeTool = null;
@@ -274,6 +295,17 @@ public final class ServiceTest {
             check(Keyboard.allLocked && Keyboard.syllables.equals(java.util.Arrays.asList("xian","zai","zhe","ge"))
                     && "xian'zai'zhe'ge".equals(Keyboard.display) && "现在这个".equals(Keyboard.shown[0])
                     && Keyboard.box.expanded() == expanded, "逐个锁定后四项高亮 expanded=" + expanded);
+            if (expanded) {
+                List<String> beforeReturn = List.copyOf(Keyboard.expandedWords);
+                tap("候选切换");
+                check(!Keyboard.box.expanded() && Keyboard.allLocked && Keyboard.locks == 4
+                        && "xian'zai'zhe'ge".equals(Keyboard.display) && ime.text.length() == 0,
+                        "展开返回仍保留四个已选音节，不提交组合");
+                tap("候选切换");
+                check(Keyboard.box.expanded() && Keyboard.allLocked && beforeReturn.equals(Keyboard.expandedWords)
+                        && Keyboard.syllables.equals(Arrays.asList("xian","zai","zhe","ge")),
+                        "返回后再展开保留音节选中态及候选顺序");
+            }
             tap("解锁/1");
             check(Keyboard.locks == 1 && !Keyboard.allLocked && Keyboard.syllables.contains("zai")
                     && "xian'92494343".equals(EngineWorker.input), "从第二音节解除 expanded=" + expanded);
@@ -383,11 +415,11 @@ public final class ServiceTest {
         fresh();
         tap("数字");
         String[] math = KeyboardGrid.numberSide(Keyboard.phone);
-        check(math.length == 25 && String.join("", math).startsWith("+−×÷=%()[]<>;")
+        check(math.length == 25 && String.join("", math).startsWith("+−×/=%()[]<>;")
                 && String.join("", math).chars().noneMatch(c -> "，。？！、：；".indexOf(c) >= 0),
                 "数字页数学首屏和滚动符号，不沿用中文标点");
         for (String mark : math) tap(KeyboardGrid.markAction(mark));
-        check("+-×÷=%()[]<>;±≠≤≥√^/*{}π∞".contentEquals(ime.text)
+        check("+-×/=%()[]<>;±≠≤≥√^÷*{}π∞".contentEquals(ime.text)
                 && Keyboard.mode == JiugongService.Mode.NUMBERS, "逐项点按数学符号，减号输入半角");
         tap(KeyboardGrid.numberAction(1, 4), KeyboardGrid.numberAction(2, 4));
         check(ime.text.toString().endsWith(" :"), "第二行空格和第三行独立冒号各提交一次");
@@ -719,6 +751,14 @@ public final class ServiceTest {
         tap("候选切换");
         check(Keyboard.box.expanded() && "ni'ha".equals(Keyboard.display)
                 && "你好".equals(Keyboard.shown[0]), "6442 回调首选你好，展开不补出 o");
+        String[] beforeReturn = Keyboard.shown.clone();
+        int beforeQueries = EngineWorker.queries;
+        tap("候选切换");
+        check(!Keyboard.box.expanded() && Keyboard.mode == JiugongService.Mode.PINYIN
+                && "6442".equals(Keyboard.raw) && "ni'ha".equals(Keyboard.display)
+                && Arrays.equals(beforeReturn, Keyboard.shown) && ime.text.length() == 0
+                && EngineWorker.queries == beforeQueries, "展开返回收起至九键，保留原组合和全部候选，不上屏、不重查");
+        tap("候选切换");
         tap("改音/1");
         check("ni'42".equals(Keyboard.raw) && Keyboard.locks == 1 && Keyboard.syllables.contains("hao"),
                 "展开点截短的第二段只固定 ni，左列仍可选完整 hao");
@@ -1829,6 +1869,8 @@ public final class ServiceTest {
         testMixing();
         testEnglish();
         testNumbers();
+        SymbolColumnChecks.run();
+        CalculationServiceChecks.run();
         testCommitPosition();
         testRetention();
         testRepeatBoundary();
@@ -1840,6 +1882,7 @@ public final class ServiceTest {
         ime.onDestroy();
         check(ime.clipboard.listener == null && android.os.Handler.pending == null, "销毁服务解绑剪贴板和定时器");
         testAutoUpperOff();
+        Build066Checks.run();
         GuideChecks.run();
         CorrectionServiceChecks.run(args[0]);
         System.out.println("ServiceTest passed=" + count);
