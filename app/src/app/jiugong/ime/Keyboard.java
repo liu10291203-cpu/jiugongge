@@ -177,6 +177,7 @@ final class Keyboard {
         v.setBackground(s.key(bg, 10));
         v.setElevation(s.dp(1));
         v.setFocusable(true);
+        // Enter uses the platform's single click on release, with no repeat timer.
         v.setOnClickListener(button -> listener.key(action));
     }
 
@@ -298,6 +299,16 @@ final class Keyboard {
         });
     }
 
+    // In initials fallback a short tap changes only the first initial.
+    private void bindLetterLock(TextView button, String value) {
+        if (value.length() != 1 || InitialFallback.keyOf(value.charAt(0)) == 0) return;
+        button.setContentDescription("字母 " + value + "，长按锁定");
+        button.setOnLongClickListener(v -> {
+            listener.key("锁字母/" + value);
+            return true;
+        });
+    }
+
     private void t9(GridBoard board, int n, String abc) {
         FrameLayout key = new FrameLayout(s.context);
         key.setContentDescription(n + " " + abc + (n == 1 ? "，长按输入1" : "，长按滑选字母或数字"));
@@ -385,6 +396,7 @@ final class Keyboard {
                 button.setBackground(s.key(chosen ? s.accent() : s.alt(), 0));
                 String action = punctuation ? KeyboardGrid.markAction(value) : chosen ? "解锁/" + index : "音/" + value;
                 button.setOnClickListener(v -> listener.key(action));
+                if (!punctuation && !chosen) bindLetterLock(button, value);
                 String alternate = punctuation ? Punctuation.alternate(value) : null;
                 if (alternate != null) {
                     button.setContentDescription("标点 " + value + "，长按输入" + alternate);
@@ -407,7 +419,7 @@ final class Keyboard {
 
         void update(Composition c) {
             if (c.empty() || c.isLiteral()) showPunctuation();
-            else setItems(false, c.options(), c.lockedCount(), c.fullyLocked());
+            else setItems(false, c.stripOptions(), c.lockedCount(), c.fullyLocked());
         }
 
         void showPunctuation() {
@@ -854,24 +866,29 @@ final class Keyboard {
             rows.addView(s.text(hint, 15, s.muted()), MATCH_PARENT, s.dp(60));
         } else {
             rows.setGravity(Gravity.TOP);
+            int toggleSize = s.dp(40);
             for (int i = 0; i < panel.size(); i++) {
                 int index = i;
-                LinearLayout line = row(rows, s.dp(58));
+                FrameLayout line = new FrameLayout(s.context);
+                rows.addView(line, MATCH_PARENT, s.dp(58));
                 line.setPadding(s.dp(5), s.dp(2), s.dp(5), s.dp(2));
                 TextView text = s.text(panel.label(i), 16, s.ink());
                 text.setMaxLines(2);
                 text.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 text.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                text.setPadding(s.dp(12), 0, s.dp(8), 0);
+                // Keep both lines outside the entire corner touch target, including in RTL.
+                text.setPadding(s.dp(12), 0, panel.clipboard ? toggleSize : s.dp(8), 0);
                 text.setBackground(s.key(s.keySurface(), 9));
                 text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index));
-                line.addView(text, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+                line.addView(text, MATCH_PARENT, MATCH_PARENT);
                 if (panel.clipboard) {
-                    TextView toggle = s.text(panel.triangle(i), 16, s.accent());
+                    TextView toggle = s.text(panel.triangle(i), 13, s.accent());
+                    toggle.setGravity(Gravity.TOP | Gravity.RIGHT);
+                    toggle.setPadding(0, s.dp(6), s.dp(8), 0);
                     toggle.setContentDescription(panel.description(i));
                     toggle.setBackground(s.key(0, 9));
                     toggle.setOnClickListener(v -> actions.click(panel, TextPanel.Action.TOGGLE, index));
-                    line.addView(toggle, s.dp(48), MATCH_PARENT);
+                    line.addView(toggle, new FrameLayout.LayoutParams(toggleSize, toggleSize, Gravity.TOP | Gravity.RIGHT));
                     if (panel.expanded(i)) {
                         LinearLayout buttons = row(rows, s.dp(54));
                         clipAction(buttons, panel.pinned(i) ? "取消置顶" : "置顶", R.drawable.clip_pin,

@@ -41,6 +41,8 @@ public class InputMethodService {
     public void onStartInputView(EditorInfo e, boolean restart) {}
     public void onFinishInputView(boolean finishing) {}
     public void onFinishInput() {}
+    public boolean onKeyDown(int code, KeyEvent event) { return false; }
+    public boolean onKeyUp(int code, KeyEvent event) { return false; }
     public boolean onEvaluateFullscreenMode() { return false; }
     public void requestHideSelf(int flags) { hidden = true; }
     public View onCreateInputView() { return null; }

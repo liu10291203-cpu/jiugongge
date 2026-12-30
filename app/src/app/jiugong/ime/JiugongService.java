@@ -24,6 +24,7 @@ public final class JiugongService extends InputMethodService {
     private LocalTexts.History history;
     private ClipboardMonitor monitor;
     private boolean inputActive, viewActive, windowVisible;
+    private int heldEnter;
     private String activeTool;
     private TextPanel panel;
     private LocalTexts.History.Entry editing;
@@ -193,6 +194,7 @@ public final class JiugongService extends InputMethodService {
 
     @Override public void onFinishInput() {
         learningAllowed = false;
+        heldEnter = 0;
         inputActive = viewActive = false;
         monitor.pause();
         resetSession();
@@ -379,6 +381,28 @@ public final class JiugongService extends InputMethodService {
     private void editKey(int code) {
         if (editing == null) sendDownUpKeyEvents(code);
         else keyboard.clipKey(code);
+    }
+
+    // A physical Enter that confirmed a composition owns the whole press, including
+    // repeats arriving after clear(). Unhandled presses follow the normal editor path.
+    @Override public boolean onKeyDown(int code, KeyEvent event) {
+        if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (heldEnter == code) return true;
+            if (viewActive && mode == Mode.PINYIN && !composition.empty()) {
+                heldEnter = code;
+                if (event.getRepeatCount() == 0) key("回车");
+                return true;
+            }
+        }
+        return super.onKeyDown(code, event);
+    }
+
+    @Override public boolean onKeyUp(int code, KeyEvent event) {
+        if (heldEnter != 0 && heldEnter == code) {
+            heldEnter = 0;
+            return true;
+        }
+        return super.onKeyUp(code, event);
     }
 
     private void enter() {
@@ -569,7 +593,10 @@ public final class JiugongService extends InputMethodService {
 
     /** Literal strings never become pinyin undo snapshots or association seeds. */
     private boolean commitCurrent() {
-        if (!commit(composition.input())) {
+        // Use the actual strip, even during a lookup or after a silent supplement.
+        String text = composition.isLiteral() ? composition.input()
+                : keyboard.readingText().replace("'", "").toLowerCase(Locale.ROOT);
+        if (text.isEmpty() || !commit(text)) {
             deferred.clear();
             return false;
         }
@@ -841,7 +868,10 @@ public final class JiugongService extends InputMethodService {
         }
         final String action = k;
         if (waiting) {
-            if (deferred.size() < MAX_DEFERRED) deferred.addLast(() -> key(action));
+            if (deferred.size() < MAX_DEFERRED) deferred.addLast(() -> {
+                // A pending space may already have finished this composition.
+                if (!action.equals("回车") || !composition.empty()) key(action);
+            });
             return;
         }
         if (k.equals("退格")) {
@@ -876,10 +906,11 @@ public final class JiugongService extends InputMethodService {
             }
             return;
         }
-        if (k.startsWith("音/")) {
+        if (k.startsWith("音/") || k.startsWith("锁字母/")) {
             if (!chinese || mode != Mode.PINYIN) return;
-            String value = k.substring(2);
-            if (composition.inFallback()) {
+            boolean letter = k.startsWith("锁字母/");
+            String value = k.substring(letter ? 4 : 2);
+            if (!letter && composition.inFallback()) {
                 if (value.length() != 1) return;
                 char key = value.charAt(0);
                 if (key == composition.input().charAt(0)) {
@@ -893,7 +924,7 @@ public final class JiugongService extends InputMethodService {
                     rankCandidates();
                     drawBar();
                 }
-            } else if (composition.lock(value)) {
+            } else if (letter ? composition.lockLetter(value) : composition.lock(value)) {
                 if (parts != null && !parts.text.isEmpty()) parts = null;
                 refresh();
             }
@@ -971,8 +1002,12 @@ public final class JiugongService extends InputMethodService {
                 return;
             }
         }
+        if (k.equals("回车") && !composition.empty()) {
+            commitCurrent();
+            return;
+        }
         if (composition.isLiteral()) {
-            if (!commitCurrent() || k.equals("空格") || k.equals("回车")) return;
+            if (!commitCurrent() || k.equals("空格")) return;
         }
         if (!composition.empty()) {
             if (loading) {
@@ -1007,7 +1042,7 @@ public final class JiugongService extends InputMethodService {
                 }
                 if (composition.empty()) clear();
                 else if (!page) refresh();
-                if (digit || k.equals("回车")) return;
+                if (digit) return;
             }
         }
         dismissSuggestions();

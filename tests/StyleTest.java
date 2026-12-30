@@ -22,6 +22,9 @@ public final class StyleTest {
     public static void main(String[] args) {
         ThemeColors light = ThemeColors.forNight(false);
         ThemeColors dark = ThemeColors.forNight(true);
+        check(legible(light.accent, light.key) && legible(dark.accent, dark.key)
+                && legible(light.ink, light.key) && legible(dark.ink, dark.key),
+                "深浅色剪贴板卡片上三角、文字与置顶圆点的对比度均至少 4.5:1");
         check(light.ink == 0xff172d31 && light.muted == 0xff52676e
                 && light.accent == 0xff006d63 && legible(light.ink, light.alt)
                 && light.surface == 0xfff4f7f7 && light.panel == 0xffe2e9eb

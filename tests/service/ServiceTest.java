@@ -151,7 +151,7 @@ final class Keyboard {
         shown = words;
         more = expanded;
         display = c.display(words, expanded, loading, pins);
-        syllables = c.options();
+        syllables = c.stripOptions();
         locks = c.lockedCount();
         allLocked = c.fullyLocked();
         box.update(!c.empty() && !c.isLiteral(), words.length + (more == null ? 0 : more.extraEnds.size()));
@@ -228,9 +228,9 @@ public final class ServiceTest {
         int actionsBefore = ime.editorActions, entersBefore = ime.enters;
         ime.handlesAction = true;
         tap("6", "4", "回车");
-        EngineWorker.deliver("你", "呢");
-        check("你".contentEquals(ime.text) && ime.editorActions == actionsBefore && ime.enters == entersBefore,
-                "未上屏时回车等待并只提交首选");
+        check("ni".contentEquals(ime.text) && EngineWorker.pending == null
+                && ime.editorActions == actionsBefore && ime.enters == entersBefore,
+                "未上屏时回车立即只提交当前拼音");
         tap("回车");
         check(ime.editorActions == actionsBefore + 1 && ime.enters == entersBefore, "默认编辑器动作成功不发回车事件");
         ime.handlesAction = false;
@@ -594,6 +594,21 @@ public final class ServiceTest {
                     "监听拒绝 10001 码点，单字长度 " + unit.length());
             act(TextPanel.Action.CLEAR, -1);
         }
+        String prefix = "字".repeat(255);
+        String longClip = prefix + "🙂\n第二行";
+        ime.clipboard.copy(longClip, false);
+        act(TextPanel.Action.TOGGLE, 0);
+        act(TextPanel.Action.PIN, 0);
+        act(TextPanel.Action.TOGGLE, 0);
+        check(Keyboard.panel.label(0).equals("● " + prefix + "…") && Keyboard.panel.triangle(0).equals("▼")
+                && ime.text.length() == 0, "置顶长文展开保留圆点，预览省略不截半个表情，三角不上屏");
+        act(TextPanel.Action.SELECT, 0);
+        check(longClip.contentEquals(ime.text) && Keyboard.panel.expanded(0), "展开中点省略预览上屏原文，保持展开");
+        act(TextPanel.Action.TOGGLE, 0);
+        check(Keyboard.panel.triangle(0).equals("▶") && Keyboard.panel.pinned(0) && longClip.contentEquals(ime.text),
+                "展开后再点同一三角收起，置顶不变且不重复上屏");
+        act(TextPanel.Action.CLEAR, -1);
+        ime.text.setLength(0);
         ime.clipboard.copy("a", false);
         ime.clipboard.copy("b", false);
         check(Keyboard.panel.size() == 2 && android.os.Handler.pending == null, "复制触发在屏刷新，不调度过期清理");
@@ -1043,8 +1058,8 @@ public final class ServiceTest {
         }
         fresh();
         tap("5","5","5","5","5","5");
-        check(Keyboard.shown.length == 0 && !Keyboard.syllables.contains("k"),
-                "补查结束前不注入声母或候选");
+        check(Keyboard.shown.length == 0 && Keyboard.syllables.equals(Arrays.asList("j","k","l")),
+                "补查结束前已可选字母，不注入兜底数字或候选");
         EngineWorker.finishEmptyLookup();
         check(Keyboard.syllables.equals(Arrays.asList("j","k","l","5"))
                 && "l'l'l'l'l'l'".equals(Keyboard.display) && "啦啦啦啦啦啦".equals(Keyboard.shown[0]),
@@ -1067,8 +1082,8 @@ public final class ServiceTest {
                 "兜底退格删去一位，首位选择保留，顶部与字数同步");
         tap("退格");
         EngineWorker.deliver();
-        check("5555".equals(Keyboard.raw) && "5555".equals(Keyboard.display) && Keyboard.shown.length == 7
-                && "基金经理".equals(Keyboard.shown[0]) && !Keyboard.syllables.contains("k"),
+        check("5555".equals(Keyboard.raw) && "j'j'j'l".equals(Keyboard.display) && Keyboard.shown.length == 7
+                && "基金经理".equals(Keyboard.shown[0]) && Keyboard.syllables.equals(Arrays.asList("j","k","l")),
                 "退到四位自动退出兜底，恢复真实简拼列表和顶部");
         tap("5");
         EngineWorker.finishEmptyLookup();
@@ -1158,9 +1173,9 @@ public final class ServiceTest {
         tap("5");
         String pending = Keyboard.display;
         check(EngineWorker.pending != null && Keyboard.pins.contains(alternate)
-                && Keyboard.shown.length == 0 && Keyboard.locks == 0 && !Keyboard.syllables.contains("k")
+                && Keyboard.shown.length == 0 && Keyboard.locks == 0 && !Keyboard.syllables.contains("5")
                 && "k'".repeat(6).equals(pending),
-                "重新输入置顶兜底码，回调前即显示置顶声母，不提前发布候选或左列");
+                "重新输入置顶兜底码，回调前即显示置顶声母，不提前发布候选或左列数字");
         EngineWorker.finishEmptyLookup();
         check(pending.equals(Keyboard.display) && Keyboard.shown[0].equals(alternate)
                 && Keyboard.shown.length == natural.length && Keyboard.syllables.contains("k"),
@@ -1222,8 +1237,8 @@ public final class ServiceTest {
         check(EngineWorker.pending != null && Keyboard.pins.size() == 1 && "a".equals(Keyboard.display),
                 "普通单键词与叠词排名重合时仍保留正常临时音节");
         EngineWorker.deliver("啊");
-        check("a".equals(Keyboard.display) && !Keyboard.syllables.contains("b"),
-                "普通单键置顶返回后仍走原读音和左列");
+        check("a".equals(Keyboard.display) && Keyboard.syllables.contains("b") && !Keyboard.syllables.contains("2"),
+                "普通单键置顶返回后保留原读音，左列可选同键字母");
         tap("置顶/" + Keyboard.shown[0]);
         fresh();
     }
@@ -1449,7 +1464,7 @@ public final class ServiceTest {
     }
 
     static void testImplicit() {
-        for (String action : new String[]{"长按/1", "0", "数字", "英文", "符号", "回车", "，", "空格"}) {
+        for (String action : new String[]{"长按/1", "0", "数字", "英文", "符号", "，", "空格"}) {
             fresh();
             tap("6","4","分词","4","2","6",action);
             EngineWorker.deliver("你");
@@ -1468,8 +1483,7 @@ public final class ServiceTest {
                     tap("符号返回");
                     break;
                 case "长按/1": expected += "1"; break;
-                case "空格":
-                case "回车": break;
+                case "空格": break;
                 default: expected += action;
             }
             check(expected.contentEquals(ime.text) && Keyboard.raw.equals("426")
@@ -1541,8 +1555,7 @@ public final class ServiceTest {
             tap("6","4");
             check("确认".equals(Keyboard.enterLabel), "等待候选时回车显示确认 " + label);
             tap("回车");
-            EngineWorker.deliver("你");
-            check(label.equals(Keyboard.enterLabel), "上屏后恢复宿主动作 " + label);
+            check(EngineWorker.pending == null && label.equals(Keyboard.enterLabel), "上屏后恢复宿主动作 " + label);
             int actions = ime.editorActions, enters = ime.enters;
             ime.handlesAction = true;
             tap("回车");

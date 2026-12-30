@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.44-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.46-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='45' versionName='0.1.44'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='47' versionName='0.1.46'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -190,7 +190,7 @@ themes = resources.lower()
 check("(night)" in themes and "#ff121a1c" in themes and "#fff4f7f7" in themes
       and 'back.setColorFilter(s.ink())' in keyboard_source and 'arrow.setColorFilter(s.accent())' in keyboard_source,
       "引导页窗口背景有日夜两套资源，退格与展开图标随配色变化")
-check('Punctuation.items()' in keyboard_source and 'c.options()' in keyboard_source
+check('Punctuation.items()' in keyboard_source and 'c.stripOptions()' in keyboard_source
       and 'c.fullyLocked()' in keyboard_source and 'chosen ? s.accent() : s.alt()' in keyboard_source
       and '"音/" + value' in keyboard_source and '"解锁/" + index' in keyboard_source
       and 'composition.unlockFrom(' in service_source and 'composition.lock(' in service_source
@@ -225,6 +225,11 @@ check('board.key(eraseKey(), 4, 0, s.alt(), "退格")' in pinyin
       and 'pinyinEnter.setText(enterLabel)' in keyboard_source
       and 'board.key(key, 1 + (n - 1) % 3, (n - 1) / 3' in keyboard_source,
       "九键主区三行三列，右列灰删除、灰重输、白 0、灰场景回车各占一行")
+key_binding = keyboard_source.split('private void bindKey(', 1)[1].split('\n    }', 1)[0]
+check(key_binding.count('v.setOnClickListener(button -> listener.key(action))') == 1
+      and all(token not in key_binding for token in ('postDelayed', 'OnLongClick', 'OnTouch', 'repeat.'))
+      and not re.search(r'pinyinEnter\.setOn|(?:repeat|longPress)\([^\n]*"回车"', keyboard_source),
+      "软键盘回车使用一次点击，不绑定长按或重复计时器")
 check('composing = !c.empty();' in keyboard_source and 'boolean enabled = composing || suggestions.length > 0;' in keyboard_source
       and 'retype.setEnabled(enabled)' in keyboard_source and 'retype.setClickable(enabled)' in keyboard_source
       and 'retype.setTextColor(enabled ? s.ink() : s.muted())' in keyboard_source,
@@ -497,7 +502,9 @@ check(hashlib.sha256((src/"SymbolLayout.java").read_bytes()).hexdigest()
       and symbols.count("symbolKey(") == 1 and 'pad.addView(scroll, MATCH_PARENT, 3 * height)' in symbols,
       "符号页全部分类及删除键与 0.1.31 对齐，每页原位三行十列")
 placements = keyboard_source[keyboard_source.index("    private void t9("):keyboard_source.index("    void layout(Mode")]
-# Restore exactly four non-geometric edits before comparing to the original, frozen digest.
+# Restore non-geometric edits before comparing to the original, frozen digest.
+placements = placements.replace('c.stripOptions()', 'c.options()')
+placements = placements.replace('                if (!punctuation && !chosen) bindLetterLock(button, value);\n', '')
 placements = placements.replace('(n == 1 ? "，长按输入1" : "，长按滑选字母或数字")', '"，长按输入" + n')
 placements = placements.replace("""if (n != 1) bindStrip(key, SelectionStrip.nine((char) ('0' + n)));
         else key.setOnLongClickListener(v -> {
@@ -574,13 +581,30 @@ check('tooltip' not in keyboard_source.lower() and 'icon.setHapticFeedbackEnable
       and 'icon.setContentDescription(description)' in icons and 'icon.setOnClickListener(v -> listener.key(action))' in icons
       and icons.count('listener.key(') == 1, "工具图标长按静默消费，无提示与震动，保留无障碍名和唯一短按动作")
 clips = tool_body.split('void showTexts(', 1)[1].split('void showSelection(', 1)[0]
-check(all(token in clips for token in ('row(rows, s.dp(58))', 'line.addView(toggle, s.dp(48), MATCH_PARENT)',
-      'toggle.setContentDescription(panel.description(i))', 's.text(panel.label(i)', 'if (panel.expanded(i))',
-      'text.setEllipsize(android.text.TextUtils.TruncateAt.END)', 'textScroll.getScrollY()', 'scroll.scrollTo(0, previous)',
-      'toggle.setOnClickListener(v -> actions.click(panel, TextPanel.Action.TOGGLE, index))',
-      'text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index))')),
-      "三角形 48dp 独立触区、等高行、文字收缩省略、状态朗读及重绘保留滚动")
-expanded_actions = clips.split('if (panel.expanded(i))', 1)[1].split('scroll.post(', 1)[0]
+preview, expanded = clips.split('if (panel.expanded(i))', 1)
+card, corner = preview.split('if (panel.clipboard) {', 1)
+check(all(token in card for token in ('FrameLayout line = new FrameLayout', 'rows.addView(line, MATCH_PARENT, s.dp(58))',
+      'line.setPadding(s.dp(5), s.dp(2), s.dp(5), s.dp(2))', 'text.setBackground(s.key(s.keySurface(), 9))',
+      'line.addView(text, MATCH_PARENT, MATCH_PARENT)')) and preview.count('line.addView(') == 2,
+      "整宽卡片铺满行内，三角叠在文字卡片之上，无外侧独立列")
+touch = int(re.search(r'int toggleSize = s\.dp\((\d+)\)', card)[1])
+check(40 <= touch <= 58 - 2 * 2
+      and 'line.addView(toggle, new FrameLayout.LayoutParams(toggleSize, toggleSize, Gravity.TOP | Gravity.RIGHT))' in corner
+      and 'toggle.setGravity(Gravity.TOP | Gravity.RIGHT)' in corner and 'toggle.setPadding(0, s.dp(6), s.dp(8), 0)' in corner
+      and 's.text(panel.triangle(i), 13, s.accent())' in corner,
+      "仅剪贴板在卡片右上角叠放小三角，展开和收起均保留至少 40dp 方形触区")
+check('text.setPadding(s.dp(12), 0, panel.clipboard ? toggleSize : s.dp(8), 0)' in card
+      and touch < 48 + 8 and 's.text(panel.label(i)' in card and 'text.setMaxLines(2)' in card
+      and 'text.setEllipsize(android.text.TextUtils.TruncateAt.END)' in card,
+      "文字比旧版更宽，两行及末尾省略避开整个三角触区，常用语仍留 8dp")
+check('toggle.setContentDescription(panel.description(i))' in corner
+      and 'toggle.setOnClickListener(v -> actions.click(panel, TextPanel.Action.TOGGLE, index))' in corner
+      and 'text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index))' in card,
+      "三角朗读状态并独立切换展开，点文字仍上屏")
+check('textScroll.getScrollY()' in clips and 'scroll.scrollTo(0, previous)' in clips
+      and 'Math.min(line.getTop()' in expanded and 'Math.max(previous, buttons.getBottom() - scroll.getHeight())' in expanded,
+      "展开时兼顾卡片顶端和下方动作排，收起重绘保留滚动")
+expanded_actions = expanded.split('scroll.post(', 1)[0]
 check('LinearLayout buttons = row(rows, s.dp(54))' in expanded_actions
       and 'panelButton(line,' not in clips and 'text.setMaxLines(2)' in clips
       and re.findall(r'TextPanel.Action.([A-Z]+), i\)', expanded_actions) == ['PIN', 'EDIT', 'COPY', 'DELETE']
@@ -645,7 +669,7 @@ check('expandedBody.setGravity(Gravity.TOP)' in panel and 'int bottomPadding = s
       and '0, MATCH_PARENT, 0.82f' in panel and '0, MATCH_PARENT, 3.82f' in panel
       and 'expandedBody.addView(expandedSide.scroll, sideParams)' in panel
       and '(expanded ? expandedSide : side).update(c)' in bar
-      and 'setItems(false, c.options(), c.lockedCount(), c.fullyLocked())' in keyboard_source
+      and 'setItems(false, c.stripOptions(), c.lockedCount(), c.fullyLocked())' in keyboard_source
       and 'chosen ? "解锁/" + index : "音/" + value' in side_bind,
       "展开左列保留原有宽度权重、上下边界、候选拼音和选音动作")
 check('FrameLayout right = new FrameLayout(s.context)' in panel and 'expandedBody.addView(right, rightParams)' in panel
@@ -745,7 +769,10 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.44  ·  45".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.46  ·  47".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check(all(s.encode() in dex for s in ("86536", "这是token", "长按该字母锁定", "松开再按"))
+          and 'bindLetterLock(button, value)' in side_bind and 'listener.key("锁字母/" + value)' in keyboard_source,
+          "回车上屏示例、长按锁字母与松开再按说明已打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     check(all(token in dex for token in (b"setPrimaryClip", b"setExtras", b"app.jiugong.ime.HISTORY_COPY",
           b"onCreateInputConnection", "已复制".encode(), "内容不能为空".encode(),
@@ -754,7 +781,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     clip_info = guide_source.split("String CLIPBOARD_INFO =", 1)[1].split(";", 1)[0]
     check("CLIPBOARD_INFO" in overview and all(s in clip_info and s.encode() in dex for s in (
           "纯文本都会收录", "包括标为敏感的内容", "打开键盘或剪贴板面板时", "补收系统剪贴板当前的文字",
-          "每条最多 1 万字", "最多保留 100 条", "不过期", "只存本机", "删除或清空"))
+          "每条最多 1 万字", "最多保留 100 条", "不过期", "只存本机", "点卡片右上角的小三角", "删除或清空"))
           and all(s.encode() not in dex for s in ("跳过系统标记为敏感", "最多保留 20 条", "满 24 小时清除", "1 天过期")),
           "关于与使用技巧共用新版剪贴板说明，成品无旧敏感过滤、容量或过期文案")
     check(all(part in overview and part.encode() in dex for part in (

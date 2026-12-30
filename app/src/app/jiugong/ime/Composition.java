@@ -241,6 +241,20 @@ final class Composition {
 
     boolean fullyLocked() { return !locks.isEmpty() && tailStart() == raw.length(); }
 
+    // Preserve the four visible syllables. Extra letters never enter speculative lookups.
+    List<String> stripOptions() {
+        List<String> result = options();
+        int start = tailStart();
+        if (isLiteral() || inFallback() || start >= raw.length()) return result;
+        int at = Math.min(4, result.size());
+        String letters = InitialFallback.letters(raw.charAt(start));
+        for (int i = 0; i < letters.length(); i++) {
+            String letter = letters.substring(i, i + 1);
+            if (!result.contains(letter)) result.add(at++, letter);
+        }
+        return result;
+    }
+
     /** Show only the next syllable, or the complete sequence for indexed unlocking. */
     List<String> options() {
         if (isLiteral()) return Collections.emptyList();
@@ -282,9 +296,23 @@ final class Composition {
     }
 
     boolean lock(String syllable) {
-        if (inFallback() || fullyLocked() || !options().contains(syllable)) return false;
-        int end = Math.min(raw.length(), tailStart() + syllableDigits.get(syllable).length());
+        if (inFallback() || fullyLocked()) return false;
+        String code = syllableDigits.get(syllable);
+        if (code == null) return lockLetter(syllable);
+        if (!options().contains(syllable)) return false;
+        int end = Math.min(raw.length(), tailStart() + code.length());
         locks.add(new Lock(syllable, end));
+        promoteLetters();
+        return true;
+    }
+
+    // Unlike a long press on a number key, this fixes an existing key without appending one.
+    boolean lockLetter(String letter) {
+        int start = tailStart();
+        if (isLiteral() || start >= raw.length() || letter.length() != 1
+                || InitialFallback.keyOf(letter.charAt(0)) != raw.charAt(start)) return false;
+        resetFallback();
+        locks.add(new Lock(letter, start + 1, true));
         promoteLetters();
         return true;
     }
@@ -747,7 +775,25 @@ final class Composition {
                 return prefix + (trailingBreak() ? "'" : "");
             return displayTail(prefix, match.position, false);
         }
-        if (isInitialWord(words[0])) return raw.toString();
+        if (isInitialWord(words[0])) return wordInitials(words[0]);
+        return displayInitials();
+    }
+
+    // Several readings may share a word. Only show initials matching these keys.
+    private String wordInitials(String word) {
+        Readings choices = readings.get(word);
+        if (choices == null) return displayInitials();
+        readings:
+        for (String spelling : choices) {
+            String[] parts = spelling.split(" ");
+            if (parts.length != digitCount) continue;
+            StringJoiner letters = new StringJoiner("'");
+            for (int i = 0; i < parts.length; ++i) {
+                if (InitialFallback.keyOf(parts[i].charAt(0)) != raw.charAt(i)) continue readings;
+                letters.add(parts[i].substring(0, 1));
+            }
+            return letters.toString();
+        }
         return displayInitials();
     }
 

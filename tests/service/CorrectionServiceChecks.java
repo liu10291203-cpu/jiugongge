@@ -13,7 +13,11 @@ final class CorrectionServiceChecks {
 
     static void lookup(String code) {
         enter(code);
-        String[] raw = Rime.lookup(code);
+        finishLookup();
+    }
+
+    static void finishLookup() {
+        String[] raw = Rime.lookup(EngineWorker.input);
         Composition request = EngineWorker.request;
         String[] primary = request.filterCandidates(raw);
         if (CandidatePins.needsSupplement(request, primary, EngineWorker.requestedPins)) {
@@ -126,6 +130,7 @@ final class CorrectionServiceChecks {
             check("你好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), code + " 模拟救援空格整串上屏");
         }
         FrequencyChecks.run();
+        Build058Checks.run();
         Build054Checks.run();
         Build055Checks.run();
         Build056Checks.run();

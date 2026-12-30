@@ -613,7 +613,7 @@ public final class EngineTest {
                     "8cce980aece1d8caf7e8d6a276f631824654f2b70e4fd567126b9c98aa82ba1e"},
             {"64", "你", "ni", "bd1f408abf4dc0983aa15b36f7c4fade4a75a89d847316f6343219e20723f00e",
                     "fd6138af8f4e3020faeebcae243b877fc8c52d822ede3eda61dc6606904adc69"},
-            {"5555", "基金经理", "5555", "bf3b591242e59581b2264f73ac3dc7d2545cc0efed175580af3177b234a30514",
+            {"5555", "基金经理", "j'j'j'l", "bf3b591242e59581b2264f73ac3dc7d2545cc0efed175580af3177b234a30514",
                     "bf3b591242e59581b2264f73ac3dc7d2545cc0efed175580af3177b234a30514"},
             {"776946", "拼音", "q'po'xin", "ec02fb8c0e1b7b74d0034b09f886b689219c68138805a3d2b6b3bbb6bcc88637",
                     "df6ec9b5bc34daafc48be3c8030dad96e62dcb1578d868db60992d959f66ee64"}
