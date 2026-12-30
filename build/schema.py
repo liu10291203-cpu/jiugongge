@@ -1,13 +1,31 @@
 """Make aliases for the dictionary's own spellings. Rime still segments and ranks."""
 from pathlib import Path
 import hashlib
+import re
 import shutil
 import sys
 
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
 dictionary = Path("engine/data/pinyin_simp.dict.yaml")
+extra = dictionary.with_name("idiom-extra.tsv")
+idioms = []
+for number, line in enumerate(extra.read_text(encoding="utf8").splitlines(), 1):
+    fields = line.split("\t")
+    if len(fields) != 3:
+        raise ValueError(f"{extra}:{number}: expected word, syllables and weight")
+    word, code, weight = fields
+    code = code.replace("\u3000", " ")
+    if word == "吸风饮露" and code == "xi fen\u0261 yin lu":
+        code = "xi feng yin lu"
+    if len(word) != 4 or not re.fullmatch(r"[a-z]+(?: [a-z]+){3}", code):
+        raise ValueError(f"{extra}:{number}: expected four characters and lowercase ASCII syllables")
+    if not re.fullmatch(r"-?[0-9]+", weight):
+        raise ValueError(f"{extra}:{number}: expected integer weight")
+    idioms.append(f"{word}\t{code}\t{weight}\n")
 shutil.copyfile(dictionary, out / dictionary.name)
+with (out / dictionary.name).open("a", encoding="utf8", newline="\n") as output:
+    output.writelines(idioms)
 shutil.copyfile("engine/default.yaml", out / "default.yaml")
 weights = {}
 for line in dictionary.read_text(encoding="utf8").splitlines():

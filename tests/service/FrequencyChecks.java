@@ -43,11 +43,70 @@ final class FrequencyChecks {
         privacy();
         realEngine();
         capacityAndTiming(c);
+        learnedSearch();
         data.clear();
         enable(false);
         drain();
         fresh();
         check(personal.getAll().isEmpty() && data.size() == 0, "学习测试结束后个人条目无残留");
+    }
+
+    private static void learnedSearch() {
+        data.clear();
+        String first = "你好\tni hao";
+        String second = "好看\thao kan";
+        data.add(first);
+        data.add(second);
+        data.add(second);
+        data.add("token");
+        data.add("行\thang");
+        data.add("行\txing");
+        List<WordFrequency.Entry> entries = data.entries();
+        LearnedPage words = new LearnedPage(entries, "好", 0);
+        check(words.rows.size() == 2 && words.rows.get(0).key.equals(second),
+                "按词中任一部分过滤，保留原有次数顺序");
+        for (String query : List.of("Ni HaO", "NIHAO", "iHa", "nǐ hǎo", "NI'HAO", "ni’hao")) {
+            LearnedPage result = new LearnedPage(entries, query, 0);
+            check(result.rows.size() == 1 && result.rows.get(0).key.equals(first),
+                    "已存拼音忽略大小写、分隔和声调，支持跨音节子串");
+        }
+        LearnedPage reading = new LearnedPage(entries, "XING", 0);
+        check(reading.rows.size() == 1 && reading.rows.get(0).reading.equals("xing")
+                && new LearnedPage(entries, "行", 0).rows.size() == 2, "同词不同读音按实际所学读音匹配");
+        LearnedPage english = new LearnedPage(entries, " OKe ", 0);
+        check(english.rows.size() == 1 && english.rows.get(0).english(), "英文词忽略大小写和首尾空格");
+        LearnedPage none = new LearnedPage(entries, "missing", 0);
+        check(none.rows.isEmpty() && "没有匹配的词。".equals(none.emptyMessage), "无匹配只显示简短空状态");
+        check(new LearnedPage(entries, "", 0).rows.equals(entries) && data.size() == 5,
+                "清空搜索恢复全部原记录，不改存储");
+        data.delete(words.rows.get(0).key);
+        LearnedPage remaining = new LearnedPage(data.entries(), "好", words.index);
+        check(remaining.rows.size() == 1 && remaining.rows.get(0).key.equals(first) && data.size() == 4,
+                "搜索中按原键删除，仅按当前搜索词刷新");
+        data.forget(first);
+        check(new LearnedPage(data.entries(), "好", 0).rows.isEmpty(), "外部隐藏移除记录后同一搜索不显示旧词");
+        data.delete(reading.rows.get(0).key);
+        LearnedPage deleted = new LearnedPage(data.entries(), "XING", reading.index);
+        check(deleted.rows.isEmpty() && "没有匹配的词。".equals(deleted.emptyMessage)
+                && data.count("行\thang") == 1, "删掉当前拼音唯一结果后显示无匹配，保留同字另一读音");
+        data.add("女\tnv");
+        LearnedPage umlaut = new LearnedPage(data.entries(), "NǙ", 0);
+        check(umlaut.rows.size() == 1 && umlaut.rows.get(0).reading.equals("nv"),
+                "带声调大写 ü 按已存无声调 v 查找");
+        check(new LearnedPage(data.entries(), "'", 0).rows.isEmpty(), "只输入分隔符不误匹配所有记录");
+        for (String word : exact) data.add(word + "\tshi");
+        LearnedPage later = new LearnedPage(data.entries(), "shi", 1);
+        check(later.index == 1 && later.last == 1 && later.rows.size() == 2,
+                "先全表过滤再按五十条分页，能搜到原列表后页");
+        for (WordFrequency.Entry row : later.rows) data.delete(row.key);
+        LearnedPage clamped = new LearnedPage(data.entries(), "shi", later.index);
+        check(clamped.index == 0 && clamped.last == 0 && clamped.rows.size() == 50,
+                "搜索末页删空后回到最后有效页");
+        data.clear();
+        check("没有匹配的词。".equals(new LearnedPage(data.entries(), "shi", 1).emptyMessage),
+                "搜索中清空全部记录后保留当前条件，回到空状态");
+        check("还没有学过的词。".equals(new LearnedPage(data.entries(), "", 0).emptyMessage),
+                "未学习与搜索无匹配的空状态有区别");
     }
 
     private static void enable(boolean on) {
@@ -309,7 +368,7 @@ final class FrequencyChecks {
         return (ExecutorService) field.get(null);
     }
 
-    private static void drain() throws Exception {
+    static void drain() throws Exception {
         writer().submit(() -> {}).get(20, TimeUnit.SECONDS);
     }
 

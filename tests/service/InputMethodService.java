@@ -20,7 +20,7 @@ public class InputMethodService {
     public boolean unknownCursor;
     public int selectionLength;
     public int anchor = -1, lastAction, keyEvents, lastCode, lastMeta;
-    public boolean rejectAll, rejectRange, noContext, rejectPaste;
+    public boolean rejectAll, rejectRange, noContext, unsupportedContext, rejectPaste;
     public int focus() { return text.length() - trailing; }
     private int low() { return anchor < 0 ? focus() : Math.min(anchor, focus()); }
     private int high() { return anchor < 0 ? focus() : Math.max(anchor, focus()); }
@@ -95,6 +95,7 @@ public class InputMethodService {
             public boolean beginBatchEdit() { batchDepth++; edits++; return true; }
             public boolean endBatchEdit() { batchDepth--; return true; }
             public CharSequence getTextBeforeCursor(int length, int flags) {
+                if (unsupportedContext) throw new UnsupportedOperationException();
                 return noContext ? null : text.substring(Math.max(0, low() - length), low());
             }
             public CharSequence getTextAfterCursor(int length, int flags) {

@@ -17,6 +17,7 @@ final class Composition {
         int weight;
     }
     private final Map<String, Readings> readings;
+    private final Map<Integer, Set<String>> longWordCodes;
     private final Corrections.Syllables codes;
     private final Map<String, String> syllableDigits;
     private final StringBuilder raw = new StringBuilder();
@@ -60,6 +61,7 @@ final class Composition {
         initialFallback = new InitialFallback();
         spellings = new HashMap<>();
         readings = new HashMap<>();
+        longWordCodes = new HashMap<>();
         syllableDigits = new LinkedHashMap<>();
         common = new byte[(0xa000 - 0x4e00) / 8];
         new DataInputStream(han).readFully(common);
@@ -85,6 +87,7 @@ final class Composition {
         codes = source.codes;
         spellings = source.spellings;
         readings = source.readings;
+        longWordCodes = source.longWordCodes;
         syllableDigits = source.syllableDigits;
         common = source.common;
         initials = source.initials;
@@ -114,12 +117,28 @@ final class Composition {
             if (!word.isEmpty() && !spelling.isEmpty()) {
                 Readings entry = readings.computeIfAbsent(word, k -> new Readings());
                 if (!entry.contains(spelling)) entry.add(spelling);
+                int fullDigits = spelling.length() - (word.length() - 1);
+                if (fullDigits > Corrections.OPEN_INSERT_LIMIT + 1) indexLongCode(spelling);
                 int weight = end < 0 ? 0 : Integer.parseInt(row.substring(end + 1));
                 entry.weight = Math.max(entry.weight, weight);
                 if (end >= 0 && word.length() >= 2 && word.charAt(0) == word.charAt(1) && commonHan(word))
                     initialFallback.add(word, spelling, weight);
             }
         }
+    }
+
+    private void indexLongCode(String spelling) {
+        StringBuilder code = new StringBuilder();
+        for (String part : spelling.split(" ")) {
+            String keys = digitsFor(part);
+            if (keys == null) return;
+            code.append(keys);
+        }
+        longWordCodes.computeIfAbsent(code.length(), length -> new HashSet<>()).add(code.toString());
+    }
+
+    Set<String> longerWordCodes() {
+        return longWordCodes.getOrDefault(digitCount + 1, Collections.emptySet());
     }
 
     String digitsFor(String syllable) { return syllableDigits.get(syllable); }
@@ -616,11 +635,12 @@ final class Composition {
 
     private static final class Match {
         final String spelling;
-        final int position;
+        final int position, lastStart;
 
-        Match(String spelling, int position) {
+        Match(String spelling, int position, int lastStart) {
             this.spelling = spelling;
             this.position = position;
+            this.lastStart = lastStart;
         }
     }
 
@@ -649,8 +669,9 @@ final class Composition {
 
     private Match matchReading(String word, String first) {
         StringBuilder result = new StringBuilder();
-        int position = 0;
+        int position = 0, lastStart = 0;
         for (int start = 0; start < word.length();) {
+            lastStart = start;
             int next = -1;
             for (int end = word.length(); end > start && next < 0; --end) {
                 List<String> choices = readings.get(word.substring(start, end));
@@ -671,7 +692,19 @@ final class Composition {
             if (next < 0) return null;
             start = next;
         }
-        return result.length() == 0 ? null : new Match(result.toString(), position);
+        return result.length() == 0 ? null : new Match(result.toString(), position, lastStart);
+    }
+
+    String lastWord(String word) {
+        if (readings.containsKey(word)) return word;
+        Match match = matchReading(word);
+        return match == null ? null : word.substring(match.lastStart);
+    }
+
+    boolean fullWord(String word) {
+        List<String> choices = readings.get(word);
+        if (choices != null) for (String spelling : choices) if (matchesFull(spelling)) return true;
+        return false;
     }
 
     // Strictly one whole dictionary entry. Unlike display(), never assemble a sentence

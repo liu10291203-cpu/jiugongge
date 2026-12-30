@@ -5,7 +5,7 @@ import java.io.*;
 /** Only the rebuildable files under noBackupFilesDir/rime-1. */
 final class RimeDeployment {
     // Increment this ASCII identifier whenever APK assets/rime changes, independently of versionCode.
-    private static final String ASSET_VERSION = "rime-assets-1";
+    private static final String ASSET_VERSION = "rime-assets-2";
     private static final String[] OUTPUTS = {"default.yaml", "jiugong.schema.yaml",
             "jiugong.prism.bin", "pinyin_simp.table.bin", "pinyin_simp.reverse.bin"};
     private final File marker, compiled;

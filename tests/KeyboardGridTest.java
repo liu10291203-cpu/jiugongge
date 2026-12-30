@@ -25,8 +25,9 @@ public final class KeyboardGridTest {
     private static void pinyin() {
         PinyinGrid grid = new PinyinGrid(KeyboardGrid.rowDp(false), 1);
         grid.setWidth(360 - 2 * KeyboardGrid.PAD_DP);
-        int[] main = {48, 71, 71, 71, 71};
-        int[] bottom = {48, 44, 125, 44, 71};
+        float middle = (332 - 2 * 50) / 3f;
+        float[] main = {50, middle, middle, middle, 50};
+        int[] bottom = {50, 36, 160, 36, 50};
         check(Arrays.stream(bottom).sum() + 4 * 5 == 352
                 && close(grid.right(4, true) - grid.left(0, true), 352),
                 "中文底行五键与四条 5dp 缝总宽 352");
@@ -35,8 +36,8 @@ public final class KeyboardGridTest {
             for (int col = 0; col < 5; col++) {
                 float x = KeyboardGrid.PAD_DP + grid.left(col, last);
                 float end = KeyboardGrid.PAD_DP + grid.right(col, last);
-                int expected = last ? bottom[col] : main[col];
-                check(Math.abs(end - x - expected) <= 0.5f
+                float expected = last ? bottom[col] : main[col];
+                check(close(end - x, expected)
                         && Math.abs(x - previous - (col == 0 ? 4 : 5)) < .001f,
                         (last ? "底行" : "九键") + "第 " + (col + 1) + " 列宽 " + expected + "，边距/列缝正确");
                 previous = end;
@@ -46,6 +47,9 @@ public final class KeyboardGridTest {
         check(grid.left(0, true) == grid.left(0, false) && grid.right(0, true) == grid.right(0, false)
                         && grid.left(4, true) == grid.left(4, false) && grid.right(4, true) == grid.right(4, false),
                 "符号与标点、回车与右列的左右边缘分别对齐");
+        check(keyWidth(grid, 1, false) == 77 && keyWidth(grid, 2, false) == 78
+                        && keyWidth(grid, 3, false) == 77,
+                "360dp @1x 九键中三列按共边取整为 77、78、77，不丢余量");
         check(grid.sideHeight() == 180 && grid.top(3) - grid.top(0) - grid.sideHeight() == 6,
                 "标点 180dp，与符号键相隔 6dp");
         for (int i = 0; i < 4; i++) {
@@ -76,25 +80,37 @@ public final class KeyboardGridTest {
                                 && Math.abs(g.keyHeight() / density - (wide ? 39 : 56)) <= .5f,
                         "横屏=" + wide + "，四格齐三行，键高正确 @" + density + "x");
                 for (int screen : new int[]{320, 360, 640}) {
-                    g.setWidth(Math.round(screen * density) - 2 * Math.round(KeyboardGrid.PAD_DP * density));
+                    int width = Math.round(screen * density);
+                    int pad = Math.round(KeyboardGrid.PAD_DP * density);
+                    g.setWidth(width - 2 * pad);
+                    float scale = (width / density - 28) / 332;
+                    float next = 4;
                     boolean aligned = true;
                     for (int col = 0; col < 5; col++) {
+                        float expected = main[col] * scale;
+                        aligned &= close((pad + g.left(col, false)) / density, next)
+                                && close((pad + g.right(col, false)) / density, next + expected)
+                                && keyWidth(g, col, false) == Math.round((next + expected) * density)
+                                        - Math.round(next * density);
+                        next += expected + 5;
                         int x = Math.round(g.left(col, true)), end = Math.round(g.right(col, true));
                         if (col == 0 || col == 4)
                             aligned &= x == Math.round(g.left(col, false)) && end == Math.round(g.right(col, false));
                         if (col == 1 || col == 3)
-                            aligned &= Math.abs((g.right(col, true) - g.left(col, true)) / density - 44) < .001f;
+                            aligned &= close((g.right(col, true) - g.left(col, true)) / density, 36);
+                        if (col == 2)
+                            aligned &= close((g.right(col, true) - g.left(col, true)) / density, 232 * scale - 72);
                         if (col > 0)
                             aligned &= Math.abs((g.left(col, true) - g.right(col - 1, true)) / density - 5) < .001f
                                     && Math.abs((g.left(col, false) - g.right(col - 1, false)) / density - 5) < .001f;
                         if (screen == 360) {
-                            aligned &= Math.abs((g.right(col, false) - g.left(col, false)) / density - main[col]) <= .5f
-                                    && Math.abs((g.right(col, true) - g.left(col, true)) / density - bottom[col]) <= .5f
-                                    && Math.abs(keyWidth(g, col, false) / density - main[col]) <= .5f
+                            aligned &= close((g.right(col, false) - g.left(col, false)) / density, main[col])
+                                    && close((g.right(col, true) - g.left(col, true)) / density, bottom[col])
                                     && Math.abs((end - x) / density - bottom[col]) <= .5f;
                         }
                     }
-                    check(aligned, screen + "dp 上下列共边，底行宽度和列缝 @" + density + "x，横屏=" + wide);
+                    check(aligned && close(next - 5, width / density - 4),
+                            screen + "dp 九键两侧同比缩放、中三列平分、上下列共边，底行宽度和列缝 @" + density + "x，横屏=" + wide);
                 }
             }
         }
@@ -124,41 +140,54 @@ public final class KeyboardGridTest {
         PinyinGrid grid = new PinyinGrid(KeyboardGrid.rowDp(false), 1);
         grid.setWidth(360 - 2 * KeyboardGrid.PAD_DP);
         float end = 0;
-        int narrowest = Integer.MAX_VALUE;
+        float middle = (332 - 2 * 50) / 3f;
+        int[] roundedWidths = {50, 77, 78, 77, 50};
         for (int col = 0; col < 5; col++) {
             float left = KeyboardGrid.PAD_DP + grid.numberLeft(col);
             float right = KeyboardGrid.PAD_DP + grid.numberRight(col);
             int pixels = Math.round(right) - Math.round(left);
-            float expected = col == 0 ? 48 : 71;
-                check(left - end == (col == 0 ? 4 : 5) && right - left == expected
-                            && Math.abs(pixels - expected) <= .5f,
+            float expected = col == 0 || col == 4 ? 50 : middle;
+            check(close(left - end, col == 0 ? 4 : 5) && close(right - left, expected)
+                        && pixels == roundedWidths[col],
                     "数字四行共用第 " + (col + 1) + " 列宽 " + expected + "，边距或列缝及取整正确");
             end = right;
-            if (col > 0) narrowest = Math.min(narrowest, pixels);
         }
         check(end == 356 && grid.numberLeft(0) == grid.left(0, false)
-                        && grid.numberRight(0) == grid.right(0, true) && grid.numberRight(4) == grid.right(4, true),
-                "数字四行左右留白各 4，左列及右边缘与九键对齐");
+                        && grid.numberRight(0) == grid.right(0, true)
+                        && grid.numberLeft(4) == grid.left(4, true) && grid.numberRight(4) == grid.right(4, true),
+                "数字四行左右留白各 4，符号与回车的两条边均与中文底行对齐");
         for (int i = 0; i < 4; ++i) {
             check(grid.top(i) == 3 + i * 62 && grid.keyHeight() == 56 && grid.cellHeight(i) == 45,
                     "数字第 " + (i + 1) + " 行键高 56、行距 6，符号格高 45");
         }
+        PinyinGrid doubled = new PinyinGrid(124, 2);
+        doubled.setWidth(2 * (360 - 2 * KeyboardGrid.PAD_DP));
+        int[] doubledWidths = {100, 155, 154, 155, 100};
+        for (int row = 0; row < 4; row++) {
+            for (int col = 1; col <= 4; col++) {
+                int pixels = Math.round(doubled.numberRight(col)) - Math.round(doubled.numberLeft(col));
+                check(pixels == doubledWidths[col] && doubled.keyHeight() == 112 && doubled.top(row) == 6 + 124 * row,
+                        "360dp @2x 数字第 " + (row + 1) + " 行「" + KeyboardGrid.numberAction(row, col)
+                                + "」与主区对齐，尺寸 " + doubledWidths[col] + "×112px");
+            }
+        }
         int side = Math.round(grid.numberRight(0) - grid.numberLeft(0));
         check(grid.sideHeight() == 180 && grid.top(3) - grid.top(0) - grid.sideHeight() == 6
-                        && side == 48 && grid.keyHeight() == 56,
-                "数字左列整块 180，与 48×56 符号键间隔 6");
+                        && side == 50 && grid.keyHeight() == 56,
+                "数字左列整块 180，与 50×56 符号键间隔 6");
         check(grid.top(2) - grid.top(1) == grid.keyHeight() + 6
                         && "空格".equals(KeyboardGrid.numberAction(1,4))
                         && ":".equals(KeyboardGrid.numberAction(2,4)),
                 "冒号与空格同列，独立等高且相隔 6dp");
         fits("符号", side, 56);
         for (String mark : new String[]{"+","−","×","÷","*","#","-"}) fits(mark, 21, side, 45);
-        fits(":", 21, narrowest, 56);
-        fits("0", 21, narrowest, 56);
-        fits(".", 21, narrowest, 56);
-        fits("返回", narrowest, 56);
-        fits("空格", narrowest - 2 * 13, 56);
-        fits("下一项", narrowest, 56);
+        int rightWidth = Math.round(grid.numberRight(4)) - Math.round(grid.numberLeft(4));
+        fits(":", 21, rightWidth, 56);
+        fits("0", 21, roundedWidths[2], 56);
+        fits(".", 21, roundedWidths[3], 56);
+        fits("返回", roundedWidths[1], 56);
+        fits("空格", rightWidth - 2 * 13, 56);
+        fits("下一项", rightWidth, 56);
         for (boolean wide : new boolean[]{false, true}) {
             for (float density : new float[]{1, 2, 2.5f, 2.625f, 2.75f, 3, 5}) {
                 int pitch = Math.round(KeyboardGrid.rowDp(wide) * density);
@@ -170,20 +199,22 @@ public final class KeyboardGridTest {
                     float scale = (width / density - 28) / 332;
                     float previous = 0;
                     boolean aligned = g.keyHeight() == pitch - Math.round(6 * density);
+                    boolean sameEdges = true;
                     for (int col = 0; col < 5; ++col) {
                         float left = (pad + g.numberLeft(col)) / density;
                         float right = (pad + g.numberRight(col)) / density;
-                    float expected = (col == 0 ? 48 : 71) * scale;
+                        float expected = (col == 0 || col == 4 ? 50 : middle) * scale;
                         aligned &= Math.abs(left - previous - (col == 0 ? 4 : 5)) < .001f
                                 && Math.abs(right - left - expected) < .001f;
-                        if (screen == 360) {
-                            int pixels = Math.round(g.numberRight(col)) - Math.round(g.numberLeft(col));
-                            aligned &= Math.abs(pixels / density - expected) <= .5f;
-                        }
+                        sameEdges &= close(g.numberLeft(col), g.left(col, false))
+                                && close(g.numberRight(col), g.right(col, false))
+                                && Math.round(g.numberLeft(col)) == Math.round(g.left(col, false))
+                                && Math.round(g.numberRight(col)) == Math.round(g.right(col, false));
                         previous = right;
                     }
                     check(aligned && Math.abs(width / density - previous - 4) < .001f,
-                            screen + "dp 数字列按 48:71 缩放，缝隙与留白不变 @" + density + "x，横屏=" + wide);
+                            screen + "dp 数字左右列按 50:332 缩放，中间三等分，缝隙与留白不变 @" + density + "x，横屏=" + wide);
+                    check(sameEdges, screen + "dp 数字页五列与中文主区取整前后逐边对齐 @" + density + "x，横屏=" + wide);
                 }
             }
         }

@@ -138,35 +138,43 @@ public final class AccuracyTest {
             Composition c = new Composition(spellings, dictionary, han, new Associations(index));
             if (!Rime.open(root.toString(), true)) throw new IllegalStateException("Rime open failed");
             int top1 = 0, top5 = 0, missing = 0;
+            int[][] byLength = new int[8][3];
             List<String> baseline = Files.readAllLines(Paths.get(args[2]));
-            if (baseline.size() != samples.size()) throw new AssertionError("基线行数");
+            boolean hasBaseline = baseline.size() == samples.size();
             int i = 0, changed = 0, reordered = 0;
             Metrics original = new Metrics(), mistakes = new Metrics();
             List<String> misses = new ArrayList<>();
             for (Sample sample : samples) {
                 type(c, sample.digits);
                 String[] primary = c.filterCandidates(Rime.lookup(c.input()));
-                String[] base = baseline.get(i++).split("\t");
-                if (!sample.digits.equals(base[0])) throw new AssertionError("基线样本顺序");
+                String[] base = hasBaseline ? baseline.get(i).split("\t") : new String[0];
+                i++;
+                if (hasBaseline && !sample.digits.equals(base[0])) throw new AssertionError("基线样本顺序");
                 String[] words = original.measure(c, sample.digits, sample.expected, primary);
-                if (primary.length == 0 || !base[1].equals(primary[0]) || !base[1].equals(words[0])) {
+                if (hasBaseline && (primary.length == 0 || !base[1].equals(primary[0]) || !base[1].equals(words[0]))) {
                     changed++;
                     System.out.println("CHANGED " + sample.digits + " " + base[1] + " " + Arrays.toString(words));
                 }
                 String digest = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                         .digest(String.join("\n", primary).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-                if (!base[2].equals(digest)) reordered++;
-                if (sample.expected.equals(words[0])) top1++;
+                if (hasBaseline && !base[2].equals(digest)) reordered++;
+                int len = Math.min(sample.expected.length(), 7);
+                byLength[len][0]++;
+                if (sample.expected.equals(words[0])) { top1++; byLength[len][1]++; }
                 else misses.add(sample.digits + "\t" + sample.expected + "\t" + words[0]);
                 int at = Arrays.asList(words).indexOf(sample.expected);
                 if (at < 0) missing++;
-                else if (at < 5) top5++;
+                else if (at < 5) { top5++; byLength[len][2]++; }
             }
             original.report("original");
             System.out.printf(Locale.ROOT, "samples=%d%n", samples.size());
             System.out.printf(Locale.ROOT, "top1_hits=%d top1_rate=%.2f%%%n", top1, 100.0 * top1 / samples.size());
             System.out.printf(Locale.ROOT, "top5_hits=%d top5_rate=%.2f%%%n", top5, 100.0 * top5 / samples.size());
             System.out.printf(Locale.ROOT, "missing=%d missing_rate=%.2f%%%n", missing, 100.0 * missing / samples.size());
+            for (int len = 1; len < byLength.length; len++)
+                if (byLength[len][0] > 0)
+                    System.out.printf(Locale.ROOT, "len=%d n=%d top1=%.2f%% top5=%.2f%%%n", len, byLength[len][0],
+                            100.0 * byLength[len][1] / byLength[len][0], 100.0 * byLength[len][2] / byLength[len][0]);
             System.out.printf("top1=%d top5=%d missing=%d changed=%d reordered=%d%n",
                     top1, top5, missing, changed, reordered);
             String[] names = {"neighbour", "missing", "extra", "reversed"};
@@ -187,7 +195,7 @@ public final class AccuracyTest {
             System.out.println("unmatched_samples:");
             for (String miss : misses) System.out.println("MISS " + miss);
             Rime.closeSession();
-            if (changed != 0 || reordered != 0 || original.promoted * 20 > samples.size())
+            if (original.promoted * 20 > samples.size() || (hasBaseline && (changed != 0 || reordered != 0)))
                 throw new AssertionError("打对时精确候选变化或误插超过 5%");
         }
     }

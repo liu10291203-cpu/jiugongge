@@ -23,8 +23,9 @@ final class Keyboard {
     private final Style s;
     private final Listener listener;
     private final LinearLayout toolbar, pad;
-    private final int height;
-    private final PinyinGrid pinyinGrid;
+    private int height, candidateSp, expandedSp;
+    private boolean wide;
+    private PinyinGrid pinyinGrid;
     private SideColumn side, expandedSide;
     private LinearLayout expandedBody;
     private ScrollView expandedScroll, textScroll;
@@ -54,6 +55,7 @@ final class Keyboard {
     private String readingText = "";
     String readingText() { return readingText; }
     private TextView retype, pinyinEnter;
+    private Runnable refitEnter;
     private String symbolCategory = "默认";
     private List<String> recentSymbols = Collections.emptyList();
 
@@ -61,9 +63,6 @@ final class Keyboard {
         this.listener = listener;
         s = new Style(context);
         candidateBox = new CandidateBox();
-        boolean wide = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        height = s.dp(KeyboardGrid.rowDp(wide));
-        pinyinGrid = new PinyinGrid(height, context.getResources().getDisplayMetrics().density);
         systemNavigationBarHeight = readNavigationBarHeight(context);
         view = new LinearLayout(context) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -126,7 +125,24 @@ final class Keyboard {
         pad.setPadding(inset, inset, inset, s.dp(KeyboardGrid.BOTTOM_DP));
         view.addView(toolbar, MATCH_PARENT, WRAP_CONTENT);
         view.addView(pad, MATCH_PARENT, WRAP_CONTENT);
-        buildExpandedPanel();
+    }
+
+    boolean updateSizes(int portraitDp, int sizeSp) {
+        Resources resources = s.context.getResources();
+        boolean landscape = resources.getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        int nextHeight = s.dp(InputSettings.rowDp(portraitDp, landscape));
+        boolean resize = height != nextHeight || wide != landscape;
+        if (!resize && candidateSp == sizeSp) return false;
+        candidateSp = sizeSp;
+        expandedSp = InputSettings.expandedSp(sizeSp);
+        if (resize) {
+            wide = landscape;
+            height = nextHeight;
+            pinyinGrid = new PinyinGrid(height, resources.getDisplayMetrics().density);
+            if (expandedBody != null) view.removeView(expandedBody);
+            buildExpandedPanel();
+        }
+        return true;
     }
 
     private static int readNavigationBarHeight(Context context) {
@@ -312,7 +328,7 @@ final class Keyboard {
     private void t9(GridBoard board, int n, String abc) {
         FrameLayout key = new FrameLayout(s.context);
         key.setContentDescription(n + " " + abc + (n == 1 ? "，长按输入1" : "，长按滑选字母或数字"));
-        boolean compact = height < s.dp(50);
+        boolean compact = wide;
         keyFace(key, abc, compact ? 14 : 18, Integer.toString(n));
         board.key(key, 1 + (n - 1) % 3, (n - 1) / 3, s.keySurface(), n == 1 ? "分词" : Integer.toString(n));
         if (n != 1) bindStrip(key, SelectionStrip.nine((char) ('0' + n)));
@@ -323,7 +339,7 @@ final class Keyboard {
     }
 
     private void keyFace(FrameLayout key, String text, int size, String hint) {
-        boolean compact = height < s.dp(50);
+        boolean compact = wide;
         int cap = s.dp(KeyboardGrid.hintDp(compact));
         TextView value = fitted(text, size, s.ink());
         value.setPadding(0, cap + s.dp(2), 0, 0);
@@ -341,7 +357,7 @@ final class Keyboard {
     }
 
     private void hint(FrameLayout key, String hint) {
-        boolean compact = height < s.dp(50);
+        boolean compact = wide;
         int cap = s.dp(KeyboardGrid.hintDp(compact));
         TextView digit = fitted(hint, compact ? 10 : 12, s.muted());
         digit.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -451,26 +467,33 @@ final class Keyboard {
         fitLabel(v, 1f);
     }
 
-    private void fitLabel(TextView v, float widthShare) {
+    private Runnable fitLabel(TextView v, float widthShare) {
         v.setSingleLine();
-        if (v.length() == 0) return;
-        // Always measure from the original size so a wider window restores it on API 24 too.
+        // Always measure from the original size so a wider window or shorter label restores it on API 24 too.
         float size = v.getTextSize();
-        float textWidth = v.getPaint().measureText(v.getText().toString()) / widthShare;
+        android.graphics.Paint basePaint = new android.graphics.Paint(v.getPaint());
+        basePaint.setTextSize(size);
         float textHeight;
         if (v.getIncludeFontPadding()) {
-            android.graphics.Paint.FontMetricsInt metrics = v.getPaint().getFontMetricsInt();
+            android.graphics.Paint.FontMetricsInt metrics = basePaint.getFontMetricsInt();
             textHeight = metrics.bottom - metrics.top;
         } else {
-            textHeight = v.getPaint().getFontSpacing();
+            textHeight = basePaint.getFontSpacing();
         }
-        v.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            int w = r - l - v.getCompoundPaddingLeft() - v.getCompoundPaddingRight();
-            int h = b - t - v.getCompoundPaddingTop() - v.getCompoundPaddingBottom();
+        Runnable apply = () -> {
+            String text = v.getText().toString();
+            if (text.isEmpty()) return;
+            int w = v.getWidth() - v.getCompoundPaddingLeft() - v.getCompoundPaddingRight();
+            int h = v.getHeight() - v.getCompoundPaddingTop() - v.getCompoundPaddingBottom();
             if (w <= 2 || h <= 0) return;
+            float textWidth = basePaint.measureText(text) / widthShare;
             int room = v.getIncludeFontPadding() ? h - 2 : h;
-            v.setTextSize(TypedValue.COMPLEX_UNIT_PX, KeyboardGrid.fit(size, textWidth, textHeight, w, room));
-        });
+            float fitted = KeyboardGrid.fit(size, textWidth, textHeight, w, room);
+            if (Math.abs(v.getTextSize() - fitted) > 0.5f)
+                v.setTextSize(TypedValue.COMPLEX_UNIT_PX, fitted);
+        };
+        v.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> apply.run());
+        return apply;
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -554,7 +577,8 @@ final class Keyboard {
         retype = fitted("重输", KeyboardGrid.LABEL_SP, s.ink());
         board.key(retype, 4, 1, s.alt(), "重输");
         board.key(fitted("0", 21, s.ink()), 4, 2, s.keySurface(), "0");
-        pinyinEnter = fitted(enterLabel, KeyboardGrid.LABEL_SP, s.ink());
+        pinyinEnter = s.text(enterLabel, KeyboardGrid.LABEL_SP, s.ink());
+        refitEnter = fitLabel(pinyinEnter, 1f);
         board.key(pinyinEnter, 4, 3, s.alt(), "回车");
         bottomPinyin(board);
     }
@@ -666,7 +690,7 @@ final class Keyboard {
                 String text = EnglishGrid.letter(row, i, upper);
                 String hold = EnglishGrid.hold(row, i);
                 FrameLayout key = new FrameLayout(s.context);
-                keyFace(key, text, height < s.dp(50) ? 16 : 20, hold);
+                keyFace(key, text, wide ? 16 : 20, hold);
                 board.key(key, row, row == 2 ? i + 1 : i, s.keySurface(), text);
                 if (!hold.isEmpty()) bindStrip(key, SelectionStrip.english(text, hold));
             }
@@ -735,6 +759,7 @@ final class Keyboard {
         pad.removeAllViews();
         retype = null;
         pinyinEnter = null;
+        refitEnter = null;
         if (mode == Mode.PINYIN) pinyinLayout();
         else if (mode == Mode.NUMBERS) numbersLayout(phone);
         else if (mode == Mode.LETTERS) lettersLayout(chinese, upper, shiftLocked);
@@ -743,8 +768,10 @@ final class Keyboard {
 
     void setEnterLabel(String label) {
         enterLabel = label == null || label.isEmpty() ? "回车" : label;
-        if (pinyinEnter != null && !enterLabel.contentEquals(pinyinEnter.getText()))
+        if (pinyinEnter != null && !enterLabel.contentEquals(pinyinEnter.getText())) {
             pinyinEnter.setText(enterLabel);
+            if (refitEnter != null) refitEnter.run();
+        }
     }
 
     private LinearLayout strip(LinearLayout parent) {
@@ -974,7 +1001,7 @@ final class Keyboard {
         toolBody.setPadding(s.dp(3), pad.getPaddingTop(), s.dp(3), pad.getPaddingBottom());
         LinearLayout main = row(toolBody, 3 * height);
         FrameLayout left = new FrameLayout(s.context);
-        main.addView(left, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        main.addView(left, new LinearLayout.LayoutParams(0, MATCH_PARENT, 20));
         FrameLayout disk = new FrameLayout(s.context) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int diameter = Math.min(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
@@ -1002,10 +1029,10 @@ final class Keyboard {
         disk.addView(selectionToggle, new FrameLayout.LayoutParams(0, 0, Gravity.CENTER));
 
         LinearLayout right = column();
-        main.addView(right, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        main.addView(right, new LinearLayout.LayoutParams(0, MATCH_PARENT, 14));
         LinearLayout first = row(right, height);
         editButton(first, "粘贴");
-        item(first, eraseKey("选择/退格"), 1, s.alt(), "选择/退格");
+        item(first, eraseKey("选择/退格"), 1, s.accent(), "选择/退格");
         LinearLayout second = row(right, height);
         copyButton = editButton(second, "复制");
         editButton(second, "剪贴板");
@@ -1013,8 +1040,9 @@ final class Keyboard {
         cutButton = editButton(third, "剪切");
         editButton(third, "空格");
         LinearLayout bottom = row(toolBody, height);
-        for (String action : new String[]{"开头", "句首", "句尾", "结尾", "全选", "回车"})
-            editButton(bottom, action);
+        String[] bottomActions = new String[]{"开头", "句首", "句尾", "结尾", "全选", "回车"};
+        for (int i = 0; i < bottomActions.length; i++)
+            editButton(bottom, bottomActions[i], i < 4 ? 5 : 7, i == 5);
     }
 
     private void direction(FrameLayout disk, String action, int gravity, int angle) {
@@ -1032,8 +1060,12 @@ final class Keyboard {
     }
 
     private TextView editButton(LinearLayout row, String action) {
-        TextView button = fitted(action, 16, s.ink());
-        item(row, button, 1, s.keySurface(), "选择/" + action);
+        return editButton(row, action, 1, false);
+    }
+
+    private TextView editButton(LinearLayout row, String action, float weight, boolean accent) {
+        TextView button = fitted(action, 16, accent ? s.onAccent() : s.ink());
+        item(row, button, weight, accent ? s.accent() : s.keySurface(), "选择/" + action);
         return button;
     }
 
@@ -1063,14 +1095,23 @@ final class Keyboard {
         label(overview, "功能速览", 16, s.accent(), "功能速览", Gravity.CENTER_VERTICAL);
         LinearLayout clear = row(toolBody, height);
         for (String action : new String[]{"清除剪贴板历史", "清除最近符号"}) {
-            TextView button = label(clear, action, 15, s.accent(), null, Gravity.CENTER_VERTICAL);
+            TextView button = menuAction(clear, action, s.accent(), 1f, null);
             button.setOnClickListener(v -> {
                 toolBody.removeAllViews();
                 LinearLayout confirm = row(toolBody, height);
-                label(confirm, "取消", 15, s.ink(), "工具返回", Gravity.CENTER_VERTICAL);
-                label(confirm, "确认" + action, 15, s.accent(), action, Gravity.CENTER_VERTICAL);
+                menuAction(confirm, "取消", s.ink(), 1f, "工具返回");
+                menuAction(confirm, "确认" + action, s.accent(), 2f, action);
             });
         }
+    }
+
+    private TextView menuAction(LinearLayout r, String title, int color, float weight, String action) {
+        TextView v = fitted(title, 15, color);
+        v.setPadding(s.dp(8), 0, s.dp(8), 0);
+        v.setBackground(s.key(0, 9));
+        if (action != null) v.setOnClickListener(button -> listener.key(action));
+        r.addView(v, new LinearLayout.LayoutParams(0, MATCH_PARENT, weight));
+        return v;
     }
 
     void showOverview() {
@@ -1118,10 +1159,11 @@ final class Keyboard {
     }
 
     void bar(Mode mode, Composition c, String[] words, ExpandedCandidates more,
-             boolean loading, boolean failed, String[] suggestions, boolean toolsAllowed, List<String> pins) {
+             boolean loading, boolean failed, String[] suggestions, boolean toolsAllowed, List<String> pins,
+             FrequencyRanking ranking) {
         boolean same = !c.empty() && c.isLiteral() == barLiteral && c.input().equals(barInput);
         if (same && touching) {
-            pendingBar = () -> bar(mode, c, words, more, loading, failed, suggestions, toolsAllowed, pins);
+            pendingBar = () -> bar(mode, c, words, more, loading, failed, suggestions, toolsAllowed, pins, ranking);
             return;
         }
         pendingBar = null;
@@ -1164,8 +1206,6 @@ final class Keyboard {
                 LinearLayout list = strip(top);
                 for (String suffix : suggestions)
                     label(list, suffix, 21, s.ink(), "联想/" + suffix, Gravity.CENTER_VERTICAL);
-                label(top, "切换", 15, s.accent(), "切换", Gravity.CENTER_VERTICAL)
-                        .setContentDescription("切换输入法");
                 return;
             }
             top.setBackgroundColor(s.panel());
@@ -1247,7 +1287,8 @@ final class Keyboard {
                 String word = item.word;
                 boolean first = !highlighted && visibleWords.length > 0 && word.equals(visibleWords[0]);
                 highlighted |= first;
-                TextView v = s.text(word, 20, first ? s.accent() : s.ink());
+                TextView v = s.text(word, expandedSp, first ? s.accent() : s.ink());
+                v.setSingleLine();
                 v.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 v.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
                 v.setBackground(s.key(0, 9));
@@ -1255,8 +1296,8 @@ final class Keyboard {
                 int pad = s.dp(kind == CandidateBox.Kind.SINGLE ? 2 : 12);
                 v.setPadding(pad, 0, pad, 0);
                 v.setOnClickListener(button -> listener.key(item.action()));
-                bindPin(v, word, pins);
-                fitRow(v, line);
+                bindPin(v, word, pins, ranking);
+                guardBounds(v);
                 flow.add(v, item.startsGroup(previous), kind);
                 previous = item;
             }
@@ -1267,11 +1308,11 @@ final class Keyboard {
             if (visibleWords.length == 0 && !status.isEmpty())
                 fitRow(label(list, status, 15, s.muted(), null, Gravity.TOP), line);
             for (int i = 0; i < visibleWords.length; i++) {
-                TextView v = label(list, visibleWords[i], 22, i == 0 ? s.accent() : s.ink(),
+                TextView v = label(list, visibleWords[i], candidateSp, i == 0 ? s.accent() : s.ink(),
                         "词/" + visibleWords[i], Gravity.TOP);
-                if (!barLiteral) bindPin(v, visibleWords[i], pins);
+                if (!barLiteral) bindPin(v, visibleWords[i], pins, ranking);
                 else v.setOnLongClickListener(button -> true); // Do not pin or turn a hold into a tap.
-                fitRow(v, line);
+                guardBounds(v);
             }
         }
     }
@@ -1316,8 +1357,9 @@ final class Keyboard {
         return true;
     }
 
-    private void bindPin(TextView view, String word, List<String> pins) {
+    private void bindPin(TextView view, String word, List<String> pins, FrequencyRanking ranking) {
         boolean pinned = pins.contains(word);
+        boolean canPin = ranking == null || !ranking.learnedEnglish(word);
         if (pinned) view.setText("★" + word);
         view.setContentDescription(word + (pinned ? "，已置顶" : "") + "，长按打开候选菜单");
         view.setOnLongClickListener(v -> {
@@ -1325,7 +1367,8 @@ final class Keyboard {
             if (barLoading || barInput == null) return true;
             String code = barInput;
             PopupMenu menu = new PopupMenu(s.context, v);
-            menu.getMenu().add(0, 1, 0, pinned ? "取消置顶" : "置顶");
+            if (canPin)
+                menu.getMenu().add(0, 1, 0, pinned ? "取消置顶" : "置顶");
             menu.getMenu().add(0, 2, 1, "隐藏此词");
             menu.setOnMenuItemClickListener(item -> {
                 if (menu == candidateMenu && code.equals(barInput) && !barLoading) {

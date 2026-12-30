@@ -36,8 +36,7 @@ final class CorrectionServiceChecks {
         ime.onCreateInputView();
         if (!Rime.open(root, true)) throw new AssertionError("真实服务测试引擎启动失败");
         int cases = 0;
-        List<String> frozen = Files.readAllLines(Path.of("tests/candidates-0.1.37.sha256"));
-        // Frozen on 0.1.36 before any personal fixtures. Include all folded words and ordered groups.
+        List<String> frozen = Files.readAllLines(Path.of("tests/candidates-0.1.50.sha256"));
         java.security.MessageDigest baseline = java.security.MessageDigest.getInstance("SHA-256");
         for (String line : Files.readAllLines(Path.of("tests/accuracy-0.1.34.tsv"))) {
             String[] fields = line.split("\t");
@@ -55,7 +54,7 @@ final class CorrectionServiceChecks {
                     && Keyboard.expandedWords.get(0).equals(Keyboard.shown[0])
                     && Keyboard.expandedItems.stream().map(CandidatePanel.Item::action).distinct().count()
                     == Keyboard.expandedItems.size(),
-                    "关闭学习逐条对照 0.1.37 折叠和原分组，展开首选、限量与消费去重 #" + (cases + 1));
+                    "关闭学习逐条对照 0.1.50 折叠和原分组，展开首选、限量与消费去重 #" + (cases + 1));
             baseline.update((folded + "\n" + Keyboard.more.groups + "\n")
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
             tap("候选切换");
@@ -65,8 +64,8 @@ final class CorrectionServiceChecks {
         }
         check(cases == 254, "全 254 条打对样本真实候选与空格上屏逐条符合 0.1.34 首选");
         check(HexFormat.of().formatHex(baseline.digest())
-                .equals("d276c2c09e59288b1a6237ee61fa5d1395166f1bdd088d2bd5b4f4c29b472464"),
-                "全 254 条短串折叠及展开各组完整候选与 0.1.36 顺序一致");
+                .equals("3e5847e6c030caccf0d0552d004dca8a2e7333c966e170c1de68ea3cdd473f44"),
+                "全 254 条短串折叠及展开各组完整候选与 0.1.50 成语词库顺序一致");
 
         for (String row : new String[]{
                 "746946 拼音 拼音", "64426 你好 你好", "9426924 现在 现在",
@@ -131,11 +130,14 @@ final class CorrectionServiceChecks {
         }
         FrequencyChecks.run();
         Build058Checks.run();
+        Build059Checks.run();
+        Build060Checks.run();
         Build054Checks.run();
         Build055Checks.run();
         Build056Checks.run();
         PersonalWordChecks.run();
         LongInputChecks.run();
+        Build061Checks.run();
         Rime.closeSession();
         ime.onDestroy();
     }

@@ -48,6 +48,44 @@ final class CorrectionChecks {
                     code + " 展开尾组去重、常用字、限量及整串消费");
         }
         boundaries(c);
+        longInsertions(c);
+    }
+
+    private static void longInsertions(Composition composition) {
+        for (String row : new String[]{"5426844664936 简体中文", "24269465464264 变形金刚",
+                "334242694664926 非常重要", "9426442634269464 香港电影", "2436452654264 成交量"}) {
+            String[] fields = row.split(" ");
+            type(composition, fields[0]);
+            String[] primary = composition.filterCandidates(Rime.lookup(composition.input()));
+            ExpandedCandidates more = ExpandedCandidates.supplement(composition, primary, Rime::lookup);
+            int index = Arrays.asList(more.corrections).indexOf(fields[1]);
+            check(index >= 0 && index < 5 && more.edits[index] == Corrections.Edit.INSERT
+                    && (!more.promote || !more.corrections[0].equals(fields[1]))
+                    && fields[0].equals(composition.input()) && more.extraEnds.get(fields[1]) == fields[0].length(),
+                    fields[0] + " 长码漏一键找回" + fields[1] + "，容错前五、保留原码和消费位置");
+        }
+        String full = "54268494664936";
+        for (int offset : new int[]{0, 6, full.length() - 1}) {
+            String shortened = full.substring(0, offset) + full.substring(offset + 1);
+            type(composition, shortened);
+            List<String> inserted = new ArrayList<>();
+            Corrections result = composition.correct(Collections.emptySet(), variant -> {
+                if (variant.length() == full.length()) inserted.add(variant);
+                return variant.equals(full) ? new String[]{"简体中文", "简体中文", "简体"} : Associations.EMPTY;
+            });
+            check(inserted.equals(Collections.singletonList(full)) && result.queries <= Corrections.MAX_QUERIES
+                    && Arrays.equals(result.words, new String[]{"简体中文"}) && !result.promote(composition, "简体")
+                    && shortened.equals(composition.input()), "长码仅查词库全码、整词去重且不露头，漏位 " + offset);
+        }
+        type(composition, "542684'4664936");
+        Corrections split = composition.correct(Collections.emptySet(), Rime::lookup);
+        check(Arrays.asList(split.words).contains("简体中文") && composition.input().equals("542684'4664936"),
+                "手动分词后漏打长词首键保持分隔符");
+        type(composition, "5426844664936");
+        check(composition.correct(Collections.emptySet(), variant -> variant.equals(full) ? null : Associations.EMPTY) == null,
+                "长码补位查询过期丢弃整批");
+        check(composition.correct(Collections.singleton("简体中文"), variant -> variant.equals(full)
+                ? new String[]{"简体中文"} : Associations.EMPTY).words.length == 0, "长码补位不重复已有精确候选");
     }
 
     private static void boundaries(Composition c) {
@@ -112,7 +150,7 @@ final class CorrectionChecks {
                     && calls.get(2 * n - 1).startsWith("32")
                     && calls.stream().anyMatch(k -> k.length() == n + 1) == (n == 12)
                     && calls.size() == new HashSet<>(calls).size() && original.equals(c.input()),
-                    n + " 位按删位、换位、邻键、插入截断，超过 12 位不插入，按档限次");
+                    n + " 位按删位、换位、邻键、插入截断，超过 12 位无词库全码不插入，按档限次");
         }
         for (int n : new int[]{25, 32, 33, 48, 49, 64, 96}) {
             String original = "62".repeat(48).substring(0, n);

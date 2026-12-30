@@ -9,4 +9,4 @@ source tests/host-rime.sh
   app/src/app/jiugong/ime/{Rime,Associations,Composition,Corrections,InitialFallback,ExpandedCandidates}.java tests/AccuracyTest.java
 LD_LIBRARY_PATH="$lib" "$jdk/bin/java" -XX:-UsePerfData -Dfile.encoding=UTF-8 \
   -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Djava.library.path="$out" -cp "$out" \
-  app.jiugong.ime.AccuracyTest "$case_dir" tests/accuracy-data.tsv tests/accuracy-0.1.34.tsv
+  app.jiugong.ime.AccuracyTest "$case_dir" tests/accuracy-expanded.tsv tests/accuracy-0.1.34.tsv

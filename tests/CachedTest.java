@@ -12,10 +12,14 @@ public final class CachedTest {
         Path other = Files.createTempDirectory(root, "switch-");
         RimeDeployment data = new RimeDeployment(other.toFile());
         data.begin();
-        for (String file : List.of("default.yaml", "jiugong.schema.yaml", "pinyin_simp.dict.yaml"))
+        for (String file : List.of("default.yaml", "jiugong.schema.yaml"))
             Files.copy(root.resolve(file), other.resolve(file));
+        Path dictionary = other.resolve("pinyin_simp.dict.yaml");
+        Files.copy(Path.of("engine/data/pinyin_simp.dict.yaml"), dictionary);
         EngineTest.check(Rime.open(other.toString(), true) && data.complete() && Rime.lookup("64").length > 0,
                 "重复打开切换根目录，在新目录生成全部编译产物并查询");
+        EngineTest.check(!Arrays.asList(Rime.lookup("a'mao'a'gou")).contains("阿猫阿狗"),
+                "升级前原始词库编译缓存不含补表样本");
         EngineTest.check(Rime.open(root.toString(), false) && Rime.lookup("64").length > 0,
                 "切回缓存目录可正常查询");
         Rime.closeSession();
@@ -24,14 +28,23 @@ public final class CachedTest {
         EngineTest.check(data.needsDeploy(), "编译完整但没有标记需重部署");
         Files.createFile(marker);
         EngineTest.check(data.needsDeploy(), "旧版空标记需重部署");
+        Files.writeString(marker, "rime-assets-1");
+        EngineTest.check(data.complete() && data.needsDeploy(), "真实旧词库完整缓存和版本 1 标记触发重部署");
         data.begin();
         EngineTest.check(!Files.exists(marker) && !data.complete() && data.needsDeploy(),
                 "重部署先使旧标记和编译缓存失效，中断可重试");
+        Files.copy(root.resolve("pinyin_simp.dict.yaml"), dictionary, StandardCopyOption.REPLACE_EXISTING);
         EngineTest.check(Rime.open(other.toString(), true) && data.complete() && Rime.lookup("64").length > 0,
                 "旧版升级重新编译成功");
+        EngineTest.check(Arrays.asList(Rime.lookup("a'mao'a'gou")).contains("阿猫阿狗"), "同目录升级后完整拼音可查成语");
         Rime.closeSession();
         data.markReady();
+        EngineTest.check(!data.needsDeploy() && Rime.open(other.toString(), false)
+                && Arrays.asList(Rime.lookup("a'mao'a'gou")).contains("阿猫阿狗"), "复用版本 2 现有缓存仍可查成语");
+        Rime.closeSession();
         String version = Files.readString(marker);
+        EngineTest.check("rime-assets-2".equals(version) && RimeDeployment.needsDeploy("rime-assets-1", true),
+                "成语词库部署标记升至 2，旧版即使缓存完整仍重部署");
         EngineTest.check(!version.isEmpty() && !data.needsDeploy()
                 && !RimeDeployment.needsDeploy(version, true) && RimeDeployment.needsDeploy(version, false),
                 "版本写入后完整缓存可复用，缺产物仍需重部署");

@@ -145,7 +145,7 @@ final class PersonalWords {
         // Generated readings stay editable. Only the next explicit save persists them.
         if (preview) return new Result(Status.PREVIEW, reading);
         Entry next = new Entry(word, reading);
-        if (index < 0) rows.add(0, next);
+        if (index < 0 || index >= rows.size()) rows.add(0, next);
         else rows.set(index, next);
         write(store.edit(), WORDS, rows);
         return new Result(Status.SAVED, reading);
@@ -194,10 +194,7 @@ final class PersonalWords {
         }
     }
 
-    Matches match(Composition c, boolean ordinary) {
-        Matches result = new Matches();
-        if (c.empty() || c.isLiteral()) return result;
-        String code = c.input();
+    Set<String> hiddenFor(String code) {
         String value = store.getString(HIDDEN, "");
         if (!value.equals(indexedHidden)) {
             hidden.clear();
@@ -205,7 +202,14 @@ final class PersonalWords {
                 hidden.computeIfAbsent(row.reading, k -> new HashSet<>()).add(row.word);
             indexedHidden = value;
         }
-        result.excluded = hidden.getOrDefault(code, Collections.emptySet());
+        return hidden.getOrDefault(code, Collections.emptySet());
+    }
+
+    Matches match(Composition c, boolean ordinary) {
+        Matches result = new Matches();
+        if (c.empty() || c.isLiteral()) return result;
+        String code = c.input();
+        result.excluded = hiddenFor(code);
         if (!ordinary || c.lockedCount() != 0) return result;
         index(c);
         String digits = code.replace("'", "");

@@ -11,6 +11,7 @@ final class WordFrequency {
     static final String ENABLED = "learn_frequency";
     static final int LIMIT = 5000;
     private static final Pattern VALID = Pattern.compile("[一-鿿]{1,6}\\t[a-z]{1,6}( [a-z]{1,6}){0,5}");
+    private static final Pattern ENGLISH = Pattern.compile("[a-z]{2,32}");
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "frequency-writer");
         thread.setDaemon(true);
@@ -33,7 +34,7 @@ final class WordFrequency {
 
     WordFrequency(File directory) {
         file = new AtomicFile(new File(directory, "frequency.bin"));
-        // Each record is one modified UTF-8 pair and an int, at most 66 bytes.
+        // Same UTF key + int format. Chinese keys have a tab and reading, English keys only the word.
         try (FileInputStream stream = file.openRead();
              DataInputStream data = new DataInputStream(new BufferedInputStream(stream))) {
             while (data.available() > 0) {
@@ -47,8 +48,20 @@ final class WordFrequency {
         }
     }
 
+    static boolean isEnglish(String text) {
+        return text != null && ENGLISH.matcher(text).matches();
+    }
+
+    static String englishDigits(String word) {
+        StringBuilder code = new StringBuilder(word.length());
+        for (int i = 0; i < word.length(); i++) code.append(InitialFallback.keyOf(word.charAt(i)));
+        return code.toString();
+    }
+
     private static boolean valid(String key) {
-        if (key == null || !VALID.matcher(key).matches()) return false;
+        if (key == null) return false;
+        if (key.indexOf('\t') < 0) return isEnglish(key);
+        if (!VALID.matcher(key).matches()) return false;
         int syllables = 1;
         for (int i = 0; i < key.length(); i++) if (key.charAt(i) == ' ') syllables++;
         return syllables == key.indexOf('\t');
@@ -63,9 +76,18 @@ final class WordFrequency {
         Entry(String key, int count) {
             this.key = key;
             int split = key.indexOf('\t');
-            word = key.substring(0, split);
-            reading = key.substring(split + 1);
+            word = split < 0 ? key : key.substring(0, split);
+            reading = split < 0 ? "" : key.substring(split + 1);
             this.count = count;
+        }
+
+        boolean english() { return reading.isEmpty(); }
+
+        String digits(Composition c) {
+            if (english()) return englishDigits(word);
+            StringBuilder code = new StringBuilder();
+            for (String syllable : reading.split(" ")) code.append(c.digitsFor(syllable));
+            return code.toString();
         }
     }
 
@@ -83,9 +105,7 @@ final class WordFrequency {
             for (Map.Entry<String, Integer> row : counts.entrySet()) {
                 if (row.getValue() < 3) continue;
                 Entry entry = new Entry(row.getKey(), row.getValue());
-                StringBuilder code = new StringBuilder();
-                for (String syllable : entry.reading.split(" ")) code.append(c.digitsFor(syllable));
-                byDigits.computeIfAbsent(code.toString(), k -> new ArrayList<>()).add(entry);
+                byDigits.computeIfAbsent(entry.digits(c), k -> new ArrayList<>()).add(entry);
             }
         }
         String digits = c.digits();

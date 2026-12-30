@@ -7,6 +7,7 @@ import java.util.function.Function;
 final class Corrections {
     private static final String[] ADJACENT = {"35", "26", "57", "2468", "359", "48", "579", "68"};
     static final int MAX_QUERIES = 128;
+    static final int OPEN_INSERT_LIMIT = 12;
     private static final int LIMIT = 16;
 
     enum Edit {
@@ -91,7 +92,8 @@ final class Corrections {
         return original == 0 || weight >= 32L * original;
     }
 
-    private static Map<String, Edit> variants(String code, int digits) {
+    private static Map<String, Edit> variants(Composition source, int digits) {
+        String code = source.input();
         Map<String, Edit> result = new LinkedHashMap<>();
         int n = code.length();
         if (digits >= 2) {
@@ -112,11 +114,15 @@ final class Corrections {
             for (int j = 0; j < neighbours.length(); j++)
                 result.put(code.substring(0, i) + neighbours.charAt(j) + code.substring(i + 1), Edit.NEIGHBOUR);
         }
-        if (digits >= 2 && digits <= 12) {
+        Set<String> longer = source.longerWordCodes();
+        if (digits >= 2 && (digits <= OPEN_INSERT_LIMIT || !longer.isEmpty())) {
             // Gaps on either side of a separator belong to different syllables.
             for (int i = 0; i <= n; i++)
-                for (char key = '2'; key <= '9'; key++)
-                    result.put(code.substring(0, i) + key + code.substring(i), Edit.INSERT);
+                for (char key = '2'; key <= '9'; key++) {
+                    String variant = code.substring(0, i) + key + code.substring(i);
+                    if (digits <= OPEN_INSERT_LIMIT || longer.contains(variant.replace("'", "")))
+                        result.put(variant, Edit.INSERT);
+                }
         }
         return result;
     }
@@ -128,7 +134,7 @@ final class Corrections {
         if (digits > 24) return result;
         int budget = digits <= 16 ? MAX_QUERIES : 48;
         Composition trial = new Composition(source);
-        Map<String, Edit> variants = variants(source.input(), digits);
+        Map<String, Edit> variants = variants(source, digits);
         result.variants = variants.size();
         Map<String, Hit> hits = new LinkedHashMap<>();
         for (Map.Entry<String, Edit> variant : variants.entrySet()) {
@@ -145,7 +151,8 @@ final class Corrections {
                 Hit previous = hits.get(word);
                 if (previous != null && previous.penalty <= edit.penalty) continue;
                 if (exact.contains(word) || !trial.commonHan(word)) continue;
-                int missing = trial.correctionCompletion(word);
+                int missing = edit == Edit.INSERT && digits > OPEN_INSERT_LIMIT
+                        ? (trial.fullWord(word) ? 0 : -1) : trial.correctionCompletion(word);
                 if (missing < 0) continue;
                 // A short prefix and a single character each have many high-frequency
                 // alternatives. Charge these ambiguous matches in every edit class.

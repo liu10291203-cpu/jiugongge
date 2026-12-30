@@ -3,6 +3,7 @@ package app.jiugong.ime;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import static android.text.InputType.*;
@@ -124,6 +125,13 @@ final class Keyboard {
     void clear() { activeTool=null; panel=null; tools=false; repeat.stop(); raw=""; shown=new String[0]; suggestions=new String[0]; display=""; syllables=new java.util.ArrayList<>(); box.clear(); locks=0; allLocked=false; enterLabel="回车"; }
     static boolean uppercase, locked;
     static boolean phone;
+    static int rowHeight, candidateSize;
+    boolean updateSizes(int height, int size) {
+        boolean changed = rowHeight != height || candidateSize != size;
+        rowHeight = height;
+        candidateSize = size;
+        return changed;
+    }
     static java.util.List<String> recent;
     void stopTouch() { repeat.stop(); }
     static java.util.List<String> pins;
@@ -139,7 +147,8 @@ final class Keyboard {
     void toggleCandidates() { box.toggle(); }
     boolean expanded() { return box.expanded(); }
     void bar(JiugongService.Mode m, Composition c, String[] words, ExpandedCandidates expanded,
-             boolean loading, boolean failed, String[] next, boolean available, java.util.List<String> marked) {
+             boolean loading, boolean failed, String[] next, boolean available, java.util.List<String> marked,
+             FrequencyRanking ranking) {
         pins = marked;
         if (activeTool != null) repeat.stop();
         activeTool = null;
@@ -297,7 +306,7 @@ public final class ServiceTest {
         EngineWorker.deliver("这","喆");
         EngineWorker.deliverMore(k -> new String[]{"喆"});
         tap("词/喆");
-        check(ime.text.length() == 0 && Arrays.equals(Keyboard.shown, new String[]{"这"}),
+        check(ime.text.length() == 0 && Arrays.equals(Keyboard.shown, new String[]{"这", "月黑风高", "一狠二狠", "问官答花"}),
                 "折叠候选不能点选兜底的喆");
         tap("候选切换","词/喆");
         check("喆".contentEquals(ime.text) && "4".equals(EngineWorker.input) && Keyboard.box.expanded(),
@@ -1082,7 +1091,8 @@ public final class ServiceTest {
                 "兜底退格删去一位，首位选择保留，顶部与字数同步");
         tap("退格");
         EngineWorker.deliver();
-        check("5555".equals(Keyboard.raw) && "j'j'j'l".equals(Keyboard.display) && Keyboard.shown.length == 7
+        check("5555".equals(Keyboard.raw) && "j'j'j'l".equals(Keyboard.display) && Keyboard.shown.length == 14
+                && Arrays.asList(Keyboard.shown).contains("将计就计")
                 && "基金经理".equals(Keyboard.shown[0]) && Keyboard.syllables.equals(Arrays.asList("j","k","l")),
                 "退到四位自动退出兜底，恢复真实简拼列表和顶部");
         tap("5");
@@ -1411,6 +1421,22 @@ public final class ServiceTest {
         check(new LocalTexts.History(clips).size() == 1 && Keyboard.recent.size() == 1, "普通框可见会话收录两类本地记录");
         int writes = symbols.writes;
         reads = ime.clipboard.reads;
+        EditorInfo search = new EditorInfo();
+        search.inputType = TYPE_CLASS_TEXT;
+        search.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+        search.privateImeOptions = "app.jiugong.ime.learnedSearch";
+        ime.onStartInput(search, false);
+        ime.onStartInputView(search, false);
+        ime.onWindowShown();
+        int beforeSearch = ime.text.length();
+        tap("符号", "符号/！");
+        check(ime.text.length() == beforeSearch + 1 && symbols.writes == writes
+                && RecentSymbols.load(symbols).equals(List.of("+")), "已学词搜索可输入符号但不写最近使用");
+        ime.clipboard.copy("b", false);
+        check(ime.clipboard.listener == null && ime.clipboard.reads == reads
+                && new LocalTexts.History(clips).size() == 1, "已学词搜索不补收或监听剪贴板");
+        tap("6", "4");
+        check("64".equals(Keyboard.raw), "已学词搜索保留九键中文输入");
         for (int type : new int[]{TYPE_CLASS_NUMBER, TYPE_CLASS_PHONE, TYPE_CLASS_DATETIME,
                 TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_WEB_PASSWORD, TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD,
                 TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_URI,
@@ -1426,6 +1452,7 @@ public final class ServiceTest {
                     && new LocalTexts.History(clips).size() == 1, "直输符号仅上屏，不改本地记录 " + type);
         }
         fresh();
+        check(ime.clipboard.listener != null, "离开已学词搜索后普通输入框恢复原有监听");
         ime.onFinishInputView(false);
         check(ime.clipboard.listener == null, "结束视图暂停监听");
         EditorInfo info = new EditorInfo();

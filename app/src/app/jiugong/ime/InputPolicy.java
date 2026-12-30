@@ -3,6 +3,8 @@ package app.jiugong.ime;
 import static android.text.InputType.*;
 
 final class InputPolicy {
+    static final String LEARNED_SEARCH = "app.jiugong.ime.learnedSearch";
+
     static boolean phone(int type) { return (type & TYPE_MASK_CLASS) == TYPE_CLASS_PHONE; }
 
     static boolean numeric(int type) {

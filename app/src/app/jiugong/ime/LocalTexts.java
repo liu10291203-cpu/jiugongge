@@ -100,10 +100,15 @@ final class LocalTexts {
         }
 
         void toggle(int i) {
+            if (i < 0 || i >= items.size()) return;
             Entry old = items.remove(i);
             insert(new Entry(old.text, !old.pinned));
         }
-        void delete(int i) { items.remove(i); save(); }
+        void delete(int i) {
+            if (i < 0 || i >= items.size()) return;
+            items.remove(i);
+            save();
+        }
         void clear() { items.clear(); save(); }
 
         private void save() {
@@ -144,12 +149,16 @@ final class LocalTexts {
             return true;
         }
         boolean edit(int i, String text) {
-            if (!validPhrase(text)) return false;
+            if (i < 0 || i >= items.size() || !validPhrase(text)) return false;
             items.set(i, text);
             save();
             return true;
         }
-        void delete(int i) { items.remove(i); save(); }
+        void delete(int i) {
+            if (i < 0 || i >= items.size()) return;
+            items.remove(i);
+            save();
+        }
 
         private void save() {
             SharedPreferences.Editor edit = store.edit().clear().putInt("count", size());

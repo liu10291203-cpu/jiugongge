@@ -23,7 +23,9 @@ final class Build058Checks {
         }
         check(Keyboard.allLocked && Keyboard.locks == 26, "26 个字母逐位可选，各消费原码一键");
         confirm(alphabet, "逐个选单字母无需词典或候选，回车原样输入");
-        check(data.size() == 0, "纯字母和首选「这是」不产生词频");
+        check(data.count(alphabet) == 1 && data.count("token") == 2 && data.count("这是\tzhe shi") == 0,
+                "回车只学实际字母段，点首选「这是」不计");
+        data.clear();
         remaining(data);
         actions();
         data.clear();
@@ -84,7 +86,7 @@ final class Build058Checks {
         confirm("nihao", "重试确认只提交一次");
     }
 
-    private static void choose(String value) {
+    static void choose(String value) {
         if (Keyboard.allLocked || !Keyboard.syllables.contains(value))
             throw new AssertionError("左列没有可选的 " + value + " " + Keyboard.syllables);
         tap("音/" + value);
@@ -130,8 +132,9 @@ final class Build058Checks {
         finishLookup();
         confirm("米hao", "退格重输再选汉字，回车只取未消费的 hao");
         tap("退格");
-        check("米ha".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.size() == 1
-                && data.count("米\tmi") == 1, "字母不学整词、不重复记米、不恢复选字");
+        check("米ha".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.size() == 2
+                && data.count("米\tmi") == 1 && data.count("hao") == 1,
+                "回车独立记余段 hao，不学混合词、不重复记米、不恢复选字");
         enter("64'426");
         tap("音/ni", "音/hao", "退格", "音/gao");
         confirm("nigao", "退格解锁重选只保留新音节");

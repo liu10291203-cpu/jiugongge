@@ -481,8 +481,8 @@ public final class EngineTest {
                     "f64ec4c54ea4cc02c4bfde1c24356a4ff199eebf9c0a6194913efeda91a027b2"},
             {"64", "ni", "你", "bd1f408abf4dc0983aa15b36f7c4fade4a75a89d847316f6343219e20723f00e",
                     "fd6138af8f4e3020faeebcae243b877fc8c52d822ede3eda61dc6606904adc69"},
-            {"6442", "ni'ha", "你哈", "31a793f7f44de09701e7d1ba6d15126521e42030e164a281d4385a62dfdeb46d",
-                    "1e0b7a36e851b6fbde6acc072622963d6df68de37fa56805f6ba7260513309b3"},
+            {"6442", "ni'ha", "你哈", "dc1c27f18f3b6778f31ba07ba170c3f2de7e73922366ba652fb28d007963290a",
+                    "87ee51c3118d315d97dece524b32c49c8333ec7281de2f34909c5c5bf49bc2b5"},
             {"64426", "ni'hao", "你好", "82fc46e4a7c688a0580d03b83e06a92be5506a73a131a9378ac7007b9c07fbcf",
                     "a620111fbb77182a9f6c1f821d151eedc355db7fb10e1d77f8a42360163acef4"}
         }) {
@@ -539,8 +539,8 @@ public final class EngineTest {
              "e4abc1f5d252775d149453bcf1d67d0029cb48ac95fcc5e4bae32b3eb17154ae",
              "9e2af59faf75ea22fe93cbd4bd4e7110f36d9189889b5258f26912fddc703ec9"},
             {"64748696426", "n ni ni's ni'si mi'shu ni'shuo ni'shuo'w ni'shuo'wo ni'shuo'wo'h ni'shuo'wo'ha ni'shuo'wo'hao",
-             "73bcfddb42fa2b37385383f96de73d4204acd7f38c7785f74d950e4268c0d181",
-             "452189bf55cfb7504a43f9413ae59d6a6eb9a5907080339ef7ebe0821aa0895b"},
+             "c78a76b6b01801424fe12dfca45fa105c7b2d66ad26fcc497b5ae838ea3eaee4",
+             "33f3a8dc3f30e08e3e63b66302f2192d430dd22fa5468fe0d9d6697e275b1be7"},
             // At key ten 0.1.30 left the last digit unread after can'kao'zhe.
             {"22652694343", "a ba ban bao'k ban'ka can'kao can'kao'w can'kao'yi can'kao'zhe can'kao'zhe'h' can'kao'zhe'ge",
              "a435ddeeac2236b10a610a0cdf418e21616c9169897a4e3e1451c68cde2d4a6f",
@@ -613,8 +613,8 @@ public final class EngineTest {
                     "8cce980aece1d8caf7e8d6a276f631824654f2b70e4fd567126b9c98aa82ba1e"},
             {"64", "你", "ni", "bd1f408abf4dc0983aa15b36f7c4fade4a75a89d847316f6343219e20723f00e",
                     "fd6138af8f4e3020faeebcae243b877fc8c52d822ede3eda61dc6606904adc69"},
-            {"5555", "基金经理", "j'j'j'l", "bf3b591242e59581b2264f73ac3dc7d2545cc0efed175580af3177b234a30514",
-                    "bf3b591242e59581b2264f73ac3dc7d2545cc0efed175580af3177b234a30514"},
+            {"5555", "基金经理", "j'j'j'l", "a28de29fe270f6935ac0b3e5e6218e0d11f8026e80f4a4d309c00279566d5ad7",
+                    "a28de29fe270f6935ac0b3e5e6218e0d11f8026e80f4a4d309c00279566d5ad7"},
             {"776946", "拼音", "q'po'xin", "ec02fb8c0e1b7b74d0034b09f886b689219c68138805a3d2b6b3bbb6bcc88637",
                     "df6ec9b5bc34daafc48be3c8030dad96e62dcb1578d868db60992d959f66ee64"}
         }) {
@@ -737,6 +737,7 @@ public final class EngineTest {
         c.clear();
         check(c.input().isEmpty() && c.options().isEmpty() && !c.backspace(), "清空和空串退格");
         check(Rime.open(root.toString(), true), "首次部署并打开方案");
+        check(Arrays.asList(Rime.lookup("a'mao'a'gou")).contains("阿猫阿狗"), "成语补表可通过完整拼音查到阿猫阿狗");
         for (String[] sample : new String[][]{{"64","你好"}, {"94","中国"}, {"75","手机"}, {"99","谢谢"},
                 {"746946","拼音"}, {"22652694343","参考这个"}, {"43464","给你"}}) {
             type(c, sample[0]);
