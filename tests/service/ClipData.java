@@ -7,6 +7,9 @@ public final class ClipData {
         this.text = text;
         description = new ClipDescription(sensitive);
     }
+    public static ClipData newPlainText(CharSequence label, CharSequence text) {
+        return new ClipData(text, false);
+    }
     public ClipDescription getDescription() { return description; }
     public int getItemCount() { return 1; }
     public ClipData getItemAt(int i) { return this; }

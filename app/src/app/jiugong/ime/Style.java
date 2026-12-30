@@ -22,6 +22,7 @@ final class Style {
     int ink() { return colors.ink; }
     int muted() { return colors.muted; }
     int accent() { return colors.accent; }
+    int danger() { return night ? 0xffff9690 : 0xffb3261e; }
     int onAccent() { return colors.onAccent; }
     int surface() { return colors.surface; }
     int panel() { return colors.panel; }

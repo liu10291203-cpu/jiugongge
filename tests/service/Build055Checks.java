@@ -189,8 +189,8 @@ final class Build055Checks {
                 && before(panel, "給", "自选") && before(panel, "自选", "给你")
                 && item(panel, "缩写").layer == MORE && item(panel, "你好").layer == MORE
                 && before(panel, "缩写", "你好"), "隐藏覆盖置顶与学习，显式置顶生僻字在自定义之前，简拼容错不越级");
-        check(before(panel, "给", "嗨") && before(panel, "嗨", "嘿") && before(panel, "嗨", "你好"),
-                "单字先主音后学习，其他音节内沿用已分配的学习顺序");
+        check(before(panel, "自选", "嗨") && before(panel, "嗨", "给") && before(panel, "嗨", "嘿") && before(panel, "嗨", "你好"),
+                "学习单字紧随保护区，跨音节领先普通候选");
         data.clear();
     }
 }

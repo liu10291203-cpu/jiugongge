@@ -63,7 +63,8 @@ final class CandidatePanel {
     }
 
     private int end(String word) {
-        return more.whole.contains(word) ? c.rawLength() : c.consumptionEnd(word, more);
+        Integer learned = more.learnedEnds.get(word);
+        return learned != null ? learned : c.consumptionEnd(word, more);
     }
 
     private void priority(String word) {
@@ -80,12 +81,12 @@ final class CandidatePanel {
         for (String word : more.customExact) priority(word);
         // Only promotions already awarded by FrequencyRanking, never a second learning budget.
         for (String word : more.groups.getOrDefault("学习", Collections.emptyList())) {
-            if (!corrections.contains(word) && !more.customInitials.contains(word)) priority(word);
+            priority(word);
         }
         for (Map.Entry<String, List<String>> group : primary.entrySet()) {
             for (String word : group.getValue()) {
                 if (corrections.contains(word) || more.customExact.contains(word)
-                        || more.customInitials.contains(word) || more.whole.contains(word)) continue;
+                        || more.customInitials.contains(word) || more.learnedEnds.containsKey(word)) continue;
                 int end = end(word);
                 if (!take(word, end)) continue;
                 ExpandedCandidates.Hit hit = new ExpandedCandidates.Hit(word, group.getKey(), end,
@@ -95,7 +96,7 @@ final class CandidatePanel {
             }
         }
         for (ExpandedCandidates.Hit hit : more.hits()) {
-            if (take(hit.word, hit.end)) classify(hit, false);
+            if (!more.learnedEnds.containsKey(hit.word) && take(hit.word, hit.end)) classify(hit, false);
         }
     }
 
@@ -119,23 +120,11 @@ final class CandidatePanel {
         }
     }
 
-    // Keep the engine order within a syllable, applying only the existing learned permutation.
-    private void learned(List<ExpandedCandidates.Hit> group) {
-        if (more.learnedOrder.isEmpty()) return;
-        List<ExpandedCandidates.Hit> moved = new ArrayList<>();
-        for (ExpandedCandidates.Hit h : group) if (more.learnedOrder.containsKey(h.word)) moved.add(h);
-        moved.sort(Comparator.comparingInt(h -> more.learnedOrder.get(h.word)));
-        int next = 0;
-        for (int i = 0; i < group.size(); i++)
-            if (more.learnedOrder.containsKey(group.get(i).word)) group.set(i, moved.get(next++));
-    }
-
     private List<ExpandedCandidates.Hit> rounds(Map<String, List<ExpandedCandidates.Hit>> groups) {
         List<ExpandedCandidates.Hit> ordered = new ArrayList<>();
         List<Iterator<ExpandedCandidates.Hit>> others = new ArrayList<>();
         Iterator<ExpandedCandidates.Hit> preferred = Collections.emptyIterator();
         for (Map.Entry<String, List<ExpandedCandidates.Hit>> entry : groups.entrySet()) {
-            learned(entry.getValue());
             Iterator<ExpandedCandidates.Hit> it = entry.getValue().iterator();
             if (entry.getKey().equals(main)) preferred = it;
             else others.add(it);
@@ -162,8 +151,6 @@ final class CandidatePanel {
     private List<Item> arrange() {
         List<ExpandedCandidates.Hit> words = rounds(shorts), chars = rounds(singles);
         if (oneSyllable) emit(chars, 0, SINGLE, Layer.SINGLE);
-        learned(complete);
-        learned(partial);
         emit(complete, 0, LONG, Layer.LONG);
         emit(partial, 0, LONG - complete.size(), Layer.LONG);
         int alternateCount = Math.min(1, alternate.size());

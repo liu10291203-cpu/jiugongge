@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.43-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.44-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='44' versionName='0.1.43'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='45' versionName='0.1.44'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -580,6 +580,25 @@ check(all(token in clips for token in ('row(rows, s.dp(58))', 'line.addView(togg
       'toggle.setOnClickListener(v -> actions.click(panel, TextPanel.Action.TOGGLE, index))',
       'text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index))')),
       "三角形 48dp 独立触区、等高行、文字收缩省略、状态朗读及重绘保留滚动")
+expanded_actions = clips.split('if (panel.expanded(i))', 1)[1].split('scroll.post(', 1)[0]
+check('LinearLayout buttons = row(rows, s.dp(54))' in expanded_actions
+      and 'panelButton(line,' not in clips and 'text.setMaxLines(2)' in clips
+      and re.findall(r'TextPanel.Action.([A-Z]+), i\)', expanded_actions) == ['PIN', 'EDIT', 'COPY', 'DELETE']
+      and expanded_actions.count('clipAction(buttons,') == 4 and 'panel.pinned(i) ? "取消置顶" : "置顶"' in expanded_actions,
+      "三角展开在文字下另起一行，仅置顶、编辑、复制、删除，预览两行")
+check('row.addView(button, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1))' in clips
+      and 'action == TextPanel.Action.DELETE ? s.danger() : s.accent()' in clips
+      and 'icon.setColorFilter(color)' in clips and 'button.addView(fitted(title, 14, color)' in clips
+      and '0xffff9690 : 0xffb3261e' in style_source
+      and all('R.drawable.clip_' + name in clips and 'drawable/clip_' + name in themes
+              for name in ('pin', 'edit', 'copy', 'delete')),
+      "四动作等分、图标配文字，删除日夜红色，四个矢量资源随包")
+check(all(token in clips for token in ('new EditText(s.context)', 'TYPE_TEXT_FLAG_MULTI_LINE',
+      'field.setShowSoftInputOnFocus(false)', 'field.setText(text)', 'field.setSelection(field.length())',
+      'view.addView(editor, 0', 'field.onCreateInputConnection(new EditorInfo())', 'finish.accept(null)',
+      'finish.accept(field.getText().toString())', 'Toast.LENGTH_SHORT'))
+      and 'AlertDialog' not in clips and 'editing == null ? getCurrentInputConnection() : clipConnection' in service_source,
+      "键盘内多行原文、光标末尾、本地输入连接与保存取消，无系统弹窗")
 check(all(x in home for x in ('toggle("删错恢复拼音", settings.getBoolean(InputSettings.RESTORE, true))',
       'putBoolean(InputSettings.RESTORE, checked)', 'menu("学习词靠前数量", String.valueOf(InputSettings.limit(settings))'))
       and 'setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER)' in guide_source
@@ -726,8 +745,12 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.43  ·  44".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.44  ·  45".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
+    check(all(token in dex for token in (b"setPrimaryClip", b"setExtras", b"app.jiugong.ime.HISTORY_COPY",
+          b"onCreateInputConnection", "已复制".encode(), "内容不能为空".encode(),
+          "置顶、编辑、复制、删除".encode(), "单字和整词共用".encode(), "同次整词优先".encode())),
+          "成品包含自复制标记、面板编辑、复制反馈、四动作与共享学习名额说明")
     clip_info = guide_source.split("String CLIPBOARD_INFO =", 1)[1].split(";", 1)[0]
     check("CLIPBOARD_INFO" in overview and all(s in clip_info and s.encode() in dex for s in (
           "纯文本都会收录", "包括标为敏感的内容", "打开键盘或剪贴板面板时", "补收系统剪贴板当前的文字",

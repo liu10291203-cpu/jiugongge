@@ -682,9 +682,15 @@ final class Composition {
         return afterBreak(at) == end;
     }
 
+    // A learned syllable may consume a prefix, including its trailing manual break.
+    int fullyTypedEnd(String spelling) {
+        if (empty() || isLiteral() || inFallback()) return -1;
+        int end = advance(spelling, 0, 0);
+        return end > 0 && fullyTyped(spelling, end) ? end : -1;
+    }
+
     boolean matchesFull(String spelling) {
-        return !empty() && !isLiteral() && !inFallback()
-                && advance(spelling, 0, 0) == raw.length() && fullyTyped(spelling, raw.length());
+        return fullyTypedEnd(spelling) == raw.length();
     }
 
     String digits() { return raw.toString().replace("'", ""); }

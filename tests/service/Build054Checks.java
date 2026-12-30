@@ -262,13 +262,13 @@ final class Build054Checks {
         first("词/长"); finish("词/按");
         check(data.count(KEY) == 56, "零额度仍正常分段计数");
         InputSettings.saveLimit(settings, "1");
-        learn("常", "chang", 70);
+        learn("常", "chang", 54);
         enter(CODE);
         String[] base = {"长", "厂", "场", "常", "长安", "长按"};
         EngineWorker.deliver(base);
         check(Keyboard.shown.length == base.length && Keyboard.shown[1].equals("长安")
                 && Keyboard.shown[4].equals("常") && Keyboard.shown[5].equals("长按"),
-                "同次整词保持原序，优先占用单字与整词的唯一名额，已有词去重");
+                "同次整词保持原序，高频整词占用唯一名额，已有词去重");
         InputSettings.saveLimit(settings, "2");
         tap("置顶/长安");
         check(Arrays.asList(Keyboard.shown).subList(0,3).equals(Arrays.asList("长安","长按","长案"))
@@ -301,7 +301,9 @@ final class Build054Checks {
         EngineWorker.deliver(ordinary);
         check(Keyboard.shown[1].equals("常") && Keyboard.shown[2].equals(WORD), "两名额按次数降序包含原单字和整词");
         InputSettings.saveLimit(settings,"1");
-        check(Keyboard.shown[1].equals(WORD) && Keyboard.shown[4].equals("常"), "缩至一名额时整词优先于高频单字");
+        check(Keyboard.shown[1].equals("常") && !Arrays.asList(Keyboard.shown).contains(WORD),
+                "缩至一名额时高频单字优先于低频整词");
+        InputSettings.saveLimit(settings, "2");
         tap("置顶/" + WORD);
         check(Keyboard.shown[0].equals(WORD) && Keyboard.pins.contains(WORD), "引擎外整词可手动置顶");
         tap("置顶/" + WORD, "隐藏/" + WORD);

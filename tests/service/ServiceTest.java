@@ -73,6 +73,18 @@ final class Keyboard {
     static boolean extending, canCopy;
     static TextPanel panel;
     static TextPanel.Listener actions;
+    static android.inputmethodservice.InputMethodService local;
+    static Consumer<String> finishEdit;
+    static String feedback;
+    android.view.inputmethod.InputConnection beginClipEdit(String text, Consumer<String> finish) {
+        local = new android.inputmethodservice.InputMethodService();
+        local.text.append(text);
+        finishEdit = finish;
+        return local.getCurrentInputConnection();
+    }
+    void endClipEdit() { local = null; finishEdit = null; }
+    void clipKey(int code) { local.sendDownUpKeyEvents(code); }
+    void feedback(String message) { feedback = message; }
     void openTool(String name) {
         if (!tools) throw new AssertionError("tool without toolbar");
         repeat.stop();

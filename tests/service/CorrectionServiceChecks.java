@@ -128,6 +128,7 @@ final class CorrectionServiceChecks {
         FrequencyChecks.run();
         Build054Checks.run();
         Build055Checks.run();
+        Build056Checks.run();
         PersonalWordChecks.run();
         LongInputChecks.run();
         Rime.closeSession();

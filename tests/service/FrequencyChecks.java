@@ -75,7 +75,7 @@ final class FrequencyChecks {
             tap("词/" + chosen);
             if (data.count(key) != n) throw new AssertionError("一次点击一次计数");
             show();
-            int expected = 13 - Math.max(0, Math.min(8, (n - 2) * 2));
+            int expected = n < 3 ? 13 : 2;
             if (rank() != expected || !Keyboard.shown[0].equals(exact[0]))
                 throw new AssertionError("位移或首选 " + n + " " + rank());
             tap("空格");
@@ -91,13 +91,13 @@ final class FrequencyChecks {
         check(data.size() == 1 && data.count(key) == 100, "点首选和空格各 100 次均未学习");
         show();
         tap("候选切换");
-        check(Keyboard.expandedWords.indexOf(chosen) == 4 && Keyboard.expandedWords.get(0).equals(exact[0]),
-                "展开按原组重排，首选不变");
+        check(Keyboard.expandedWords.indexOf(chosen) == 1 && Keyboard.expandedWords.get(0).equals(exact[0]),
+                "展开在首选后注入，首选不变");
         enable(false);
         check(Arrays.equals(Keyboard.shown, exact) && Keyboard.expandedWords.equals(Arrays.asList(exact))
                 && data.count(key) == 100, "关闭立即恢复折叠展开全序且保留数据");
         enable(true);
-        check(rank() == 5 && Keyboard.expandedWords.indexOf(chosen) == 4, "原组合重新开启立即生效");
+        check(rank() == 2 && Keyboard.expandedWords.indexOf(chosen) == 1, "原组合重新开启立即生效");
         drain();
         WordFrequency disk = new WordFrequency(ime.getNoBackupFilesDir());
         check(disk.size() == 1 && disk.count(key) == 100, "后台写完后重新打开免备份文件计数一致");
@@ -141,7 +141,7 @@ final class FrequencyChecks {
         check(data.count(key) == 3, "非首位的手动置顶词不学");
         show();
         tap("置顶/" + chosen, "置顶/" + exact[0]);
-        check(rank() == 11, "取消置顶恢复已有学习顺序");
+        check(rank() == 2, "取消置顶恢复已有学习顺序");
         enable(false);
         tap("隐藏/" + chosen);
         PersonalWords personalWords = new PersonalWords(personal);
@@ -226,7 +226,7 @@ final class FrequencyChecks {
                 TYPE_NULL, TYPE_CLASS_TEXT};
         for (int type : blocked) {
             show();
-            if (rank() != 5) throw new AssertionError("普通框恢复学习");
+            if (rank() != 2) throw new AssertionError("普通框恢复学习");
             EditorInfo e = new EditorInfo();
             e.inputType = type;
             if (type == TYPE_CLASS_TEXT) e.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
@@ -246,7 +246,7 @@ final class FrequencyChecks {
         }
         check(data.count(key) == 6, "12 类受限会话轮换普通框，不重排、不增加、返回普通框恢复");
         show();
-        check(rank() == 5, "宿主禁止学习后下一会话重新判定");
+        check(rank() == 2, "宿主禁止学习后下一会话重新判定");
         data.clear();
         fresh();
         ime.clipboard.copy(chosen, false);
@@ -280,7 +280,7 @@ final class FrequencyChecks {
         for (int n = 1; n <= 3; n++) {
             tap("词/" + word);
             lookup("744");
-            check(Arrays.asList(Keyboard.shown).indexOf(word) == target - (n < 3 ? 0 : 2)
+            check(Arrays.asList(Keyboard.shown).indexOf(word) == (n < 3 ? target : 1)
                     && Keyboard.shown[0].equals(base[0]), "真实引擎学习 " + n + " 次，第 "
                     + (Arrays.asList(Keyboard.shown).indexOf(word) + 1) + " 位");
         }
@@ -325,8 +325,9 @@ final class FrequencyChecks {
         }
         FrequencyRanking ranked = new FrequencyRanking(data, c, null, Collections.emptyList(), exact, Collections.emptySet(), 5);
         String[] result = ranked.folded();
-        check(result[50].equals(exact[50]) && result[4].equals(chosen) && !exact[4].equals(chosen),
-                "第 51 位不重排，原候选数组未变");
+        check(result[2].equals(exact[50]) && result[1].equals(chosen) && exact[12].equals(chosen)
+                && result.length == exact.length && Collections.frequency(Arrays.asList(result), exact[50]) == 1,
+                "同次按原序注入第 13 和第 51 位且去重，原候选数组未变");
         List<String> pins = Arrays.asList(exact[0], exact[1]);
         ExpandedCandidates more = ExpandedCandidates.exactGroups(c, exact, k -> Associations.EMPTY);
         more.customExact = Collections.singleton(exact[8]);
@@ -337,9 +338,9 @@ final class FrequencyChecks {
         }
         FrequencyRanking protectedOrder = new FrequencyRanking(data, c, more, pins, exact, Collections.emptySet(), 5);
         result = protectedOrder.folded();
-        check(result[0].equals(exact[0]) && result[1].equals(exact[1]) && result[2].equals(exact[5])
-                && result[8].equals(exact[8]) && result[9].equals(exact[9]) && result[10].equals(exact[10])
-                && result[11].equals(chosen), "首选、置顶、自定义和容错均为不可跨越位置");
+        check(result[0].equals(exact[0]) && result[1].equals(exact[1]) && result[2].equals(exact[8])
+                && result[3].equals(exact[10]) && result[4].equals(exact[5]) && result[5].equals(exact[9])
+                && result[6].equals(chosen), "单字注入在首选、置顶、自定义和容错之后");
         check(protectedOrder.selection(exact[1]) == null && protectedOrder.selection(exact[8]) == null
                 && protectedOrder.selection(exact[10]) == null, "所有受保护来源均拒绝学习");
         data.clear();
@@ -401,12 +402,12 @@ final class FrequencyChecks {
             String[] out = new FrequencyRanking(data, c, null, Collections.emptyList(),
                     exact, Collections.emptySet(), 5).folded();
             long elapsed = System.nanoTime() - start;
-            if (out[0].equals(exact[0]) && out[4].equals(chosen)) kept++;
+            if (out[0].equals(exact[0]) && out[1].equals(chosen)) kept++;
             if (i >= 0) times[i] = elapsed;
         }
         Arrays.sort(times);
         check(kept == 4000, String.format(Locale.ROOT,
-                "50 项学习重排 3000 轮，平均 %.3f µs，P50 %.3f µs，P95 %.3f µs",
+                "52 项学习注入 3000 轮，平均 %.3f µs，P50 %.3f µs，P95 %.3f µs",
                 Arrays.stream(times).average().getAsDouble() / 1000, times[1499] / 1000.0, times[2849] / 1000.0));
     }
 }

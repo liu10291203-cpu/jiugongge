@@ -19,7 +19,8 @@ public final class GuideActivity extends Activity {
             "在普通文本框里，键盘可见时复制的纯文本都会收录，包括标为敏感的内容。"
             + "打开键盘或剪贴板面板时，会补收系统剪贴板当前的文字。\n"
             + "每条最多 1 万字，最多保留 100 条，不过期。满了会移除最后一条未置顶记录，全置顶时不收新条。\n"
-            + "历史只存本机。点右侧三角形展开置顶、删除按钮，再点收起。圆点表示已置顶。可逐条删除或清空全部历史。系统剪贴板里的文字下次打开时还会补收。";
+            + "历史只存本机。点文字输入全文。点右侧三角形展开置顶、编辑、复制、删除，再点收起。圆点表示已置顶，可取消置顶。\n"
+            + "在面板里编辑，保存只改原条目，取消放弃改动。复制只写入系统剪贴板，不重复收录。可逐条删除或清空全部历史。";
     static final String OVERVIEW =
             "打字更快\n"
             + "点 1 分词，长按 1 输入 1 → 分开音节或输入数字。\n"
@@ -31,7 +32,7 @@ public final class GuideActivity extends Activity {
             + "无关联字时，「删错恢复拼音」默认开启。选词后在同一输入框原位置立即按退格恢复拼音，关掉则直接删字。\n"
             + "移动光标、改变选区或无法确认位置 → 无关联字时只做普通退格。\n"
             + "开启词频学习后，一串全拼分段选完也能学整词。至少点选一段，最后可按空格。\n"
-            + "学满 3 次后整词可在连打时靠前，首选不变。可在输入设置调整靠前数量。\n"
+            + "单字和整词学满 3 次可在全拼时靠前，首选不变。例如打 94 显示 yi 时，学过的「字」也可靠前。可在输入设置调整靠前数量。\n"
             + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。工具栏图标长按无动作。\n"
             + "打开选择工具 → 点圆盘中心「选择」，用方向键或句首、句尾选字，再点中心保留选区。\n"
             + "打开工具菜单 → 分别清除剪贴板历史和最近符号。\n"
@@ -72,7 +73,7 @@ public final class GuideActivity extends Activity {
             + "在「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。";
-    private static final String VERSION = "版本 0.1.43  ·  44";
+    private static final String VERSION = "版本 0.1.44  ·  45";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用技巧"), ABOUT("关于");
@@ -245,7 +246,7 @@ public final class GuideActivity extends Activity {
         number.setText(String.valueOf(InputSettings.limit(settings)));
         number.selectAll();
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("学习词靠前数量")
-                .setMessage("可填 0–50。填 0 暂停靠前和补入，继续计数。")
+                .setMessage("单字和整词共用名额，可填 0–50。填 0 暂停靠前和补入，继续计数。")
                 .setView(content).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -312,7 +313,8 @@ public final class GuideActivity extends Activity {
         add(left("默认关闭。仅在本机保存常选词、完整拼音和选中次数，不存句子和上下文。"
                 + "全拼点选非首选词，或将一串全拼分段选完，可学习最多 6 字的词。"
                 + "分段时至少点选一次，末段可用空格，标点带出的末段不算。"
-                + "满 3 次可前移或补入整词，首选不变。靠前数量默认 5，设为 0 仍计数。关闭后暂停记录和排序，保留已学词。", 15, s.muted()), 12);
+                + "单字和整词学满 3 次后，全拼按键匹配时可靠前，首选不变。按次数从多到少，同次整词优先。"
+                + "单字和整词共用靠前数量，默认 5，可填 0–50，设为 0 仍计数。关闭后暂停记录和排序，保留已学词。", 15, s.muted()), 12);
         List<WordFrequency.Entry> entries = data.entries();
         group("已学 " + entries.size() + " 条");
         if (entries.isEmpty()) {

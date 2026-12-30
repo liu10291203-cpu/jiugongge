@@ -8,6 +8,9 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.util.TypedValue;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import java.util.function.Consumer;
 import android.widget.*;
 import java.util.*;
 
@@ -39,7 +42,8 @@ final class Keyboard {
     private Runnable pendingBar;
     private CandidateFlow flow;
     List<CandidatePanel.Item> expandedItems = Collections.emptyList();
-    private LinearLayout toolBody;
+    private LinearLayout toolBody, clipEditor;
+    private EditText clipField;
     private ImageView activeIcon;
     private TextView selectionToggle, copyButton, cutButton;
     private final int systemNavigationBarHeight;
@@ -863,19 +867,90 @@ final class Keyboard {
                 text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index));
                 line.addView(text, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
                 if (panel.clipboard) {
-                    if (panel.expanded(i)) {
-                        panelButton(line, panel.pinned(i) ? "取消置顶" : "置顶", panel, actions, TextPanel.Action.PIN, i);
-                        panelButton(line, "删除", panel, actions, TextPanel.Action.DELETE, i);
-                    }
                     TextView toggle = s.text(panel.triangle(i), 16, s.accent());
                     toggle.setContentDescription(panel.description(i));
                     toggle.setBackground(s.key(0, 9));
                     toggle.setOnClickListener(v -> actions.click(panel, TextPanel.Action.TOGGLE, index));
                     line.addView(toggle, s.dp(48), MATCH_PARENT);
+                    if (panel.expanded(i)) {
+                        LinearLayout buttons = row(rows, s.dp(54));
+                        clipAction(buttons, panel.pinned(i) ? "取消置顶" : "置顶", R.drawable.clip_pin,
+                                panel, actions, TextPanel.Action.PIN, i);
+                        clipAction(buttons, "编辑", R.drawable.clip_edit, panel, actions, TextPanel.Action.EDIT, i);
+                        clipAction(buttons, "复制", R.drawable.clip_copy, panel, actions, TextPanel.Action.COPY, i);
+                        clipAction(buttons, "删除", R.drawable.clip_delete, panel, actions, TextPanel.Action.DELETE, i);
+                        // Keep the tapped row and its actions visible, even at the bottom edge.
+                        scroll.post(() -> scroll.scrollTo(0, Math.min(line.getTop(),
+                                Math.max(previous, buttons.getBottom() - scroll.getHeight()))));
+                    }
                 }
             }
         }
-        if (previous > 0) scroll.post(() -> scroll.scrollTo(0, previous));
+        if (previous > 0 && !panel.hasExpanded()) scroll.post(() -> scroll.scrollTo(0, previous));
+    }
+
+    private void clipAction(LinearLayout row, String title, int drawable, TextPanel panel,
+                            TextPanel.Listener actions, TextPanel.Action action, int index) {
+        int color = action == TextPanel.Action.DELETE ? s.danger() : s.accent();
+        LinearLayout button = column();
+        button.setGravity(Gravity.CENTER);
+        button.setContentDescription(title);
+        button.setBackground(s.key(0, 9));
+        ImageView icon = new ImageView(s.context);
+        icon.setImageResource(drawable);
+        icon.setColorFilter(color);
+        button.addView(icon, s.dp(20), s.dp(20));
+        button.addView(fitted(title, 14, color), MATCH_PARENT, s.dp(22));
+        button.setOnClickListener(v -> actions.click(panel, action, index));
+        row.addView(button, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+    }
+
+    // Keep the IME's own pad and composition bar. This field never asks Android
+    // for another keyboard or needs an application/dialog window.
+    InputConnection beginClipEdit(String text, Consumer<String> finish) {
+        LinearLayout editor = new LinearLayout(s.context);
+        editor.setGravity(Gravity.CENTER_VERTICAL);
+        editor.setBackgroundColor(s.surface());
+        clipEditor = editor;
+        EditText field = new EditText(s.context);
+        clipField = field;
+        field.setContentDescription("编辑剪贴板内容");
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setShowSoftInputOnFocus(false);
+        field.setGravity(Gravity.TOP | Gravity.START);
+        field.setTextSize(16);
+        field.setTextColor(s.ink());
+        field.setBackground(s.round(s.keySurface(), 9));
+        field.setPadding(s.dp(8), s.dp(5), s.dp(8), s.dp(5));
+        field.setVerticalScrollBarEnabled(true);
+        field.setText(text);
+        field.setSelection(field.length());
+        TextView cancel = label(editor, "取消", 15, s.muted(), null, Gravity.CENTER_VERTICAL);
+        editor.addView(field, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        TextView save = label(editor, "保存", 15, s.accent(), null, Gravity.CENTER_VERTICAL);
+        cancel.setOnClickListener(v -> { if (editor == clipEditor) finish.accept(null); });
+        save.setOnClickListener(v -> { if (editor == clipEditor) finish.accept(field.getText().toString()); });
+        editor.setPadding(0, s.dp(4), 0, s.dp(4));
+        view.addView(editor, 0, new LinearLayout.LayoutParams(MATCH_PARENT, s.dp(84)));
+        field.requestFocus();
+        return field.onCreateInputConnection(new EditorInfo());
+    }
+
+    void clipKey(int code) {
+        if (clipField == null) return;
+        clipField.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        clipField.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
+    void endClipEdit() {
+        view.removeView(clipEditor);
+        clipEditor = null;
+        clipField = null;
+    }
+
+    void feedback(String message) {
+        Toast.makeText(s.context, message, Toast.LENGTH_SHORT).show();
     }
 
     void showSelection() {

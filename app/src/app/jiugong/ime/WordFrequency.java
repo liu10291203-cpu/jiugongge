@@ -77,18 +77,26 @@ final class WordFrequency {
     }
 
     // Derived only from existing records. Never write the digit index or segment history.
-    synchronized List<Entry> wholeWords(Composition c) {
+    synchronized List<Entry> matches(Composition c) {
         if (byDigits == null) {
             byDigits = new HashMap<>();
             for (Map.Entry<String, Integer> row : counts.entrySet()) {
-                if (row.getValue() < 3 || row.getKey().indexOf('\t') < 2) continue;
+                if (row.getValue() < 3) continue;
                 Entry entry = new Entry(row.getKey(), row.getValue());
                 StringBuilder code = new StringBuilder();
                 for (String syllable : entry.reading.split(" ")) code.append(c.digitsFor(syllable));
                 byDigits.computeIfAbsent(code.toString(), k -> new ArrayList<>()).add(entry);
             }
         }
-        return byDigits.getOrDefault(c.digits(), Collections.emptyList());
+        String digits = c.digits();
+        List<Entry> result = new ArrayList<>(byDigits.getOrDefault(digits, Collections.emptyList()));
+        // VALID allows up to six letters per syllable. Only single characters
+        // can match a shorter code. Never split a stored phrase into characters.
+        for (int n = 1; n <= 6 && n < digits.length(); n++) {
+            List<Entry> prefix = byDigits.get(digits.substring(0, n));
+            if (prefix != null) for (Entry e : prefix) if (e.word.length() == 1) result.add(e);
+        }
+        return result;
     }
 
     // The final tap may count both a segment and a whole word. Undo them together once.

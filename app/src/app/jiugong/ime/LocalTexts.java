@@ -24,7 +24,7 @@ final class LocalTexts {
     static final class History {
         private static final int LIMIT = 100;
         static final int MAX_CHARS = 10_000;
-        private static final class Entry {
+        static final class Entry {
             final String text;
             final boolean pinned;
             Entry(String text, boolean pinned) {
@@ -60,22 +60,35 @@ final class LocalTexts {
         String text(int i) { return items.get(i).text; }
         boolean pinned(int i) { return items.get(i).pinned; }
 
+        Entry entry(int i) { return items.get(i); }
+        int indexOf(Entry target) { return items.indexOf(target); }
+
+        // null means success. A listener may have reordered or evicted this entry mid-edit.
+        String edit(Entry target, String text) {
+            if (text.isEmpty()) return "内容不能为空";
+            if (!withinLimit(text, MAX_CHARS)) return "每条最多 1 万字";
+            int i = indexOf(target);
+            if (i < 0) return "原条目已移除，请取消编辑";
+            items.set(i, new Entry(text, target.pinned));
+            save();
+            return null;
+        }
+
         boolean add(String text) {
             if (!withinLimit(text, MAX_CHARS)) return false;
-            boolean pin = false;
             for (int i = 0; i < size(); i++) {
                 if (text.equals(text(i))) {
                     // Opening the keyboard and then the panel often reads the same clip twice.
                     if (i == 0 || (!pinned(i) && pinned(i - 1))) return true;
-                    pin = items.remove(i).pinned;
-                    break;
+                    insert(items.remove(i));
+                    return true;
                 }
             }
             if (size() == LIMIT) {
                 if (pinned(LIMIT - 1)) return false;
                 items.remove(LIMIT - 1);
             }
-            insert(new Entry(text, pin));
+            insert(new Entry(text, false));
             return true;
         }
 

@@ -30,8 +30,7 @@ final class ExpandedCandidates {
     private List<Hit> hits = Collections.emptyList();
     List<Hit> hits() { return hits; }
     String main = "";
-    Set<String> whole = Collections.emptySet();
-    Map<String, Integer> learnedOrder = Collections.emptyMap();
+    Map<String, Integer> learnedEnds = Collections.emptyMap();
 
     String[] corrections = Associations.EMPTY;
     boolean correctionsFolded;
