@@ -42,10 +42,16 @@ final class CorrectionServiceChecks {
             // An unchanged folded bar deliberately skips redrawing after the supplement.
             String folded = String.join("\n", Keyboard.shown);
             tap("候选切换");
+            List<String> legacy = new ArrayList<>();
+            for (List<String> group : CandidatePins.groups(Keyboard.more.groups, Keyboard.pins)) legacy.addAll(group);
             String fingerprint = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(
-                    (folded + "\n" + Keyboard.more.groups + "\n" + String.join("\n", Keyboard.expandedWords))
+                    (folded + "\n" + Keyboard.more.groups + "\n" + String.join("\n", legacy))
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-            check(fingerprint.equals(frozen.get(cases)), "关闭学习逐条对照 0.1.37 全候选 #" + (cases + 1));
+            check(fingerprint.equals(frozen.get(cases)) && Keyboard.expandedWords.size() <= 200
+                    && Keyboard.expandedWords.get(0).equals(Keyboard.shown[0])
+                    && Keyboard.expandedItems.stream().map(CandidatePanel.Item::action).distinct().count()
+                    == Keyboard.expandedItems.size(),
+                    "关闭学习逐条对照 0.1.37 折叠和原分组，展开首选、限量与消费去重 #" + (cases + 1));
             baseline.update((folded + "\n" + Keyboard.more.groups + "\n")
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
             tap("候选切换");
@@ -121,6 +127,7 @@ final class CorrectionServiceChecks {
         }
         FrequencyChecks.run();
         Build054Checks.run();
+        Build055Checks.run();
         PersonalWordChecks.run();
         LongInputChecks.run();
         Rime.closeSession();

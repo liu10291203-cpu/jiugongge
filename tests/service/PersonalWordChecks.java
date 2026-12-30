@@ -31,10 +31,12 @@ final class PersonalWordChecks {
         }
         throw new AssertionError("缺少待恢复项");
     }
-    private static void ranks(String id, String word, int bar, int panel, int correction) {
-        check(folded().indexOf(word) + 1 == bar && expanded().indexOf(word) + 1 == panel
-                && tail(word) == correction,
-                id + " 折叠、展开、容错名次（0 为无）" + bar + "/" + panel + "/" + correction);
+    private static void ranks(String id, String word, int bar, int correction) {
+        int at = expanded().indexOf(word);
+        check(folded().indexOf(word) + 1 == bar && at >= 0 && tail(word) == correction
+                && Keyboard.expandedItems.get(at).layer == (bar == 1
+                    ? CandidatePanel.Layer.PRIORITY : CandidatePanel.Layer.MORE),
+                id + " 折叠与容错排名保持，展开归入优先或补充层");
     }
 
     private static void validationChecks() {
@@ -110,7 +112,7 @@ final class PersonalWordChecks {
         check(folded().get(0).equals(CUSTOM) && folded().get(1).equals(next)
                 && expanded().get(0).equals(CUSTOM) && Collections.frequency(expanded(), CUSTOM) == 1
                 && tail(CUSTOM) == 0, "2826 自定义第 1、原引擎首选第 2，展开仅一次且不进容错");
-        ranks("2826", CUSTOM, 1, 1, 0);
+        ranks("2826", CUSTOM, 1, 0);
         tap("置顶/" + next);
         check(folded().get(0).equals(next) && folded().get(1).equals(CUSTOM)
                 && expanded().get(0).equals(next) && expanded().get(1).equals(CUSTOM),
@@ -136,10 +138,10 @@ final class PersonalWordChecks {
                     code + " 前缀、过长或错误分词不注入自定义词");
         }
         lookup("28");
-        ranks("28", CUSTOM, 0, 121, 0);
+        ranks("28", CUSTOM, 0, 0);
         int shortAt = expanded().indexOf(CUSTOM);
         check(!folded().contains(CUSTOM) && shortAt > 0 && Collections.frequency(expanded(), CUSTOM) == 1
-                && shortAt == expanded().size() - Keyboard.more.corrections.length - 1
+                && Arrays.stream(Keyboard.more.corrections).allMatch(w -> expanded().indexOf(w) > shortAt)
                 && Keyboard.more.groups.get(ExpandedCandidates.SHORT).equals(Collections.singletonList(CUSTOM)),
                 "28 简拼折叠无，展开独立组在精确之后和容错之前");
         tap("置顶/" + CUSTOM);
@@ -199,11 +201,11 @@ final class PersonalWordChecks {
         check(expanded().contains(extra), "恢复展开补充候选后可见");
 
         lookup("64426");
-        ranks("64426-before", HELLO, 1, 1, 0);
+        ranks("64426-before", HELLO, 1, 0);
         String successor = folded().get(1);
         writes = store.writes;
         tap("隐藏/" + HELLO);
-        ranks("64426-after", successor, 1, 1, 0);
+        ranks("64426-after", successor, 1, 0);
         check(!folded().contains(HELLO) && !expanded().contains(HELLO) && tail(HELLO) == 0
                 && successor.equals(folded().get(0)) && store.writes == writes + 1,
                 "展开隐藏 64426 首选后原第 2 升第 1，两面板与容错均排除");
@@ -213,10 +215,10 @@ final class PersonalWordChecks {
         lookup("64426");
         check(!folded().contains(HELLO) && !expanded().contains(HELLO), "重新输入同码隐藏仍生效");
         lookup("64");
-        ranks("64", HELLO, 10, 186, 0);
+        ranks("64", HELLO, 10, 0);
         check(folded().contains(HELLO), "其他编码的原简拼候选不受隐藏影响");
         lookup("65426");
-        ranks("65426", HELLO, 2, 14, 1);
+        ranks("65426", HELLO, 2, 1);
         check(folded().indexOf(HELLO) == 1 && tail(HELLO) == 1, "其他编码下邻键找回仍露头第 2");
         tap("置顶/" + HELLO);
         check(Keyboard.pins.contains(HELLO) && folded().get(0).equals(HELLO),
@@ -254,7 +256,7 @@ final class PersonalWordChecks {
         restore("65426", HELLO);
         db.delete(0);
         lookup("74646");
-        ranks("74646", "拼音", 0, 206, 6);
+        ranks("74646", "拼音", 0, 6);
         check(!folded().contains("拼音") && tail("拼音") == 6 && expanded().contains("拼音"),
                 "74646 漏打目标只在展开容错第 6");
         for (String row : new String[]{"746946 拼音", "64426 你好", "9426924 现在"}) {

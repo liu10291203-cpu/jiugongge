@@ -51,10 +51,15 @@ public final class StyleTest {
                 && legible(dark.ink, dark.pressed(dark.alt)), "深色按压态反差至少 4.5 倍");
         double lightLine = contrast(light.candidateDivider, light.key);
         double darkLine = contrast(dark.candidateDivider, dark.key);
-        check(light.candidateDivider == 0xffd6e4e1 && lightLine > 1.2 && lightLine < 1.7,
-                "浅色候选分割线为淡灰绿，与白底有轻微反差");
-        check(dark.candidateDivider == 0xff415457 && darkLine > 1.2 && darkLine < 1.7,
+        check(light.candidateDivider == 0xffeef0f2 && lightLine > 1.1 && lightLine < 1.2,
+                "浅色候选分割线为淡灰，与白底有轻微反差");
+        check(dark.candidateDivider == 0xff344447 && darkLine > 1.1 && darkLine < 1.3,
                 "深色候选分割线亮于键底且保持低反差");
+        check(light.candidateStripe == 0xfff7f8fa && dark.candidateStripe == 0xff2b3a3d
+                && contrast(light.candidateStripe, light.key) < lightLine
+                && contrast(dark.candidateStripe, dark.key) < darkLine
+                && legible(light.accent, light.candidateStripe) && legible(dark.accent, dark.candidateStripe),
+                "浅深交替行比线更淡，首选高亮可辨");
         check(contrast(light.pressed(0), light.key) > 1.4 && contrast(dark.pressed(0), dark.key) > 1.4
                 && light.pressed(0) != light.candidateDivider && dark.pressed(0) != dark.candidateDivider,
                 "两套候选按压底色均区别于键底和分割线");

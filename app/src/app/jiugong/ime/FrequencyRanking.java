@@ -178,6 +178,8 @@ final class FrequencyRanking {
         if (front.isEmpty() && order.isEmpty()) return more;
         Map<String, List<String>> groups = more == null ? composition.groups(base) : more.groups;
         ExpandedCandidates result = ExpandedCandidates.display(more);
+        result.whole = wholeKeys.keySet();
+        result.learnedOrder = order;
         if (!front.isEmpty()) result.groups.put("学习", front);
         groups.forEach((key, group) -> {
             List<String> visible = project(group);

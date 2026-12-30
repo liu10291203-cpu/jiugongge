@@ -61,6 +61,7 @@ final class Keyboard {
     static String[] suggestions = {};
     static ExpandedCandidates more;
     static java.util.List<String> expandedWords;
+    static java.util.List<CandidatePanel.Item> expandedItems = java.util.Collections.emptyList();
     static String display;
     String readingText() { return display; }
     static java.util.List<String> syllables;
@@ -144,8 +145,8 @@ final class Keyboard {
         box.update(!c.empty() && !c.isLiteral(), words.length + (more == null ? 0 : more.extraEnds.size()));
         expandedWords = new java.util.ArrayList<>();
         if (box.expanded()) {
-            for (java.util.List<String> group : CandidatePins.groups(
-                    more == null ? c.groups(words) : more.groups, pins)) expandedWords.addAll(group);
+            expandedItems = CandidatePanel.project(c, words, more, pins);
+            for (CandidatePanel.Item item : expandedItems) expandedWords.add(item.word);
         }
     }
 }

@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.42-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.43-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='43' versionName='0.1.42'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='44' versionName='0.1.43'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -419,7 +419,7 @@ check('setHorizontalScrollBarEnabled(false)' in reading_source
       and reading_source.count('canvas.draw') == 2,
       "候选无原生滚动条，所有自绘都在拼音省略判断之后，仅含省略背景和文字")
 check('else if (loading) visibleWords = lastCandidates;' in keyboard_source
-      and 'c.groups(visibleWords)' in keyboard_source
+      and 'CandidatePanel.project(c, visibleWords, more, pins)' in keyboard_source
       and 'visibleWords.length == 0 && !status.isEmpty()' in keyboard_source
       and '正在查询' not in keyboard_source,
       "查询等待时保留上一组候选显示，不闪状态小字")
@@ -450,9 +450,9 @@ check('request.filterCandidates(Rime.lookup(request.input()))' in worker_source
       "主结果为空等补查完成再判定兜底，展开按当前组合分组")
 check(keyboard_source.count('bindPin(v, ') == 2 and 'view.setText("★" + word)' in keyboard_source
       and 'view.setOnLongClickListener' in keyboard_source and 'listener.key("置顶/" + word)' in keyboard_source
-      and 'CandidatePins.groups(groups, pins)' in keyboard_source and 'flow.add(v, firstInGroup)' in keyboard_source
+      and 'CandidatePanel.project(' in keyboard_source and 'flow.add(v, item.startsGroup(previous)' in keyboard_source
       and 'CandidatePins.needsSupplement(request, words, pins)' in worker_source,
-      "展开和折叠共用长按标记，按原分组显示，必要时等待补查")
+      "展开和折叠共用长按标记，展开按内容分层显示，必要时等待补查")
 check('getSharedPreferences("candidate_pins", MODE_PRIVATE)' in service_source
       and service_source.count('pinStore.toggle(') == 1 and 'pinStore.toggle(composition.input(), word)' in service_source
       and 'editor.remove(key)' in pins_source and pins_source.count('.putString(') == 1
@@ -596,15 +596,12 @@ box_source = Path("app/src/app/jiugong/ime/CandidateBox.java").read_text()
 panel = keyboard_source.split('private void buildExpandedPanel()', 1)[1].split('private void showPanel', 1)[0]
 refill = keyboard_source.split('if (expanded) {\n            expandedPosition.save(', 1)[1].split('candidates.refill(', 1)[0]
 flow_source = (src / "CandidateFlow.java").read_text()
-panel_files = ("CandidateBox", "CandidateFlow", "ThemeColors")
-# Use the 0.1.34 baseline (expanded refill keeps the previous candidates while a lookup runs).
-# Exclude only folded-row peek from StripMetrics. Digest computed on the old sources.
-# KeyboardGridTest covers both natural-width long words and ordinary exposure.
+# Keep the unchanged panel shell and scroll restoration frozen independently of content layout.
 metrics = (src / "StripMetrics.java").read_bytes()
 scrolling = metrics[metrics.index(b'static int end('):].split(b'static boolean ellipsis(', 1)[0].rstrip() + metrics[metrics.index(b'static final class Gesture'):]
-check(hashlib.sha256((panel + refill).encode() + b"".join((src / (name + ".java")).read_bytes()
-      for name in panel_files) + scrolling).hexdigest() == "d993d3895022eee70986a8496325e19bea1ae59a4281c194ed71e0cbea4920e7",
-      "展开构造、分组填充、滚动、浮键和分割线与 0.1.34 基线逐字节一致")
+check(hashlib.sha256(panel.encode() + scrolling).hexdigest() == "7c5c4b72433c547c9bfc63be698ac00d7fec1f07c6e583dd57bafdfe064ae0d8"
+      and panel.count('new ScrollView(') == 1 and 'ScrollView(' not in refill,
+      "展开外框、滚动保位与浮键保持原样，右侧单一滚动容器")
 check('EXPANDED_ROW_DP = 44;' in box_source
       and 'int lineHeight = s.dp(CandidateBox.EXPANDED_ROW_DP)' in panel
       and 'new CandidateFlow(s, lineHeight)' in panel
@@ -653,29 +650,32 @@ check('flow.setPadding(0, 0, 0, eraseParams.height + eraseParams.bottomMargin)' 
       and 'StripMetrics.end(flow.getHeight(), expandedScroll.getHeight())' in refill
       and 'StripMetrics.end(flow.getHeight(), getHeight())' in panel,
       "浮键高度加下边距计入滚动内容，保位和末端范围均包含内衬")
-check('more == null ? c.groups(visibleWords) : more.groups' in refill
-      and 'for (List<String> group : CandidatePins.groups(groups, pins))' in refill
-      and 'for (String word : group)' in refill and 'flow.add(v, firstInGroup)' in refill
-      and 'v.setOnClickListener(button -> listener.key("词/" + word))' in refill and 'bindPin(v, word, pins)' in refill
+check('CandidatePanel.project(c, visibleWords, more, pins)' in refill
+      and 'for (CandidatePanel.Item item : expandedItems)' in refill
+      and 'v.setOnClickListener(button -> listener.key(item.action()))' in refill and 'bindPin(v, word, pins)' in refill
       and 'chinese = InputPolicy.chineseAllowed(type)' in service_source
-      and 'if (chinese && mode == Mode.PINYIN && !composition.empty() && (Arrays.asList(words).contains(word)' in service_source
+      and 'if (chinese && mode == Mode.PINYIN && !composition.empty() && !composition.isLiteral()' in service_source
+      and 'item.action().equals(k)' in service_source and 'commitCandidate(item.word, true, item.end)' in service_source
       and 'expanded.extraEnds.containsKey(word)' in service_source and 'else commitCandidate(word, true)' in service_source,
-      "展开分组按序绑定上屏和长按置顶，保留直输框限制及补查候选校验")
+      "展开分层绑定词面与消费位置，保留长按、直输框限制及补查校验")
 check('CandidateBox.Flow' in flow_source and 'child.getMeasuredWidth()' in flow_source
-      and 'CandidateBox.MIN_WORD_DP' in keyboard_source and 'MeasureSpec.AT_MOST' in flow_source and 'GRID_COLUMNS' not in keyboard_source,
-      "候选由实测宽度流式换行")
+      and 'CandidateBox.MIN_WORD_DP' in keyboard_source and 'MeasureSpec.AT_MOST' in flow_source and 'MeasureSpec.makeMeasureSpec(flow.width, MeasureSpec.EXACTLY)' in flow_source
+      and 'CandidateBox.kind(word)' in refill and 'v.setBackground(s.key(0, 9))' in refill
+      and 'v.setGravity(Gravity.CENTER)' in style_source and 's.accent() : s.ink()' in refill,
+      "候选实测后按五列、整行或流式定宽，文本居中与首选彩色保留")
 draw = flow_source.split('protected void dispatchDraw(Canvas canvas)', 1)[1]
 check('right.setBackgroundColor(s.keySurface())' in panel
       and 'int candidateDivider() { return colors.candidateDivider; }' in style_source
       and 'divider.setColor(s.candidateDivider())' in flow_source
       and 'dividerWidth = Math.max(1, Math.round(getResources().getDisplayMetrics().density * 0.5f))' in flow_source
       and 'v.setBackground(s.key(0, 9))' in refill and 'state_pressed' in style_source
-      and draw.index('super.dispatchDraw(canvas)') < draw.index('canvas.drawRect('),
+      and draw.index('cell.y + lineHeight, stripe)') < draw.index('super.dispatchDraw(canvas)') < draw.index('bottom, divider)')
+      and 'cell.alternate = flow.alternate' in flow_source and 'getScrollY' not in draw,
       "候选保留按压态，子项之后按当前主题覆盖约半 dp 的边线")
 check('for (int i = 0; i < getChildCount(); i++)' in draw and 'if (!child.isClickable()) continue' in draw
       and 'int right = child.getRight(), bottom = child.getBottom()' in draw
       and 'canvas.drawRect(right - dividerWidth, child.getTop(), right, bottom, divider)' in draw
-      and draw.count('canvas.draw') == 2 and draw.count('for (') == 1,
+      and draw.count('canvas.draw') == 3 and draw.count('for (') == 2,
       "每块候选只沿实测右缘画一条竖线，宽词不在内部划列，跳过状态文字")
 check('cell.x = flow.left' in flow_source and 'cell.y = flow.row * lineHeight' in flow_source
       and 'child.layout(cell.x, cell.y, cell.x + child.getMeasuredWidth(), cell.y + lineHeight)' in flow_source
@@ -726,7 +726,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.42  ·  43".encode() in dex, "引导页版本已同步打包")
+    check("版本 0.1.43  ·  44".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     clip_info = guide_source.split("String CLIPBOARD_INFO =", 1)[1].split(";", 1)[0]
     check("CLIPBOARD_INFO" in overview and all(s in clip_info and s.encode() in dex for s in (

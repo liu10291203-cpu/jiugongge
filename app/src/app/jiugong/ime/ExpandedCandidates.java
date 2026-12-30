@@ -7,10 +7,32 @@ import java.util.function.Function;
 final class ExpandedCandidates {
     static final String CUSTOM = "自定义", SHORT = "简拼";
     Set<String> customExact = Collections.emptySet(), customInitials = Collections.emptySet();
-    private static final int LIMIT = 200;
-    private static final int FALLBACK_LIMIT = 20;
+    static final int LIMIT = 200;
+    static final int FALLBACK_LIMIT = 20;
     final Map<String, List<String>> groups = new LinkedHashMap<>();
     final Map<String, Integer> extraEnds = new HashMap<>();
+    // The folded lookup needs its original bounded groups for pinning, correction
+    // exclusions and learning. The panel must see every valid split before that cut.
+    static final class Hit {
+        final String word, first;
+        final int end, rank;
+        final boolean common;
+
+        Hit(String word, String first, int end, int rank, boolean common) {
+            this.word = word;
+            this.first = first;
+            this.end = end;
+            this.rank = rank;
+            this.common = common;
+        }
+    }
+
+    private List<Hit> hits = Collections.emptyList();
+    List<Hit> hits() { return hits; }
+    String main = "";
+    Set<String> whole = Collections.emptySet();
+    Map<String, Integer> learnedOrder = Collections.emptyMap();
+
     String[] corrections = Associations.EMPTY;
     boolean correctionsFolded;
     boolean promote;
@@ -33,6 +55,8 @@ final class ExpandedCandidates {
         ExpandedCandidates copy = new ExpandedCandidates();
         if (source != null) {
             copy.extraEnds.putAll(source.extraEnds);
+            copy.main = source.main;
+            copy.hits = source.hits;
             copy.corrections = source.corrections;
             copy.edits = source.edits;
             copy.correctionsFolded = source.correctionsFolded;
@@ -43,12 +67,40 @@ final class ExpandedCandidates {
         return copy;
     }
 
+    // A pin chosen beyond the old 200-item window still needs its original span.
+    // Do not add it to the worker's correction exclusions or change a folded reading.
+    ExpandedCandidates withPins(String[] primary, List<String> pins) {
+        if (pins.isEmpty()) return this;
+        ExpandedCandidates result = this;
+        for (String pin : pins) {
+            if (extraEnds.containsKey(pin) || Arrays.asList(primary).contains(pin)) continue;
+            for (Hit hit : hits) {
+                if (!hit.word.equals(pin)) continue;
+                if (result == this) {
+                    result = display(this);
+                    result.groups.putAll(groups);
+                }
+                result.extraEnds.put(pin, hit.end);
+                break;
+            }
+        }
+        return result;
+    }
+
     // Project a worker result without modifying the original or feeding personal data to Rime.
     // Also used before the supplement arrives, so even an immediate tap consumes the full code.
     static ExpandedCandidates personalize(Composition c, String[] primary, ExpandedCandidates source,
                                            Set<String> full, Set<String> abbreviated, Set<String> hidden) {
         if (full.isEmpty() && abbreviated.isEmpty() && (source == null || hidden.isEmpty())) return source;
         ExpandedCandidates result = new ExpandedCandidates();
+        if (source != null) {
+            result.main = source.main;
+            result.hits = source.hits;
+            if (!hidden.isEmpty()) {
+                result.hits = new ArrayList<>();
+                for (Hit hit : source.hits) if (!hidden.contains(hit.word)) result.hits.add(hit);
+            }
+        }
         Set<String> seen = new HashSet<>(hidden);
         int end = c.input().length();
         result.customExact = full;
@@ -140,16 +192,21 @@ final class ExpandedCandidates {
         List<String> options = c.expansionOptions();
         if (options.isEmpty()) return null;
         ExpandedCandidates result = new ExpandedCandidates();
-        List<Iterator<String>> batches = new ArrayList<>();
-        List<Iterator<String>> fallbacks = new ArrayList<>();
+        result.hits = new ArrayList<>();
+        List<Iterator<Hit>> batches = new ArrayList<>();
+        List<Iterator<Hit>> fallbacks = new ArrayList<>();
         for (String first : options) {
             String[] words = lookup.apply(c.inputWithFirst(first));
             if (words == null) return null;
-            List<String> common = new ArrayList<>();
-            List<String> fallback = new ArrayList<>();
-            for (String word : words) {
-                if (c.commonHan(word)) common.add(word);
-                else fallback.add(word);
+            List<Hit> common = new ArrayList<>();
+            List<Hit> fallback = new ArrayList<>();
+            for (int rank = 0; rank < words.length; rank++) {
+                String word = words[rank];
+                int end = c.matchedEnd(word, first);
+                if (end <= 0) continue;
+                Hit hit = new Hit(word, first, end, rank, c.commonHan(word));
+                result.hits.add(hit);
+                (hit.common ? common : fallback).add(hit);
             }
             batches.add(common.iterator());
             fallbacks.add(fallback.iterator());
@@ -159,39 +216,37 @@ final class ExpandedCandidates {
         // Reserve the folded list (up to 40 Rime and 16 initial matches) in within-group order.
         Set<String> seen = new HashSet<>();
         for (Map.Entry<String, List<String>> group : c.groups(primary).entrySet()) {
+            if (result.main.isEmpty() && !group.getKey().isEmpty()) result.main = group.getKey();
             List<String> target = result.groups.computeIfAbsent(group.getKey(), k -> new ArrayList<>());
             for (String word : group.getValue()) if (seen.add(word)) target.add(word);
         }
 
-        result.mergeRounds(c, options, batches, seen, LIMIT, null);
+        result.mergeRounds(options, batches, seen, LIMIT, null);
 
         // Only the spare slots at the very end may contain out-of-table words.
         // An unclassified primary group can follow the last syllable group.
         List<String> tail = null;
         for (List<String> group : result.groups.values()) tail = group;
-        result.mergeRounds(c, options, fallbacks, seen, Math.min(LIMIT, seen.size() + FALLBACK_LIMIT), tail);
+        result.mergeRounds(options, fallbacks, seen, Math.min(LIMIT, seen.size() + FALLBACK_LIMIT), tail);
         result.groups.values().removeIf(List::isEmpty);
         return result;
     }
 
-    // Take one valid word per split each round, preserving order within a split.
+    // Compatibility view only. The expanded panel never takes its budget from these rounds.
     // Even a single split can have more than 20 out-of-table words.
-    private void mergeRounds(Composition c, List<String> options, List<Iterator<String>> batches,
+    private void mergeRounds(List<String> options, List<Iterator<Hit>> batches,
                              Set<String> seen, int limit, List<String> tail) {
         int before;
         do {
             before = seen.size();
             for (int i = 0; i < options.size() && seen.size() < limit; i++) {
                 String first = options.get(i);
-                Iterator<String> batch = batches.get(i);
+                Iterator<Hit> batch = batches.get(i);
                 while (batch.hasNext()) {
-                    String word = batch.next();
-                    if (seen.contains(word)) continue;
-                    int end = c.matchedEnd(word, first);
-                    if (end <= 0) continue;
-                    seen.add(word);
-                    (tail == null ? groups.get(first) : tail).add(word);
-                    extraEnds.put(word, end);
+                    Hit hit = batch.next();
+                    if (!seen.add(hit.word)) continue;
+                    (tail == null ? groups.get(first) : tail).add(hit.word);
+                    extraEnds.put(hit.word, hit.end);
                     break;
                 }
             }

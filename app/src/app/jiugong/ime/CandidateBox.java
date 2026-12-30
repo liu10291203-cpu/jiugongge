@@ -35,20 +35,57 @@ final class CandidateBox {
         return available / lineHeight * lineHeight;
     }
 
+    static int hanCount(String text) {
+        int count = 0;
+        for (int i = 0; i < text.length();) {
+            int cp = text.codePointAt(i);
+            if (Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
+                    || (cp >= 0x20000 && cp <= 0x323af)) count++;
+            i += Character.charCount(cp);
+        }
+        return count;
+    }
+
+    static boolean single(String word) {
+        return word.codePointCount(0, word.length()) == 1 && hanCount(word) == 1;
+    }
+
+    enum Kind { SINGLE, FLOW, FULL }
+
+    static Kind kind(String word) {
+        if (single(word)) return Kind.SINGLE;
+        return hanCount(word) >= 4 ? Kind.FULL : Kind.FLOW;
+    }
+
     static final class Flow {
+        static final int COLUMNS = 5;
         private final int available;
-        private int used;
-        int left, row;
+        private int used, column, groupRow;
+        private boolean grid;
+        int left, row, width;
+        boolean alternate;
 
         Flow(int available) { this.available = available; }
 
-        void place(int width, boolean startsGroup) {
-            if (used > 0 && (startsGroup || used + width > available)) {
+        void place(int measured, boolean startsGroup) {
+            place(measured, startsGroup, Kind.FLOW);
+        }
+
+        void place(int measured, boolean startsGroup, Kind kind) {
+            boolean single = kind == Kind.SINGLE;
+            boolean full = kind == Kind.FULL || (!single && measured > available / 2);
+            boolean reset = startsGroup || single != grid;
+            if (used > 0 && (reset || (single ? column == COLUMNS : full || used + measured > available))) {
                 row++;
-                used = 0;
+                used = column = 0;
             }
+            if (reset) groupRow = row;
+            grid = single;
+            alternate = ((row - groupRow) & 1) != 0;
             left = used;
-            used += width;
+            // Round the boundaries, so the fifth column ends exactly at the right edge.
+            used = single ? ++column * available / COLUMNS : full ? available : used + measured;
+            width = used - left;
         }
     }
 }

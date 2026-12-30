@@ -62,6 +62,9 @@ public final class GuideActivity extends Activity {
             + "点「符号」 → 进入符号页。\n"
             + "普通文本框从符号页成功输入 → 收录到「最近使用」。\n"
             + "直输框不显示旧项 → 输入符号也不记录。\n\n"
+            + "展开找词\n"
+            + "点候选栏右侧箭头，长句一行一条，短词排在一起，单字每行五个。\n"
+            + "上下滑动可找更多候选。点左侧音节可缩小范围，右下角可退格。\n\n"
             + "改候选\n"
             + "长按候选词会打开菜单 → 点「置顶」「取消置顶」或「隐藏此词」。\n"
             + "置顶 ★ 或隐藏 → 只对当前编码生效。\n"
@@ -69,7 +72,7 @@ public final class GuideActivity extends Activity {
             + "在「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。";
-    private static final String VERSION = "版本 0.1.42  ·  43";
+    private static final String VERSION = "版本 0.1.43  ·  44";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用技巧"), ABOUT("关于");

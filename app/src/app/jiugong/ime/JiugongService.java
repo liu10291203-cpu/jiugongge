@@ -443,6 +443,7 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void rankCandidates() {
+        if (expanded != null) expanded = expanded.withPins(primary, pins);
         String[] base = matches.visible(CandidatePins.rank(primary, expanded, pins));
         ranked = learningAllowed && learningEnabled && !failed && !composition.inFallback()
                 ? new FrequencyRanking(frequency, composition, expanded, pins, base, matches.excluded,
@@ -541,11 +542,18 @@ public final class JiugongService extends InputMethodService {
 
     /** Commit a selected candidate and keep any raw keys it did not consume. */
     private void commitCandidate(String word, boolean tapped) {
-        String key = tapped && ranked != null ? ranked.selection(word) : null;
+        commitCandidate(word, tapped, 0);
+    }
+
+    private void commitCandidate(String word, boolean tapped, int selectedEnd) {
+        // A second span of a polyphone must not inherit a whole-word learning key.
+        boolean alternate = selectedEnd > 0 && selectedEnd != (ranked != null && ranked.wholeKey(word) != null
+                ? composition.rawLength() : composition.consumptionEnd(word, expanded));
+        String key = tapped && !alternate && ranked != null ? ranked.selection(word) : null;
         InputConnection ic = getCurrentInputConnection();
         boolean remember = deferred.isEmpty();
         int start = ic != null && (remember || parts != null) ? cursor(ic) : -1;
-        String part = parts != null && parts.matches(ic, start) ? segmentKey(word) : null;
+        String part = !alternate && parts != null && parts.matches(ic, start) ? segmentKey(word) : null;
         if (ic == null || !ic.commitText(word, 1)) {
             parts = null;
             deferred.clear();
@@ -560,7 +568,8 @@ public final class JiugongService extends InputMethodService {
             committedEditor = ic;
             committedPosition = inPlace ? after : -1;
         }
-        consume(word);
+        if (selectedEnd > 0) composition.consumeTo(selectedEnd);
+        else consume(word);
         String whole = null;
         if (parts == null || part == null || !inPlace || parts.text.length() + word.length() > 6) parts = null;
         else whole = parts.append(part, tapped, after, composition.empty());
@@ -839,13 +848,26 @@ public final class JiugongService extends InputMethodService {
             }
             return;
         }
+        if (k.startsWith("展开词/")) {
+            if (chinese && mode == Mode.PINYIN && !composition.empty() && !composition.isLiteral()
+                    && !loading && keyboard != null && keyboard.expanded()) {
+                for (CandidatePanel.Item item : keyboard.expandedItems) {
+                    if (item.action().equals(k)) {
+                        commitCandidate(item.word, true, item.end);
+                        break;
+                    }
+                }
+            }
+            return;
+        }
         if (k.startsWith("词/") || k.startsWith("置顶/") || k.startsWith("隐藏/")) {
             boolean pin = k.startsWith("置顶/");
             boolean hide = k.startsWith("隐藏/");
             String word = k.substring(pin || hide ? 3 : 2);
             if (chinese && mode == Mode.PINYIN && !composition.empty() && (Arrays.asList(words).contains(word)
                     || (expanded != null && keyboard != null && keyboard.expanded()
-                    && expanded.extraEnds.containsKey(word)))) {
+                    && (expanded.extraEnds.containsKey(word)
+                    || ((pin || hide) && keyboard.expandedItems.stream().anyMatch(item -> item.word.equals(word))))))) {
                 if (composition.isLiteral()) {
                     if (!pin && !hide && word.equals(composition.input())) commitCurrent();
                 } else if (hide) {

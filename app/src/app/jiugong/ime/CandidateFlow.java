@@ -5,30 +5,34 @@ import android.graphics.Paint;
 import android.view.View;
 import android.view.ViewGroup;
 
-/** Variable-width candidate rows inside the expanded vertical ScrollView. */
+/** One measured grid, flow and full-width layout inside the expanded vertical ScrollView. */
 final class CandidateFlow extends ViewGroup {
     private final int lineHeight, dividerWidth;
-    private final Paint divider = new Paint();
+    private final Paint divider = new Paint(), stripe = new Paint();
 
     CandidateFlow(Style s, int lineHeight) {
         super(s.context);
         this.lineHeight = lineHeight;
+        stripe.setColor(s.candidateStripe());
         divider.setColor(s.candidateDivider());
         dividerWidth = Math.max(1, Math.round(getResources().getDisplayMetrics().density * 0.5f));
     }
 
     private static final class Cell extends LayoutParams {
         final boolean startsGroup;
+        final CandidateBox.Kind kind;
+        boolean alternate;
         int x, y;
 
-        Cell(boolean startsGroup) {
+        Cell(boolean startsGroup, CandidateBox.Kind kind) {
             super(WRAP_CONTENT, WRAP_CONTENT);
             this.startsGroup = startsGroup;
+            this.kind = kind;
         }
     }
 
-    void add(View item, boolean startsGroup) {
-        addView(item, new Cell(startsGroup));
+    void add(View item, boolean startsGroup, CandidateBox.Kind kind) {
+        addView(item, new Cell(startsGroup, kind));
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -39,8 +43,10 @@ final class CandidateFlow extends ViewGroup {
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
             Cell cell = (Cell) child.getLayoutParams();
-            child.measure(itemWidth, itemHeight);
-            flow.place(child.getMeasuredWidth(), cell.startsGroup);
+            if (cell.kind == CandidateBox.Kind.FLOW) child.measure(itemWidth, itemHeight);
+            flow.place(child.getMeasuredWidth(), cell.startsGroup, cell.kind);
+            child.measure(MeasureSpec.makeMeasureSpec(flow.width, MeasureSpec.EXACTLY), itemHeight);
+            cell.alternate = flow.alternate;
             cell.x = flow.left;
             cell.y = flow.row * lineHeight;
         }
@@ -57,6 +63,13 @@ final class CandidateFlow extends ViewGroup {
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
+        // Paint behind transparent keys, including the unused part of a short row.
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            Cell cell = (Cell) child.getLayoutParams();
+            if (cell.alternate && cell.x == 0)
+                canvas.drawRect(0, cell.y, getWidth(), cell.y + lineHeight, stripe);
+        }
         super.dispatchDraw(canvas);
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);

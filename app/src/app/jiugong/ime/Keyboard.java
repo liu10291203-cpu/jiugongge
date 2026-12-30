@@ -38,6 +38,7 @@ final class Keyboard {
     private LinearLayout overlay;
     private Runnable pendingBar;
     private CandidateFlow flow;
+    List<CandidatePanel.Item> expandedItems = Collections.emptyList();
     private LinearLayout toolBody;
     private ImageView activeIcon;
     private TextView selectionToggle, copyButton, cutButton;
@@ -812,7 +813,10 @@ final class Keyboard {
         }
         pad.setVisibility(expanded ? View.GONE : View.VISIBLE);
         expandedBody.setVisibility(expanded ? View.VISIBLE : View.GONE);
-        if (!expanded) flow.removeAllViews();
+        if (!expanded) {
+            expandedItems = Collections.emptyList();
+            flow.removeAllViews();
+        }
     }
 
     void openTool(String name) {
@@ -1142,25 +1146,27 @@ final class Keyboard {
                     StripMetrics.end(flow.getHeight(), expandedScroll.getHeight()));
             flow.removeAllViews();
             int line = s.dp(CandidateBox.EXPANDED_ROW_DP);
-            Map<String, List<String>> groups = more == null ? c.groups(visibleWords) : more.groups;
-            if (groups.isEmpty() && !status.isEmpty())
-                flow.add(fitRow(s.text(status, 15, s.muted()), line), true);
-            for (List<String> group : CandidatePins.groups(groups, pins)) {
-                boolean firstInGroup = true;
-                for (String word : group) {
-                    TextView v = s.text(word, 20,
-                            visibleWords.length > 0 && word.equals(visibleWords[0]) ? s.accent() : s.ink());
-                    v.setSingleLine();
-                    v.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    v.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
-                    v.setBackground(s.key(0, 9));
-                    v.setPadding(s.dp(12), 0, s.dp(12), 0);
-                    v.setOnClickListener(button -> listener.key("词/" + word));
-                    bindPin(v, word, pins);
-                    fitRow(v, line);
-                    flow.add(v, firstInGroup);
-                    firstInGroup = false;
-                }
+            expandedItems = CandidatePanel.project(c, visibleWords, more, pins);
+            if (expandedItems.isEmpty() && !status.isEmpty())
+                flow.add(fitRow(s.text(status, 15, s.muted()), line), true, CandidateBox.Kind.FLOW);
+            CandidatePanel.Item previous = null;
+            boolean highlighted = false;
+            for (CandidatePanel.Item item : expandedItems) {
+                String word = item.word;
+                boolean first = !highlighted && visibleWords.length > 0 && word.equals(visibleWords[0]);
+                highlighted |= first;
+                TextView v = s.text(word, 20, first ? s.accent() : s.ink());
+                v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                v.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
+                v.setBackground(s.key(0, 9));
+                CandidateBox.Kind kind = CandidateBox.kind(word);
+                int pad = s.dp(kind == CandidateBox.Kind.SINGLE ? 2 : 12);
+                v.setPadding(pad, 0, pad, 0);
+                v.setOnClickListener(button -> listener.key(item.action()));
+                bindPin(v, word, pins);
+                fitRow(v, line);
+                flow.add(v, item.startsGroup(previous), kind);
+                previous = item;
             }
         } else {
             candidates.refill(reuse);

@@ -479,7 +479,7 @@ final class Composition {
         return initials.lookup(raw.toString());
     }
 
-    private boolean isInitialWord(String word) {
+    boolean isInitialWord(String word) {
         // The dictionary has one BMP character per initial. A shorter partial
         // candidate can never consume a whole initial code.
         return word.length() == digitCount && Arrays.asList(initialWords()).contains(word);
@@ -748,14 +748,20 @@ final class Composition {
     /** Commit a candidate's matched prefix and retain any untouched raw keys. */
     String consumeCandidate(String word) { return consumeCandidate(word, null); }
 
-    String consumeCandidate(String word, ExpandedCandidates expanded) {
-        if (generated.containsKey(word) || isInitialWord(word)) {
-            clear();
-            return "";
-        }
-        // An added polyphone must use the reading of the group that supplied it.
+    int rawLength() { return raw.length(); }
+
+    int consumptionEnd(String word, ExpandedCandidates expanded) {
+        if (generated.containsKey(word) || isInitialWord(word)) return raw.length();
         Integer end = expanded == null ? null : expanded.extraEnds.get(word);
         int position = end != null ? end : matchedEnd(word, null);
+        return position <= 0 ? raw.length() : position;
+    }
+
+    String consumeCandidate(String word, ExpandedCandidates expanded) {
+        return consumeTo(consumptionEnd(word, expanded));
+    }
+
+    String consumeTo(int position) {
         if (position <= 0 || position >= raw.length()) {
             clear();
             return "";
