@@ -584,13 +584,32 @@ public final class ServiceTest {
         ime.clipboard.copy("a", false);
         ime.clipboard.copy("b", false);
         check(Keyboard.panel.size() == 2 && android.os.Handler.pending == null, "复制触发在屏刷新，不调度过期清理");
+        check(!Keyboard.panel.expanded(0) && Keyboard.panel.triangle(1).equals("▶"), "剪贴板初始收起");
+        act(TextPanel.Action.TOGGLE, 0);
+        check(Keyboard.panel.expanded(0) && Keyboard.panel.triangle(0).equals("▼")
+                && Keyboard.panel.description(0).contains("未置顶，已展开"), "三角形展开并朗读状态");
+        act(TextPanel.Action.TOGGLE, 0);
+        check(!Keyboard.panel.expanded(0) && ime.text.length() == 0, "再点收起不触发上屏");
+        act(TextPanel.Action.TOGGLE, 0);
+        act(TextPanel.Action.TOGGLE, 1);
+        check(!Keyboard.panel.expanded(0) && Keyboard.panel.expanded(1), "另一条展开时旧条收起");
         TextPanel old = Keyboard.panel;
         act(TextPanel.Action.PIN, 1);
         Keyboard.actions.click(old, TextPanel.Action.SELECT, 0);
         check(Keyboard.panel.pinned(0) && ime.text.length() == 0, "置顶移到列表顶部，旧行点击失效");
+        check(!Keyboard.panel.expanded(1) && Keyboard.panel.label(0).equals("● " + Keyboard.panel.text(0))
+                && Keyboard.panel.description(0).contains("已置顶，已收起"), "置顶重绘收起并保留圆点和朗读标记");
+        act(TextPanel.Action.TOGGLE, 0);
+        check(Keyboard.panel.label(0).startsWith("● ") && Keyboard.panel.description(0).contains("已置顶，已展开"),
+                "展开时保留置顶标记");
+        tap("剪贴板","剪贴板");
+        check(!Keyboard.panel.expanded(0) && Keyboard.panel.pinned(0) && ime.text.length() == 0,
+                "重新打开剪贴板不保留展开状态");
+        act(TextPanel.Action.TOGGLE, 0);
         act(TextPanel.Action.PIN, 0);
+        act(TextPanel.Action.TOGGLE, 1);
         act(TextPanel.Action.DELETE, 1);
-        check(Keyboard.panel.size()==1 && !Keyboard.panel.pinned(0), "取消置顶与逐项删除");
+        check(Keyboard.panel.size()==1 && !Keyboard.panel.pinned(0) && !Keyboard.panel.expanded(1), "取消置顶与逐项删除");
         act(TextPanel.Action.SELECT, 0);
         check(Keyboard.tools && Keyboard.panel.clipboard && "a".contentEquals(ime.text), "剪贴板点选上屏后保持打开");
         act(TextPanel.Action.CLEAR, -1);
@@ -718,11 +737,11 @@ public final class ServiceTest {
                 && Keyboard.box.expanded(), "展开改第一音节解除其后锁定");
         fresh();
         tap("6","4","分词","4","2","6","音/ni","音/hao");
-        EngineWorker.deliver("你好","你");
-        tap("词/你好","退格");
+        EngineWorker.deliver("你号","你");
+        tap("词/你号","退格");
         check(ime.text.length() == 0 && "ni'hao".equals(Keyboard.raw)
                 && Keyboard.locks == 2 && Keyboard.suggestions.length == 0, "点选后退格优先恢复全部锁定和组合");
-        EngineWorker.deliver("你好","你");
+        EngineWorker.deliver("你号","你");
         check(Keyboard.shown.length == 2, "恢复后候选重新出现");
         tap("退格","退格");
         check("64'426".equals(Keyboard.raw) && ime.text.length() == 0, "仅恢复一次，后续退格逐个解锁并保留分词符");
@@ -734,8 +753,8 @@ public final class ServiceTest {
         fresh();
         birthday();
         tap("退格");
-        check(ime.text.length() == 0 && "7436474".equals(Keyboard.raw)
-                && Keyboard.suggestions.length == 0, "有联想时立即退格也能恢复选词");
+        check("生日".contentEquals(ime.text) && Keyboard.raw.isEmpty()
+                && Keyboard.suggestions.length == 0, "有联想时立即退格只收起联想");
         fresh();
         tap("6","4","空格");
         EngineWorker.deliver("你");
@@ -747,10 +766,10 @@ public final class ServiceTest {
         check("你你".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "标点带出的首选不触发恢复");
         fresh();
         tap("6","4","4","2","6","空格");
-        EngineWorker.deliver("你好");
+        EngineWorker.deliver("你号");
         ime.text.append("x");
         tap("退格");
-        check("你好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "光标前正文不匹配不误删整词");
+        check("你号".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "光标前正文不匹配不误删整词");
         fresh();
         tap("6","4","空格");
         EngineWorker.deliver("你");
@@ -759,11 +778,11 @@ public final class ServiceTest {
         check(ime.text.length() == 0 && Keyboard.raw.isEmpty(), "切换编辑器丢弃恢复记录");
         fresh();
         tap("6","4","4","2","6","空格");
-        EngineWorker.deliver("你好");
+        EngineWorker.deliver("你号");
         ime.rejectDelete = true;
         tap("退格");
         ime.rejectDelete = false;
-        check("你好".contentEquals(ime.text) && Keyboard.raw.isEmpty() && ime.batchDepth == 0,
+        check("你号".contentEquals(ime.text) && Keyboard.raw.isEmpty() && ime.batchDepth == 0,
                 "编辑器拒绝删除不恢复、不重复删除，批量编辑结束");
         fresh();
         tap("7","4","6","6","4","6");
@@ -788,7 +807,7 @@ public final class ServiceTest {
         tap("6","4","空格");
         EngineWorker.deliver("你");
         tap("4","2","6","空格");
-        EngineWorker.deliver("好");
+        EngineWorker.deliver("郝");
         tap("退格");
         check("你".contentEquals(ime.text) && "426".equals(Keyboard.raw),
                 "连续提交只恢复最后一次，前词原样保留");
@@ -980,7 +999,7 @@ public final class ServiceTest {
         tap("6", "4");
         EngineWorker.deliver("你");
         tap("空格", "重输", "退格");
-        check("64".equals(Keyboard.raw) && ime.text.length() == 0, "无组合重输不消耗退格恢复机会");
+        check(Keyboard.raw.isEmpty() && ime.text.length() == 0, "有关联字时重输作废恢复机会，随后退格删字");
         tap("重输");
         for (int i = 0; i < 16; ++i) tap("6", "4", "分词");
         check(Keyboard.display.split("'").length == 16 && Keyboard.display.endsWith("'"),
@@ -1249,7 +1268,8 @@ public final class ServiceTest {
         EngineWorker.deliver(first, second);
         check(second.contentEquals(ime.text) && store.getAll().equals(data) && store.writes == 5,
                 "换输入框再输入同码，延迟空格取置顶词且不学习");
-        tap("退格");
+        fresh();
+        tap("6", "4");
         EngineWorker.deliver(first, second);
         tap("置顶/" + second);
         check(Arrays.equals(natural, Keyboard.shown) && Keyboard.pins.isEmpty() && store.getAll().isEmpty(),
@@ -1293,7 +1313,7 @@ public final class ServiceTest {
 
     static void pickPair() {
         tap("6","4","4","2","6","空格");
-        EngineWorker.deliver("你好");
+        EngineWorker.deliver("你号");
     }
 
     static void testCommitPosition() {
@@ -1303,7 +1323,7 @@ public final class ServiceTest {
         tap("退格");
         check(ime.text.length() == 0 && Keyboard.raw.equals("64426"), "确认选区仍在提交处可立即整词恢复");
         fresh();
-        ime.text.append("你好");
+        ime.text.append("你号");
         pickPair();
         ime.trailing = 2; // Move without a selection callback.
         int deleted = ime.deletes;
@@ -1559,6 +1579,7 @@ public final class ServiceTest {
         testTools();
         testLayoutActions();
         testRetypeAndLongInput();
+        ime.deletes = 0;
         testPins();
         testInitialFallback();
         testPinnedInitialPreview();
@@ -1701,7 +1722,7 @@ public final class ServiceTest {
                 "重输只清空未上屏拼音串");
 
         ime.text.setLength(0);
-        ime.text.append("保留");
+        ime.text.append("保留你甲乙丙丁");
         ime.deletes=0;
         tap("6","4","4","2","6","空格");
         // A long press before the pending space has a candidate, then release.
@@ -1709,10 +1730,10 @@ public final class ServiceTest {
         for (int i=0; i<5; ++i) Keyboard.tick();
         Keyboard.repeat.stop();
         EngineWorker.deliver("你好");
-        check(ime.deletes==1 && "保留你".contentEquals(ime.text), "松手后不会补发积压的连删事件");
+        check(ime.deletes==6 && "保留你".contentEquals(ime.text) && Keyboard.next == null, "等待期间首帧和五次连发各执行一次，松手后无新事件");
         tap("6","4","空格","退格","退格");
         EngineWorker.deliver("你");
-        check(ime.deletes==3 && "保留".contentEquals(ime.text), "独立点按退格仍按顺序处理");
+        check(ime.deletes==8 && "保留".contentEquals(ime.text), "独立点按退格仍按顺序处理");
         tap("6","4","音/ni","4","2","6","音/hao");
         Keyboard.holdErase();
         check("ni'426".equals(Keyboard.raw), "按住首次只解锁 hao");
@@ -1721,19 +1742,19 @@ public final class ServiceTest {
         for (int i=0; i<4; ++i) Keyboard.tick();
         check("6".equals(Keyboard.raw), "锁定解除后每次连删一位");
         Keyboard.tick();
-        check(Keyboard.raw.isEmpty() && ime.deletes==3, "连删清完未上屏串才触达编辑器");
+        check(Keyboard.raw.isEmpty() && ime.deletes==8, "连删清完未上屏串才触达编辑器");
         Keyboard.tick();
         Runnable stale = Keyboard.next;
         Keyboard.repeat.stop();
         stale.run();
-        check(ime.deletes==4 && "保".contentEquals(ime.text) && Keyboard.next==null, "停止后过期定时回调无效");
+        check(ime.deletes==9 && "保".contentEquals(ime.text) && Keyboard.next==null, "停止后过期定时回调无效");
         tap("6","4","音/ni");
         Keyboard.holdErase();
         Runnable previous = Keyboard.next;
         int queries = EngineWorker.queries;
         start(TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_WEB_PASSWORD | TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         previous.run();
-        check(ime.deletes==4 && Keyboard.next==null && EngineWorker.pending==null &&
+        check(ime.deletes==9 && Keyboard.next==null && EngineWorker.pending==null &&
                 Keyboard.raw.isEmpty() && Keyboard.shown.length==0, "切换到直输框取消旧组合、查询与连删");
         tap("中文","6","4","音/mi","词/米");
         check(EngineWorker.queries==queries && "保64".contentEquals(ime.text), "网页直输框不进入中文查询或提交候选");

@@ -660,21 +660,34 @@ final class Composition {
             if (end <= 0) continue;
             // A competing completion or another possible partial consumption is ambiguous.
             if (unique != null || (extra != null && end != extra)) return null;
-            int at = 0;
-            for (int i = 0; i < spelling.length(); i++) {
-                char ch = spelling.charAt(i);
-                if (ch == ' ') {
-                    at = afterBreak(at);
-                    continue;
-                }
-                if (at >= end || raw.charAt(at++) != "22233344455566677778889999".charAt(ch - 'a'))
-                    return null;
-            }
-            if (afterBreak(at) != end) return null;
+            if (!fullyTyped(spelling, end)) return null;
             unique = word + "\t" + spelling;
         }
         return unique;
     }
+
+    // A full match needs both the selected syllables and every physical key.
+    // advance() alone also accepts completions and partial letter locks.
+    private boolean fullyTyped(String spelling, int end) {
+        int at = 0;
+        for (int i = 0; i < spelling.length(); i++) {
+            char ch = spelling.charAt(i);
+            if (ch == ' ') {
+                at = afterBreak(at);
+                continue;
+            }
+            if (at >= end || raw.charAt(at++) != "22233344455566677778889999".charAt(ch - 'a'))
+                return false;
+        }
+        return afterBreak(at) == end;
+    }
+
+    boolean matchesFull(String spelling) {
+        return !empty() && !isLiteral() && !inFallback()
+                && advance(spelling, 0, 0) == raw.length() && fullyTyped(spelling, raw.length());
+    }
+
+    String digits() { return raw.toString().replace("'", ""); }
 
     private String reading(String word) {
         Match match = matchReading(word);

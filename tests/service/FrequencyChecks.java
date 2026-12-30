@@ -323,7 +323,7 @@ final class FrequencyChecks {
             data.add(key);
             data.add(c.frequencyKey(exact[50], null));
         }
-        FrequencyRanking ranked = new FrequencyRanking(data, c, null, Collections.emptyList(), exact);
+        FrequencyRanking ranked = new FrequencyRanking(data, c, null, Collections.emptyList(), exact, Collections.emptySet(), 5);
         String[] result = ranked.folded();
         check(result[50].equals(exact[50]) && result[4].equals(chosen) && !exact[4].equals(chosen),
                 "第 51 位不重排，原候选数组未变");
@@ -335,13 +335,29 @@ final class FrequencyChecks {
             data.add(c.frequencyKey(exact[5], null));
             data.add(c.frequencyKey(exact[9], null));
         }
-        FrequencyRanking protectedOrder = new FrequencyRanking(data, c, more, pins, exact);
+        FrequencyRanking protectedOrder = new FrequencyRanking(data, c, more, pins, exact, Collections.emptySet(), 5);
         result = protectedOrder.folded();
         check(result[0].equals(exact[0]) && result[1].equals(exact[1]) && result[2].equals(exact[5])
                 && result[8].equals(exact[8]) && result[9].equals(exact[9]) && result[10].equals(exact[10])
                 && result[11].equals(chosen), "首选、置顶、自定义和容错均为不可跨越位置");
         check(protectedOrder.selection(exact[1]) == null && protectedOrder.selection(exact[8]) == null
                 && protectedOrder.selection(exact[10]) == null, "所有受保护来源均拒绝学习");
+        data.clear();
+        for (int i = 0; i < 6; i++) {
+            String entry = c.frequencyKey(exact[4 + i * 2], null);
+            for (int j = 0; j < 3 + i; j++) data.add(entry);
+        }
+        FrequencyRanking capped = new FrequencyRanking(data, c, null, Collections.emptyList(),
+                exact, Collections.emptySet(), 5);
+        List<String> folded = Arrays.asList(capped.folded());
+        List<String> opened = new ArrayList<>();
+        for (List<String> group : capped.expanded().groups.values()) opened.addAll(group);
+        List<String> promoted = Arrays.asList(exact[14], exact[12], exact[10], exact[8], exact[6]);
+        List<String> ordered = new ArrayList<>(folded);
+        ordered.retainAll(promoted);
+        check(ordered.equals(promoted) && folded.indexOf(exact[4]) >= 4 && folded.get(0).equals(exact[0]),
+                "六个旧单字竞争五个名额，按次数降序，最低次数保持自然顺序");
+        check(folded.equals(opened), "同组旧单字折叠与展开使用同一排序");
         data.clear();
         check(data.add("一".repeat(7) + "\t" + "yi ".repeat(6) + "yi") == null
                 && data.add("一\tYI") == null && data.add("一\tyi yi") == null, "拒绝七字、非规范拼音、音节数不符");
@@ -363,7 +379,7 @@ final class FrequencyChecks {
         check(disk.length() == 330000 && new WordFrequency(directory).size() == 5000,
                 "5000 条最长合法记录共 " + disk.length() + " 字节，重载完整");
         for (int i = 0; i < 6; i++) data.add(key);
-        time(ranked);
+        time(c);
         data.clear();
         drain();
         check(!disk.exists() && new WordFrequency(directory).size() == 0, "清空后后台完成，文件移除且重启为空");
@@ -377,12 +393,13 @@ final class FrequencyChecks {
         check(reloaded.size() == 1 && reloaded.count(key) == 1, "异步写与清空交错 200 轮，重载仅保留最后新增");
     }
 
-    private static void time(FrequencyRanking ranking) {
+    private static void time(Composition c) {
         long[] times = new long[3000];
         int kept = 0;
         for (int i = -1000; i < times.length; i++) {
             long start = System.nanoTime();
-            String[] out = ranking.folded();
+            String[] out = new FrequencyRanking(data, c, null, Collections.emptyList(),
+                    exact, Collections.emptySet(), 5).folded();
             long elapsed = System.nanoTime() - start;
             if (out[0].equals(exact[0]) && out[4].equals(chosen)) kept++;
             if (i >= 0) times[i] = elapsed;

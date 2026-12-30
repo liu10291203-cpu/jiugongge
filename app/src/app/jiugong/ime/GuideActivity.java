@@ -19,7 +19,7 @@ public final class GuideActivity extends Activity {
             "在普通文本框里，键盘可见时复制的纯文本都会收录，包括标为敏感的内容。"
             + "打开键盘或剪贴板面板时，会补收系统剪贴板当前的文字。\n"
             + "每条最多 1 万字，最多保留 100 条，不过期。满了会移除最后一条未置顶记录，全置顶时不收新条。\n"
-            + "历史只存本机，可在面板里删除或清空。系统剪贴板里的文字下次打开时还会补收。";
+            + "历史只存本机。点右侧三角形展开置顶、删除按钮，再点收起。圆点表示已置顶。可逐条删除或清空全部历史。系统剪贴板里的文字下次打开时还会补收。";
     static final String OVERVIEW =
             "打字更快\n"
             + "点 1 分词，长按 1 输入 1 → 分开音节或输入数字。\n"
@@ -27,10 +27,12 @@ public final class GuideActivity extends Activity {
             + "横滑拼音 → 查看已输拼音。\n"
             + "点拼音 → 改切分。\n"
             + "点候选或按空格 → 选词上屏。\n"
-            + "在同一输入框原位置立即按退格 → 退格恢复拼音。\n"
-            + "移动光标、改变选区或无法确认位置 → 只做普通退格。\n"
-            + "点联想词 → 接着输入。\n"
-            + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。\n"
+            + "点关联字 → 接着输入。有关联字时，按退格或重输只收起关联字，再退格删字。\n"
+            + "无关联字时，「删错恢复拼音」默认开启。选词后在同一输入框原位置立即按退格恢复拼音，关掉则直接删字。\n"
+            + "移动光标、改变选区或无法确认位置 → 无关联字时只做普通退格。\n"
+            + "开启词频学习后，一串全拼分段选完也能学整词。至少点选一段，最后可按空格。\n"
+            + "学满 3 次后整词可在连打时靠前，首选不变。可在输入设置调整靠前数量。\n"
+            + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。工具栏图标长按无动作。\n"
             + "打开选择工具 → 点圆盘中心「选择」，用方向键或句首、句尾选字，再点中心保留选区。\n"
             + "打开工具菜单 → 分别清除剪贴板历史和最近符号。\n"
             + "点右上角「收起」 → 隐藏键盘。\n\n"
@@ -67,7 +69,7 @@ public final class GuideActivity extends Activity {
             + "在「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。";
-    private static final String VERSION = "版本 0.1.41  ·  42";
+    private static final String VERSION = "版本 0.1.42  ·  43";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用技巧"), ABOUT("关于");
@@ -168,7 +170,10 @@ public final class GuideActivity extends Activity {
     private void group(String label) { add(left(label, 14, s.accent()), 22); }
 
     private void menu(Screen screen, String detail) {
-        boolean top = screen == Screen.SETUP;
+        menu(screen.title, detail, screen == Screen.SETUP, v -> open(screen));
+    }
+
+    private void menu(String name, String detail, boolean top, View.OnClickListener click) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(s.key(s.keySurface(), 14));
@@ -179,7 +184,7 @@ public final class GuideActivity extends Activity {
             icon.setImageResource(R.drawable.mark);
             row.addView(icon, s.dp(38), s.dp(38));
         }
-        TextView title = left(top ? getString(R.string.app_name) : screen.title, top ? 18 : 16, s.ink());
+        TextView title = left(top ? getString(R.string.app_name) : name, top ? 18 : 16, s.ink());
         if (top) title.setPadding(s.dp(8), 0, 0, 0);
         row.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         TextView value = s.text(detail + "  ›", 14, top ? s.accent() : s.muted());
@@ -187,7 +192,7 @@ public final class GuideActivity extends Activity {
         value.setMaxWidth(s.dp(128));
         value.setIncludeFontPadding(true);
         row.addView(value, WRAP_CONTENT, WRAP_CONTENT);
-        row.setOnClickListener(v -> open(screen));
+        row.setOnClickListener(click);
         add(row, top ? 0 : 5);
     }
 
@@ -212,7 +217,11 @@ public final class GuideActivity extends Activity {
         toggle("句首自动大写", settings.getBoolean("auto_upper", true))
                 .setOnCheckedChangeListener((button, checked) ->
                         settings.edit().putBoolean("auto_upper", checked).apply());
+        toggle("删错恢复拼音", settings.getBoolean(InputSettings.RESTORE, true))
+                .setOnCheckedChangeListener((button, checked) ->
+                        settings.edit().putBoolean(InputSettings.RESTORE, checked).apply());
         menu(Screen.LEARNING, learningEnabled() ? "已开启" : "已关闭");
+        menu("学习词靠前数量", String.valueOf(InputSettings.limit(settings)), false, v -> editLimit());
         group("我的内容");
         menu(Screen.PHRASES, phrases.size() + " 条");
         menu(Screen.WORDS, personal.words().size() + " 条");
@@ -222,6 +231,28 @@ public final class GuideActivity extends Activity {
         menu(Screen.TIPS, "");
         menu(Screen.ABOUT, "");
         add(s.text(VERSION, 13, s.muted()), 22);
+    }
+
+    private void editLimit() {
+        LinearLayout content = new LinearLayout(this);
+        content.setPadding(s.dp(24), s.dp(8), s.dp(24), 0);
+        EditText number = field(content, "0–50 的整数");
+        // Request a numeric keyboard without silently filtering invalid pasted text.
+        number.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        number.setText(String.valueOf(InputSettings.limit(settings)));
+        number.selectAll();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("学习词靠前数量")
+                .setMessage("可填 0–50。填 0 暂停靠前和补入，继续计数。")
+                .setView(content).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!InputSettings.saveLimit(settings, number.getText().toString())) {
+                number.setError("请输入 0–50 的整数");
+                return;
+            }
+            dialog.dismiss();
+            render();
+        });
     }
 
     private void enableButton() {
@@ -247,7 +278,7 @@ public final class GuideActivity extends Activity {
         enableButton();
         switchButton();
         add(left("在系统设置中打开「九宫格输入法」，再返回这里切换。键盘右上角的「收起」可隐藏键盘。"
-                + "\n点「符号」进入符号页。点联想词可接着输入。", 15, s.muted()), 18);
+                + "\n点「符号」进入符号页。点关联字可接着输入。", 15, s.muted()), 18);
     }
 
     private void tips() {
@@ -276,7 +307,9 @@ public final class GuideActivity extends Activity {
         toggle("词频学习", learningEnabled()).setOnCheckedChangeListener((button, checked) ->
                 settings.edit().putBoolean(WordFrequency.ENABLED, checked).apply());
         add(left("默认关闭。仅在本机保存常选词、完整拼音和选中次数，不存句子和上下文。"
-                + "全拼点选非首选词满 3 次后可前移，首选不变。关闭后暂停记录和排序，保留已学词。", 15, s.muted()), 12);
+                + "全拼点选非首选词，或将一串全拼分段选完，可学习最多 6 字的词。"
+                + "分段时至少点选一次，末段可用空格，标点带出的末段不算。"
+                + "满 3 次可前移或补入整词，首选不变。靠前数量默认 5，设为 0 仍计数。关闭后暂停记录和排序，保留已学词。", 15, s.muted()), 12);
         List<WordFrequency.Entry> entries = data.entries();
         group("已学 " + entries.size() + " 条");
         if (entries.isEmpty()) {

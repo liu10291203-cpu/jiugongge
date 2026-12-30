@@ -850,7 +850,7 @@ final class Keyboard {
                 int index = i;
                 LinearLayout line = row(rows, s.dp(58));
                 line.setPadding(s.dp(5), s.dp(2), s.dp(5), s.dp(2));
-                TextView text = s.text(panel.text(i), 16, s.ink());
+                TextView text = s.text(panel.label(i), 16, s.ink());
                 text.setMaxLines(2);
                 text.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 text.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -859,8 +859,15 @@ final class Keyboard {
                 text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index));
                 line.addView(text, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
                 if (panel.clipboard) {
-                    panelButton(line, panel.pinned(i) ? "取消置顶" : "置顶", panel, actions, TextPanel.Action.PIN, i);
-                    panelButton(line, "删除", panel, actions, TextPanel.Action.DELETE, i);
+                    if (panel.expanded(i)) {
+                        panelButton(line, panel.pinned(i) ? "取消置顶" : "置顶", panel, actions, TextPanel.Action.PIN, i);
+                        panelButton(line, "删除", panel, actions, TextPanel.Action.DELETE, i);
+                    }
+                    TextView toggle = s.text(panel.triangle(i), 16, s.accent());
+                    toggle.setContentDescription(panel.description(i));
+                    toggle.setBackground(s.key(0, 9));
+                    toggle.setOnClickListener(v -> actions.click(panel, TextPanel.Action.TOGGLE, index));
+                    line.addView(toggle, s.dp(48), MATCH_PARENT);
                 }
             }
         }
@@ -1004,7 +1011,8 @@ final class Keyboard {
         tintTool(icon, false);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         icon.setContentDescription(description);
-        if (android.os.Build.VERSION.SDK_INT >= 26) icon.setTooltipText(description);
+        icon.setHapticFeedbackEnabled(false);
+        icon.setOnLongClickListener(v -> true);
         icon.setFocusable(true);
         icon.setOnClickListener(v -> listener.key(action));
         int size = s.dp(44);
@@ -1036,9 +1044,10 @@ final class Keyboard {
         else if (loading) visibleWords = lastCandidates;
         else lastCandidates = new String[0];
         if (retype != null) {
-            retype.setEnabled(composing);
-            retype.setClickable(composing);
-            retype.setTextColor(composing ? s.ink() : s.muted());
+            boolean enabled = composing || suggestions.length > 0;
+            retype.setEnabled(enabled);
+            retype.setClickable(enabled);
+            retype.setTextColor(enabled ? s.ink() : s.muted());
         }
         boolean wasExpanded = candidateBox.expanded();
         candidateBox.update(!c.empty() && !barLiteral, words.length + (more == null ? 0 : more.extraEnds.size()));

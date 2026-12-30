@@ -87,7 +87,12 @@ final class CorrectionServiceChecks {
             tap("词/" + target);
             check(target.contentEquals(ime.text) && Keyboard.raw.isEmpty(), code + " 点选后整串消费");
             tap("退格");
-            check(ime.text.length() == 0 && code.equals(Keyboard.raw), code + " 退格恢复误触原码和分词符");
+            if ("拼音".equals(target)) {
+                check(ime.text.length() == 0 && code.equals(Keyboard.raw), code + " 无关联字时退格恢复误触原码和分词符");
+            } else {
+                check(target.contentEquals(ime.text) && Keyboard.raw.isEmpty() && Keyboard.suggestions.length == 0,
+                        code + " 容错词有关联字时退格只收起");
+            }
         }
 
         lookup("65426");
@@ -115,6 +120,7 @@ final class CorrectionServiceChecks {
             check("你好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), code + " 模拟救援空格整串上屏");
         }
         FrequencyChecks.run();
+        Build054Checks.run();
         PersonalWordChecks.run();
         LongInputChecks.run();
         Rime.closeSession();

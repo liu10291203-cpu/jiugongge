@@ -20,6 +20,7 @@ final class WordFrequency {
     private final AtomicFile file;
     // Deterministic key order, independent of the order of selection.
     private final TreeMap<String, Integer> counts = new TreeMap<>();
+    private Map<String, List<Entry>> byDigits;
     private boolean pending;
     private int version;
     private Runnable onManage;
@@ -75,14 +76,43 @@ final class WordFrequency {
         return rows;
     }
 
-    // A receipt is transient and only valid until the next mutation. Never persist it.
-    static final class Receipt {
-        private final String key;
-        private final int version;
-        private Receipt(String key, int version) { this.key = key; this.version = version; }
+    // Derived only from existing records. Never write the digit index or segment history.
+    synchronized List<Entry> wholeWords(Composition c) {
+        if (byDigits == null) {
+            byDigits = new HashMap<>();
+            for (Map.Entry<String, Integer> row : counts.entrySet()) {
+                if (row.getValue() < 3 || row.getKey().indexOf('\t') < 2) continue;
+                Entry entry = new Entry(row.getKey(), row.getValue());
+                StringBuilder code = new StringBuilder();
+                for (String syllable : entry.reading.split(" ")) code.append(c.digitsFor(syllable));
+                byDigits.computeIfAbsent(code.toString(), k -> new ArrayList<>()).add(entry);
+            }
+        }
+        return byDigits.getOrDefault(c.digits(), Collections.emptyList());
     }
 
-    synchronized Receipt add(String key) {
+    // The final tap may count both a segment and a whole word. Undo them together once.
+    static final class Receipt {
+        private final String segment, whole;
+        private final int version;
+        private Receipt(String segment, String whole, int version) {
+            this.segment = segment;
+            this.whole = whole;
+            this.version = version;
+        }
+    }
+
+    Receipt add(String key) { return add(key, null); }
+
+    synchronized Receipt add(String key, String whole) {
+        String segment = increment(key);
+        String combined = increment(whole);
+        if (segment == null && combined == null) return null;
+        changed();
+        return new Receipt(segment, combined, version);
+    }
+
+    private String increment(String key) {
         if (!valid(key)) return null;
         int old = count(key);
         if (old == Integer.MAX_VALUE) return null;
@@ -93,16 +123,21 @@ final class WordFrequency {
             counts.remove(lowest);
             if (lowest.equals(key)) return null;
         }
-        changed();
-        return new Receipt(key, version);
+        return key;
     }
 
     synchronized void undo(Receipt receipt) {
         if (receipt == null || version != receipt.version) return;
-        int n = count(receipt.key);
-        if (n > 1) counts.put(receipt.key, n - 1);
-        else counts.remove(receipt.key);
+        decrement(receipt.segment);
+        decrement(receipt.whole);
         changed();
+    }
+
+    private void decrement(String key) {
+        if (key == null) return;
+        int n = count(key);
+        if (n > 1) counts.put(key, n - 1);
+        else counts.remove(key);
     }
 
     synchronized void forget(String key) {
@@ -125,6 +160,7 @@ final class WordFrequency {
     }
 
     private void changed() {
+        byDigits = null;
         version++;
         if (pending) return;
         pending = true;

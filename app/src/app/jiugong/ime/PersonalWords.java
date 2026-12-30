@@ -168,27 +168,15 @@ final class PersonalWords {
             if (shortCode.length() == 0) continue;
             String split = parts.toString();
             full.computeIfAbsent(split.replace("'", ""), k -> new ArrayList<>())
-                    .add(new Entry(row.word, split));
+                    .add(row);
             initials.computeIfAbsent(shortCode.toString(), k -> new LinkedHashSet<>()).add(row.word);
         }
         indexedWords = value;
     }
 
-    private static boolean respectsBreaks(String raw, String split) {
-        int pos = 0;
-        for (int i = 0; i < raw.length(); i++) {
-            if (raw.charAt(i) == '\'') {
-                if (pos < split.length() && split.charAt(pos) != '\'') return false;
-            } else {
-                if (split.charAt(pos) == '\'') pos++;
-                pos++;
-            }
-        }
-        return true;
-    }
-
     static final class Matches {
         final Set<String> exact = new LinkedHashSet<>(), abbreviated = new LinkedHashSet<>();
+        final Map<String, String> readings = new HashMap<>();
         Set<String> excluded = Collections.emptySet();
 
         String[] prepend(String[] engine) {
@@ -221,8 +209,12 @@ final class PersonalWords {
         if (!ordinary || c.lockedCount() != 0) return result;
         index(c);
         String digits = code.replace("'", "");
-        for (Entry row : full.getOrDefault(digits, Collections.emptyList()))
-            if (respectsBreaks(code, row.reading)) result.exact.add(row.word);
+        for (Entry row : full.getOrDefault(digits, Collections.emptyList())) {
+            if (!c.matchesFull(row.reading)) continue;
+            // Same word and code can have two readings. Neither is safe to learn.
+            if (result.exact.add(row.word)) result.readings.put(row.word, row.reading);
+            else result.readings.remove(row.word);
+        }
         result.abbreviated.addAll(initials.getOrDefault(digits, Collections.emptySet()));
         result.exact.removeAll(result.excluded);
         result.abbreviated.removeAll(result.excluded);

@@ -2,7 +2,7 @@ package app.jiugong.ime;
 
 import java.util.function.Consumer;
 
-/** Shared touch timer. Only the first deletion is a discrete keystroke. */
+/** Shared touch timer. Each scheduled deletion is one backspace. */
 final class BackspaceRepeat implements Runnable {
     static final String TICK = "自动退格";
     interface Schedule { void post(Runnable task, long delayMillis); }

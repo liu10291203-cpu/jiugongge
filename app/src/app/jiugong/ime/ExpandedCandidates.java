@@ -29,8 +29,7 @@ final class ExpandedCandidates {
     private ExpandedCandidates() {}
 
     // Display-only projection. Keep the worker result and consumption offsets untouched.
-    static ExpandedCandidates display(ExpandedCandidates source, Map<String, List<String>> original,
-                                      Map<String, String> replacements) {
+    static ExpandedCandidates display(ExpandedCandidates source) {
         ExpandedCandidates copy = new ExpandedCandidates();
         if (source != null) {
             copy.extraEnds.putAll(source.extraEnds);
@@ -41,16 +40,6 @@ final class ExpandedCandidates {
             copy.customExact = source.customExact;
             copy.customInitials = source.customInitials;
         }
-        original.forEach((key, group) -> {
-            List<String> reordered = null;
-            for (int i = 0; i < group.size(); i++) {
-                String replacement = replacements.get(group.get(i));
-                if (replacement == null) continue;
-                if (reordered == null) reordered = new ArrayList<>(group);
-                reordered.set(i, replacement);
-            }
-            copy.groups.put(key, reordered == null ? group : reordered);
-        });
         return copy;
     }
 

@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.41-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.42-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,7 +26,7 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='42' versionName='0.1.41'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='43' versionName='0.1.42'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -225,11 +225,10 @@ check('board.key(eraseKey(), 4, 0, s.alt(), "退格")' in pinyin
       and 'pinyinEnter.setText(enterLabel)' in keyboard_source
       and 'board.key(key, 1 + (n - 1) % 3, (n - 1) / 3' in keyboard_source,
       "九键主区三行三列，右列灰删除、灰重输、白 0、灰场景回车各占一行")
-check('composing = !c.empty();' in keyboard_source and 'retype.setEnabled(composing)' in keyboard_source
-      and 'retype.setClickable(composing)' in keyboard_source
-      and 'retype.setTextColor(composing ? s.ink() : s.muted())' in keyboard_source
-      and 'if (k.equals("重输") && composition.empty()) return;' in service_source,
-      "重输随拼音组合变色并切换可点击状态，空组合服务层也拒绝")
+check('composing = !c.empty();' in keyboard_source and 'boolean enabled = composing || suggestions.length > 0;' in keyboard_source
+      and 'retype.setEnabled(enabled)' in keyboard_source and 'retype.setClickable(enabled)' in keyboard_source
+      and 'retype.setTextColor(enabled ? s.ink() : s.muted())' in keyboard_source,
+      "重输仅在有组合或关联字时点亮并可点击")
 side_bind = keyboard_source.split('private void rebuild(', 1)[1].split('void update(', 1)[0]
 check('TextView button = s.text(value' in side_bind and 'button.setIncludeFontPadding(true)' in side_bind
       and 'scroll.setBackground(s.round(s.alt(), 10))' in keyboard_source
@@ -569,6 +568,23 @@ check('toolbar.removeAllViews' not in tool_body and 'row(toolbar' not in tool_bo
       and 'TextPanel.Action.BACK' not in tool_body and 'TextPanel.Action.CLEAR' in tool_body
       and 'panel.clipboard ? "剪贴板" : "常用语"' in tool_body,
       "工具共用原工具栏，高亮当前图标，面板内有标题与清空且无剪贴板返回键")
+icons = tool_body.split('private void tool(', 1)[1]
+check('tooltip' not in keyboard_source.lower() and 'icon.setHapticFeedbackEnabled(false)' in icons
+      and 'icon.setOnLongClickListener(v -> true)' in icons
+      and 'icon.setContentDescription(description)' in icons and 'icon.setOnClickListener(v -> listener.key(action))' in icons
+      and icons.count('listener.key(') == 1, "工具图标长按静默消费，无提示与震动，保留无障碍名和唯一短按动作")
+clips = tool_body.split('void showTexts(', 1)[1].split('void showSelection(', 1)[0]
+check(all(token in clips for token in ('row(rows, s.dp(58))', 'line.addView(toggle, s.dp(48), MATCH_PARENT)',
+      'toggle.setContentDescription(panel.description(i))', 's.text(panel.label(i)', 'if (panel.expanded(i))',
+      'text.setEllipsize(android.text.TextUtils.TruncateAt.END)', 'textScroll.getScrollY()', 'scroll.scrollTo(0, previous)',
+      'toggle.setOnClickListener(v -> actions.click(panel, TextPanel.Action.TOGGLE, index))',
+      'text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index))')),
+      "三角形 48dp 独立触区、等高行、文字收缩省略、状态朗读及重绘保留滚动")
+check(all(x in home for x in ('toggle("删错恢复拼音", settings.getBoolean(InputSettings.RESTORE, true))',
+      'putBoolean(InputSettings.RESTORE, checked)', 'menu("学习词靠前数量", String.valueOf(InputSettings.limit(settings))'))
+      and 'setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER)' in guide_source
+      and 'InputSettings.saveLimit(settings, number.getText().toString())' in guide_source,
+      "输入设置包含恢复开关和带当前值的数字编辑入口，原文交校验")
 check(all(token in tool_body for token in ('direction(disk, "' + k + '"' for k in '上下左右'))
       and all(token in tool_body for token in ('bindRepeat(arrow, "选择/" + action)', 'editButton(first, "粘贴")', 'eraseKey("选择/退格")',
           'editButton(second, "复制")', 'editButton(second, "剪贴板")', 'editButton(third, "剪切")', 'editButton(third, "空格")',
@@ -710,7 +726,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.41  ·  42".encode() in dex, "引导页版本已同步打包")
+    check("版本 0.1.42  ·  43".encode() in dex, "引导页版本已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     clip_info = guide_source.split("String CLIPBOARD_INFO =", 1)[1].split(";", 1)[0]
     check("CLIPBOARD_INFO" in overview and all(s in clip_info and s.encode() in dex for s in (
