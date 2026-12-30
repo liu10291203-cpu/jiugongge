@@ -33,6 +33,7 @@ final class ExpandedCandidates {
     Map<String, Integer> learnedEnds = Collections.emptyMap();
 
     String[] corrections = Associations.EMPTY;
+    final Map<String, String> correctionKeys = new HashMap<>();
     boolean correctionsFolded;
     boolean promote;
     Corrections.Edit[] edits;
@@ -57,6 +58,7 @@ final class ExpandedCandidates {
             copy.main = source.main;
             copy.hits = source.hits;
             copy.corrections = source.corrections;
+            copy.correctionKeys.putAll(source.correctionKeys);
             copy.edits = source.edits;
             copy.correctionsFolded = source.correctionsFolded;
             copy.promote = source.promote;
@@ -136,6 +138,8 @@ final class ExpandedCandidates {
                 if (!seen.add(word)) continue;
                 tail.add(word);
                 edits.add(source.edits[i]);
+                String key = source.correctionKeys.get(word);
+                if (key != null) result.correctionKeys.put(word, key);
                 result.extraEnds.put(word, end);
             }
             if (!tail.isEmpty()) {
@@ -175,6 +179,7 @@ final class ExpandedCandidates {
 
     void addCorrections(Composition c, String[] primary, Corrections ranked) {
         corrections = ranked.words;
+        correctionKeys.putAll(ranked.keys);
         edits = ranked.edits;
         promote = primary.length > 0 && ranked.promote(c, primary[0]);
         if (corrections.length > 0) {

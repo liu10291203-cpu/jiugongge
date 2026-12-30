@@ -25,13 +25,14 @@ public final class GuideActivity extends Activity {
             "启用与切换\n"
             + "在系统设置中打开「九宫格输入法」，再返回这里切换。\n\n"
             + "词频学习\n"
-            + "默认关闭。仅在本机保存词和次数，中文另存完整拼音。不存句子和上下文。\n"
+            + "默认关闭。仅在本机保存词和次数，中文另存完整拼音和对应的九键数字串。不存句子和上下文。\n"
             + "全拼点选非首选词，或将一串全拼分段选完，可学习最多 6 字的词。分段时至少点选一次，末段可用空格，标点带出的末段不算。\n"
             + "在拼音栏按「确认」成功输入 2–32 个小写英文字母就记一次，包括 nihao 和选字后的剩余字母。点选英文词不计次。\n"
             + "直输框和禁止学习的输入框不记录、不显示学习词。关闭后暂停记录和排序，保留已学词。删除后可重新学习。\n"
             + "在「词频学习」里输入词或拼音查找，清空搜索框可查看全部已学词。\n\n"
             + "学习词靠前数量\n"
-            + "学满 3 次后，中文按全拼匹配，英文按完整键位匹配，首选不变。按次数从多到少，同次整词优先。\n"
+            + "中英文默认满 3 次生效，可在「词频学习」里改为 1–10 次，已学词也按新次数判断。\n"
+            + "中文按九键数字串匹配，分词不同也能命中。英文按完整键位匹配，首选不变。按次数从多到少，同次整词优先。\n"
             + "英文词与中文单字和整词共用名额，默认 5，可填 0–50。填 0 暂停靠前和补入，继续计数。\n\n"
             + "我的词语\n"
             + "输入完整拼音时优先显示，简拼请展开候选查看。只保存你主动添加的词。\n"
@@ -54,13 +55,13 @@ public final class GuideActivity extends Activity {
             + "点候选或按空格 → 选词上屏。\n"
             + "还有拼音时，按回车键「确认」输入栏里剩下的小写字母，自动去掉分隔符。已选的汉字保留。松开再按才换行、发送或搜索。\n"
             + "按 86536，在左列依次点 t、o、ken，按「确认」输入 token。按 94374486536，先选 zhe、shi，点「这是」，再同样操作就能输入这是token。\n"
-            + "开启词频学习后，用「确认」输入 token 满 3 次，再按 86536 可点选 token。空格仍选原首选。\n"
+            + "开启词频学习后，默认设置下，用「确认」输入 token 满 3 次，再按 86536 可点选 token。空格仍选原首选。\n"
             + "左列可逐个选字母。如果点字母只改了第一个声母，长按该字母锁定，再选下一位。\n"
             + "点关联字 → 接着输入。有关联字时，按退格或重输只收起关联字，再退格删字。\n"
             + "无关联字时，「删错恢复拼音」默认开启。选词后在同一输入框原位置立即按退格恢复拼音，关掉则直接删字。\n"
             + "移动光标、改变选区或无法确认位置 → 无关联字时只做普通退格。\n"
             + "开启词频学习后，一串全拼分段选完也能学整词。至少点选一段，最后可按空格。\n"
-            + "单字和整词学满 3 次可在全拼时靠前，首选不变。例如打 94 显示 yi 时，学过的「字」也可靠前。可在输入设置调整靠前数量。\n"
+            + "单字和整词达到生效次数后，按相同数字串可靠前，首选不变。例如打 94 显示 yi 时，学过的「字」也可靠前。可在「词频学习」调整生效次数和靠前数量。\n"
             + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。工具栏图标长按无动作。\n"
             + "打开选择工具 → 点圆盘中心「选择」，用方向键或句首、句尾选字，再点中心保留选区。\n"
             + "打开工具菜单 → 分别清除剪贴板历史和最近符号。\n"
@@ -98,21 +99,27 @@ public final class GuideActivity extends Activity {
             + "长按候选词会打开菜单 → 点「置顶」「取消置顶」或「隐藏此词」。\n"
             + "学到的英文词只能隐藏。隐藏后再按「确认」也不会重新学习，恢复后可重学。\n"
             + "置顶 ★ 或隐藏 → 只对当前编码生效。\n"
-            + "打开「已隐藏的词」 → 逐条恢复。\n"
-            + "在「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
+            + "打开「我的词语」 → 「已隐藏的词」 → 逐条恢复。\n"
+            + "在「我的词语」 → 「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。";
-    private static final String VERSION = "版本 0.1.53  ·  54";
+    private static final String VERSION = "版本 0.1.55  ·  56";
     private enum Screen {
-        HOME(""), SETUP("启用与切换"), LEARNING("词频学习"), PHRASES("常用语"),
-        WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用说明"), ABOUT("关于");
+        HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
+        WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用说明"), ABOUT("帮助与关于");
         final String title;
         Screen(String title) { this.title = title; }
+
+        Screen parent() {
+            if (this == HIDDEN || this == PINS) return WORDS;
+            if (this == TIPS) return ABOUT;
+            return HOME;
+        }
     }
 
     private Style s;
     private ScrollView scroll;
-    private LinearLayout page, phraseRows, wordRows, hiddenRows;
+    private LinearLayout page, phraseRows, wordRows, hiddenRows, pinRows;
     private LearningPanel learningPanel;
     private Screen current = Screen.HOME;
     private GuideStatus status;
@@ -122,7 +129,8 @@ public final class GuideActivity extends Activity {
     private final SharedPreferences.OnSharedPreferenceChangeListener hiddenChanged = (prefs, key) -> {
         if (learningPanel != null) learningPanel.refresh();
         else if (current == Screen.HIDDEN) renderHidden();
-        else if (current == Screen.PINS || current == Screen.HOME) render();
+        else if (current == Screen.PINS) renderPins();
+        else if (current == Screen.WORDS) render();
     };
     private PersonalWords.Readings readings;
     private LocalTexts.Phrases phrases;
@@ -169,17 +177,17 @@ public final class GuideActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (current == Screen.HOME) super.onBackPressed();
-        else open(Screen.HOME);
+        else open(current.parent());
     }
 
     private void render() {
         page.removeAllViews();
         learningPanel = null;
-        phraseRows = wordRows = hiddenRows = null;
+        phraseRows = wordRows = hiddenRows = pinRows = null;
         if (current != Screen.HOME) {
             LinearLayout bar = new LinearLayout(this);
             bar.setGravity(Gravity.CENTER_VERTICAL);
-            action(bar, "‹ 返回", s.accent(), v -> open(Screen.HOME));
+            action(bar, "‹ 返回", s.accent(), v -> open(current.parent()));
             TextView title = left(current.title, TITLE_SP, s.ink());
             title.setPadding(s.dp(12), 0, 0, 0);
             bar.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
@@ -188,10 +196,16 @@ public final class GuideActivity extends Activity {
         switch (current) {
             case HOME: home(); break;
             case SETUP: setup(); break;
+            case INPUT: inputSettings(); break;
             case PHRASES: phraseRows = section(); renderPhrases(); break;
-            case WORDS: wordRows = section(); renderWords(); break;
+            case WORDS:
+                menu(Screen.HIDDEN, personal.hidden().size() + " 条");
+                menu(Screen.PINS, pins.all().size() + " 条");
+                wordRows = section();
+                renderWords();
+                break;
             case HIDDEN: hiddenRows = section(); renderHidden(); break;
-            case PINS: renderPins(); break;
+            case PINS: pinRows = section(); renderPins(); break;
             case LEARNING: learningPanel = new LearningPanel(); break;
             case TIPS: tips(); break;
             case ABOUT: about(); break;
@@ -213,10 +227,8 @@ public final class GuideActivity extends Activity {
     private void group(String label) { add(left(label, HEADING_SP, s.accent()), 22); }
 
     private void menu(Screen screen, String detail) {
-        menu(screen.title, detail, screen == Screen.SETUP, v -> open(screen));
-    }
-
-    private void menu(String name, String detail, boolean top, View.OnClickListener click) {
+        String name = screen.title;
+        boolean top = screen == Screen.SETUP;
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(s.key(s.keySurface(), 14));
@@ -231,7 +243,7 @@ public final class GuideActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         if (top) labels.setPadding(s.dp(8), 0, 0, 0);
         row.addView(labels, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-        TextView title = left(top ? getString(R.string.app_name) : name, HEADING_SP, s.ink());
+        TextView title = left(name, HEADING_SP, s.ink());
         TextView value = text(detail + "  ›", SECONDARY_SP, top ? s.accent() : s.muted());
         if (!detail.isEmpty() && (getResources().getConfiguration().fontScale > 1.3f
                 || getResources().getConfiguration().screenWidthDp < 320)) {
@@ -245,11 +257,34 @@ public final class GuideActivity extends Activity {
             value.setMaxWidth(s.dp(128));
             labels.addView(value, WRAP_CONTENT, WRAP_CONTENT);
         }
-        row.setOnClickListener(click);
+        row.setOnClickListener(view -> open(screen));
         add(row, top ? 0 : 5);
     }
 
-    private Switch toggle(String label, boolean checked) {
+    private Runnable settingRow(InputSettings.Setting item, View control, Runnable update) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(s.key(s.keySurface(), 14));
+        row.addView(control, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        TextView reset = text("恢复默认", SECONDARY_SP, s.accent());
+        reset.setMinHeight(s.dp(48));
+        reset.setMaxWidth(s.dp(96));
+        reset.setPadding(s.dp(4), 0, s.dp(12), 0);
+        row.addView(reset, WRAP_CONTENT, WRAP_CONTENT);
+        Runnable refresh = () -> {
+            update.run();
+            reset.setVisibility(item.modified(settings) ? View.VISIBLE : View.GONE);
+        };
+        reset.setOnClickListener(view -> {
+            item.reset(settings);
+            refresh.run();
+        });
+        refresh.run();
+        add(row, 5);
+        return refresh;
+    }
+
+    private void toggle(String label, InputSettings.Flag flag) {
         Switch control = new Switch(this);
         control.setText(label);
         control.setTextSize(HEADING_SP);
@@ -258,52 +293,54 @@ public final class GuideActivity extends Activity {
         control.setTextColor(s.ink());
         control.setMinHeight(s.dp(56));
         control.setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(10));
-        control.setBackground(s.key(s.keySurface(), 14));
-        control.setChecked(checked);
-        add(control, 5);
-        return control;
+        Runnable refresh = settingRow(flag, control, () -> control.setChecked(flag.read(settings)));
+        control.setOnCheckedChangeListener((button, checked) -> {
+            if (checked == flag.read(settings)) return;
+            flag.save(settings, checked);
+            refresh.run();
+        });
     }
 
     private void home() {
         menu(Screen.SETUP, status.label);
-        if (status.enableStep()) enableButton();
-        if (status.switchStep()) switchButton();
-        group("输入设置");
-        sizeMenu("键盘行高", InputSettings.ROW_HEIGHT);
-        sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE);
-        toggle("句首自动大写", settings.getBoolean("auto_upper", true))
-                .setOnCheckedChangeListener((button, checked) ->
-                        settings.edit().putBoolean("auto_upper", checked).apply());
-        toggle("删错恢复拼音", settings.getBoolean(InputSettings.RESTORE, true))
-                .setOnCheckedChangeListener((button, checked) ->
-                        settings.edit().putBoolean(InputSettings.RESTORE, checked).apply());
-        menu(Screen.LEARNING, learningEnabled() ? "已开启" : "已关闭");
-        menu("学习词靠前数量", String.valueOf(InputSettings.limit(settings)), false, v -> editLimit());
-        group("我的内容");
-        menu(Screen.PHRASES, phrases.size() + " 条");
-        menu(Screen.WORDS, personal.words().size() + " 条");
-        menu(Screen.HIDDEN, personal.hidden().size() + " 条");
-        menu(Screen.PINS, pins.all().size() + " 条");
-        group("帮助");
-        menu(Screen.TIPS, "");
+        menu(Screen.INPUT, "");
+        menu(Screen.LEARNING, InputSettings.LEARNING.read(settings) ? "已开启" : "已关闭");
+        menu(Screen.PHRASES, "");
+        menu(Screen.WORDS, "");
         menu(Screen.ABOUT, "");
-        add(text(VERSION, SECONDARY_SP, s.muted()), 22);
     }
 
-    private void sizeMenu(String title, InputSettings.Size size) {
-        menu(title, String.valueOf(size.read(settings)), false, view ->
-                editNumber(title, size.min + "–" + size.max, size.read(settings), null,
-                        input -> size.save(settings, input), () -> size.reset(settings)));
+    private void inputSettings() {
+        sizeMenu("键盘行高", InputSettings.ROW_HEIGHT, null);
+        sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE, null);
+        toggle("句首自动大写", InputSettings.UPPER);
+        toggle("删错恢复拼音", InputSettings.RESTORE_PINYIN);
+        TextView reset = button("恢复全部默认设置", s.keySurface(), s.accent());
+        DialogInterface.OnClickListener answer = (dialog, which) -> {
+            if (InputSettings.resetAll(settings, which == DialogInterface.BUTTON_POSITIVE)) {
+                render();
+                Toast.makeText(this, "已恢复默认设置", Toast.LENGTH_SHORT).show();
+            }
+        };
+        reset.setOnClickListener(view -> show(dialog("只恢复设置，不删除任何数据，确定恢复默认吗？")
+                .setNegativeButton("取消", answer).setPositiveButton("恢复默认", answer)));
+        add(reset, 22);
     }
 
-    private void editLimit() {
-        editNumber("学习词靠前数量", "0–50", InputSettings.limit(settings),
-                "填 0 时只计数。",
-                input -> InputSettings.saveLimit(settings, input), null);
+    private void sizeMenu(String title, InputSettings.Size size, String message) {
+        LinearLayout control = new LinearLayout(this);
+        control.setGravity(Gravity.CENTER_VERTICAL);
+        control.setMinimumHeight(s.dp(56));
+        control.setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(10));
+        control.addView(left(title, HEADING_SP, s.ink()), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        TextView value = text("", SECONDARY_SP, s.muted());
+        control.addView(value, WRAP_CONTENT, WRAP_CONTENT);
+        Runnable refresh = settingRow(size, control, () -> value.setText(size.read(settings) + "  ›"));
+        control.setOnClickListener(view -> editNumber(title, size, message, refresh));
     }
 
-    private void editNumber(String title, String range, int current, String message,
-                            java.util.function.Predicate<String> save, Runnable reset) {
+    private void editNumber(String title, InputSettings.Size size, String message, Runnable refresh) {
+        String range = size.min + "–" + size.max;
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(s.dp(24), s.dp(8), s.dp(24), 0);
@@ -311,22 +348,18 @@ public final class GuideActivity extends Activity {
         EditText number = field(content, range + " 的整数");
         // Request a numeric keyboard without silently filtering invalid pasted text.
         number.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        number.setText(String.valueOf(current));
+        number.setText(String.valueOf(size.read(settings)));
         number.selectAll();
         AlertDialog.Builder builder = dialog(title).setView(content)
                 .setNegativeButton("取消", null).setPositiveButton("保存", null);
-        if (reset != null) builder.setNeutralButton("恢复默认", (dialog, which) -> {
-            reset.run();
-            render();
-        });
         AlertDialog dialog = show(builder);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!save.test(number.getText().toString())) {
+            if (!size.save(settings, number.getText().toString())) {
                 number.setError("请输入 " + range + " 的整数");
                 return;
             }
             dialog.dismiss();
-            render();
+            refresh.run();
         });
     }
 
@@ -366,17 +399,19 @@ public final class GuideActivity extends Activity {
     }
 
     private void renderPins() {
-        LinearLayout rows = section();
+        pinRows.removeAllViews();
         java.util.Set<String> entries = pins.all();
-        if (entries.isEmpty()) note(rows, "还没有置顶的词。");
-        else note(rows, "取消后对所有编码生效。");
+        if (entries.isEmpty()) note(pinRows, "还没有置顶的词。");
+        else note(pinRows, "取消后对所有编码生效。");
         for (String word : entries) {
-            LinearLayout row = textRow(rows, word);
-            action(row, "取消置顶", s.accent(), v -> pins.removeEverywhere(word));
+            LinearLayout row = textRow(pinRows, word);
+            action(row, "取消置顶", s.accent(), view -> {
+                int position = pinRows.indexOfChild(row);
+                Runnable undo = pins.removeEverywhere(word);
+                offerUndo(pinRows, position, "已取消置顶", undo, this::renderPins);
+            });
         }
     }
-
-    private boolean learningEnabled() { return settings.getBoolean(WordFrequency.ENABLED, false); }
 
     private final class LearningPanel {
         private final WordFrequency data = WordFrequency.get(getNoBackupFilesDir());
@@ -392,9 +427,10 @@ public final class GuideActivity extends Activity {
             if (android.os.Build.VERSION.SDK_INT >= 29)
                 search.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
             add(search, 12);
-            toggle("词频学习", learningEnabled()).setOnCheckedChangeListener((button, checked) ->
-                    settings.edit().putBoolean(WordFrequency.ENABLED, checked).apply());
+            toggle("词频学习", InputSettings.LEARNING);
             add(left("关闭后保留已学词。", SECONDARY_SP, s.muted()), 6);
+            sizeMenu("学习词靠前数量", InputSettings.PROMOTIONS, "填 0 时只计数。");
+            sizeMenu("满几次生效", InputSettings.THRESHOLD, null);
             rows = section();
             clear = confirm("清空全部已学词", () -> {
                 data.clear();
@@ -436,8 +472,10 @@ public final class GuideActivity extends Activity {
                 LinearLayout row = textRow(rows, entry.word + "  ·  " + entry.count + " 次"
                         + (entry.english() ? "" : "\n" + entry.reading));
                 action(row, "删除", s.muted(), view -> {
+                    int position = rows.indexOfChild(row);
                     data.delete(entry.key);
                     refresh();
+                    offerUndo(rows, position, "已删除", () -> data.restore(entry), this::refresh);
                 });
             }
         }
@@ -475,7 +513,9 @@ public final class GuideActivity extends Activity {
     }
 
     private void about() {
-        group(getString(R.string.app_name));
+        menu(Screen.TIPS, "");
+        group("关于");
+        add(left(getString(R.string.app_name), BODY_SP, s.ink()), 8);
         add(left(VERSION, SECONDARY_SP, s.muted()), 8);
         add(left("离线运行，不申请权限。", SECONDARY_SP, s.muted()), 8);
         group("本机数据");
@@ -523,11 +563,12 @@ public final class GuideActivity extends Activity {
             View.OnClickListener open = v -> editWord(index, entry);
             row.getChildAt(0).setOnClickListener(open);
             action(row, "编辑", s.accent(), open);
-            action(row, "删除", s.muted(), view -> show(dialog("删除这个词语？").setNegativeButton("取消", null)
-                    .setPositiveButton("删除", (dialog, which) -> {
-                        personal.delete(index);
-                        renderWords();
-                    })));
+            action(row, "删除", s.muted(), view -> {
+                int position = wordRows.indexOfChild(row);
+                Runnable undo = personal.delete(index);
+                renderWords();
+                offerUndo(wordRows, position, "已删除", undo, this::renderWords);
+            });
         }
     }
 
@@ -537,7 +578,11 @@ public final class GuideActivity extends Activity {
         if (entries.isEmpty()) note(hiddenRows, "还没有隐藏的词。");
         for (PersonalWords.Entry entry : entries) {
             LinearLayout row = wordRow(hiddenRows, entry);
-            action(row, "恢复", s.accent(), v -> personal.restore(entry));
+            action(row, "恢复", s.accent(), view -> {
+                int position = hiddenRows.indexOfChild(row);
+                Runnable undo = personal.restore(entry);
+                offerUndo(hiddenRows, position, "已恢复", undo, this::renderHidden);
+            });
         }
     }
 
@@ -563,6 +608,19 @@ public final class GuideActivity extends Activity {
         button.setMaxWidth(s.dp(100));
         button.setMinWidth(s.dp(58));
         row.addView(button, WRAP_CONTENT, WRAP_CONTENT);
+    }
+
+    private void offerUndo(LinearLayout rows, int position, String message, Runnable undo, Runnable refresh) {
+        if (undo == null) return;
+        LinearLayout notice = new LinearLayout(this);
+        notice.setGravity(Gravity.CENTER_VERTICAL);
+        notice.addView(left(message, SECONDARY_SP, s.muted()), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        action(notice, "撤销", s.accent(), view -> {
+            view.setEnabled(false);
+            undo.run();
+            refresh.run();
+        });
+        rows.addView(notice, Math.min(position, rows.getChildCount()), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
     }
 
     private EditText input(String hint) {
@@ -667,11 +725,12 @@ public final class GuideActivity extends Activity {
             LinearLayout row = textRow(phraseRows, phrases.text(index));
             row.getChildAt(0).setOnClickListener(v -> editPhrase(index));
             action(row, "编辑", s.accent(), v -> editPhrase(index));
-            action(row, "删除", s.muted(), view -> show(dialog("删除这条常用语？").setNegativeButton("取消", null)
-                    .setPositiveButton("删除", (dialog, which) -> {
-                        phrases.delete(index);
-                        renderPhrases();
-                    })));
+            action(row, "删除", s.muted(), view -> {
+                int position = phraseRows.indexOfChild(row);
+                Runnable undo = phrases.delete(index);
+                renderPhrases();
+                offerUndo(phraseRows, position, "已删除", undo, this::renderPhrases);
+            });
         }
     }
 

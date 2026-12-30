@@ -115,6 +115,20 @@ final class CorrectionChecks {
                 code.equals("644") ? new String[]{"你好", "你"} : Associations.EMPTY);
         check(Arrays.equals(prefix.words, new String[]{"你好"}) && prefix.edits[0] == Corrections.Edit.DELETE
                 && !prefix.promote(c, "你"), "删位允许末音节补全，过滤仅匹配前段的词");
+        check("你好\tni hao".equals(both.keys.get("你好")) && prefix.keys.isEmpty(),
+                "同词只保留胜出全拼的学习键，单有删位补全则无键");
+        for (String code : new String[]{"74646", "7469946", "746496", "746646", "746'646"}) {
+            type(c, code);
+            Corrections corrected = c.correct(Collections.emptySet(), Rime::lookup);
+            check("拼音\tpin yin".equals(corrected.keys.get("拼音")) && code.equals(c.input()),
+                    code + " 纠正键为 pin yin 且不改原码");
+        }
+        type(c, "5258");
+        Corrections ambiguous = c.correct(Collections.emptySet(), code ->
+                code.equals("5358") ? new String[]{"了绿"} : Associations.EMPTY);
+        check(Arrays.asList(ambiguous.words).contains("了绿") && ambiguous.keys.isEmpty(),
+                "纠正组合有 lv、lu 两种同码读音时可选但不猜学习键");
+        type(c, "6446");
         check(c.correct(Collections.singleton("你好"), code -> new String[]{"你好"}).words.length == 0,
                 "已入精确或展开合并项的词不再加入容错组");
         type(c, "65426");

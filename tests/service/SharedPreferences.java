@@ -31,10 +31,13 @@ public final class SharedPreferences {
         public void apply() {
             writes++;
             if (clear) data.clear();
+            removed.retainAll(data.keySet());
             data.keySet().removeAll(removed);
             data.putAll(changes);
-            for (OnSharedPreferenceChangeListener listener : listeners)
+            for (OnSharedPreferenceChangeListener listener : listeners) {
+                for (String key : removed) listener.onSharedPreferenceChanged(SharedPreferences.this, key);
                 for (String key : changes.keySet()) listener.onSharedPreferenceChanged(SharedPreferences.this, key);
+            }
         }
     }
 }

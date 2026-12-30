@@ -44,18 +44,32 @@ final class PersonalWords {
     List<Entry> words() { return parse(store.getString(WORDS, "")); }
     List<Entry> hidden() { return parse(store.getString(HIDDEN, "")); }
 
-    void delete(int index) {
-        List<Entry> rows = words();
-        if (index < 0 || index >= rows.size()) return;
-        rows.remove(index);
-        write(store.edit(), WORDS, rows);
+    Runnable delete(int index) {
+        return remove(WORDS, words(), index);
     }
 
-    void restore(Entry item) {
-        if (item == null) return;
+    Runnable restore(Entry item) {
+        if (item == null) return null;
         List<Entry> rows = hidden();
-        if (rows.removeIf(e -> e.word.equals(item.word) && e.reading.equals(item.reading)))
-            write(store.edit(), HIDDEN, rows);
+        for (int index = 0; index < rows.size(); index++) {
+            Entry row = rows.get(index);
+            if (row.word.equals(item.word) && row.reading.equals(item.reading))
+                return remove(HIDDEN, rows, index);
+        }
+        return null;
+    }
+
+    private Runnable remove(String key, List<Entry> rows, int index) {
+        if (index < 0 || index >= rows.size()) return null;
+        Entry removed = rows.remove(index);
+        write(store.edit(), key, rows);
+        return () -> {
+            List<Entry> current = parse(store.getString(key, ""));
+            for (Entry row : current)
+                if (row.word.equals(removed.word) && row.reading.equals(removed.reading)) return;
+            current.add(Math.min(index, current.size()), removed);
+            write(store.edit(), key, current);
+        };
     }
 
     void hide(String code, String word, CandidatePins pins) {

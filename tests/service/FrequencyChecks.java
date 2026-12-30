@@ -38,6 +38,7 @@ final class FrequencyChecks {
         exact = eligible.subList(0, 52).toArray(new String[0]);
         chosen = exact[12];
         key = c.frequencyKey(chosen, null);
+        customThreshold();
         thresholdAndSwitch();
         sourceAndUndo();
         privacy();
@@ -119,6 +120,96 @@ final class FrequencyChecks {
     }
 
     private static int rank() { return Arrays.asList(Keyboard.shown).indexOf(chosen) + 1; }
+
+    private static void customThreshold() throws Exception {
+        enable(true);
+        InputSettings.THRESHOLD.save(settings, "4");
+        for (int count = 1; count <= 4; count++) {
+            show();
+            tap("词/" + chosen);
+            show();
+            check(data.count(key) == count && rank() == (count < 4 ? 13 : 2),
+                    "自定义四次门槛按新计数靠前 #" + count);
+        }
+        tap("候选切换");
+        InputSettings.THRESHOLD.save(settings, "5");
+        check(rank() == 13 && Keyboard.expandedWords.indexOf(chosen) == 12,
+                "调高门槛，已有词即时退出折叠和展开靠前位");
+        InputSettings.THRESHOLD.save(settings, "2");
+        check(rank() == 2 && Keyboard.expandedWords.indexOf(chosen) == 1 && data.count(key) == 4,
+                "调低门槛，不重输、不改计数，已有词立即靠前");
+        data.add("token", null);
+        data.add("token", null);
+        lookup("86536");
+        check(Arrays.asList(Keyboard.shown).indexOf("token") == 1, "英文词共用调低后的门槛");
+        InputSettings.THRESHOLD.reset(settings);
+        check(!Arrays.asList(Keyboard.shown).contains("token") && data.count("token") == 2,
+                "单项恢复立即按三次重判英文词，保留两次记录");
+        data.add("token", null);
+        lookup("86536");
+        check(Arrays.asList(Keyboard.shown).indexOf("token") == 1, "恢复默认后第三次英文词靠前");
+        resetWithData();
+        enable(true);
+        check(rank() == 2, "重新开启学习后原计数仍能靠前");
+        WordFrequency.Entry entry = data.entries().get(0);
+        data.delete(entry.key);
+        check(rank() == 13 && data.count(key) == 0, "删除学习词立即恢复原排序");
+        data.restore(entry);
+        check(rank() == 2 && data.count(key) == 4, "撤销学习词删除恢复次数和排序");
+        data.clear();
+        InputSettings.resetAll(settings, true);
+        fresh();
+    }
+
+    private static void resetWithData() throws Exception {
+        SharedPreferences phrases = ime.getSharedPreferences(LocalTexts.PHRASES, 0);
+        SharedPreferences clips = ime.getSharedPreferences(LocalTexts.CLIPS, 0);
+        SharedPreferences symbols = ime.getSharedPreferences("symbols", 0);
+        CandidatePins pins = new CandidatePins(personal);
+        personal.edit().putString("words_v1", "你好\tni hao").apply();
+        pins.toggle("64", "你");
+        new PersonalWords(personal).hide("426", "好", pins);
+        new LocalTexts.Phrases(phrases).add("保留");
+        LocalTexts.History history = LocalTexts.History.shared(clips);
+        history.add("保留");
+        history.toggle(0);
+        RecentSymbols.save(symbols, Collections.singletonList("+"));
+        List<SharedPreferences> stores = Arrays.asList(personal, phrases, clips, symbols);
+        List<Map<String, ?>> snapshots = new ArrayList<>();
+        for (SharedPreferences store : stores) snapshots.add(store.getAll());
+        InputSettings.ROW_HEIGHT.save(settings, "70");
+        InputSettings.CANDIDATE_SIZE.save(settings, "19");
+        InputSettings.UPPER.save(settings, false);
+        InputSettings.RESTORE_PINYIN.save(settings, false);
+        InputSettings.THRESHOLD.save(settings, "4");
+        InputSettings.PROMOTIONS.save(settings, "1");
+        show();
+        drain();
+        Path file = ime.getNoBackupFilesDir().toPath().resolve("frequency.bin");
+        byte[] original = Files.readAllBytes(file);
+        Map<String, ?> changed = settings.getAll();
+        InputSettings.resetAll(settings, false);
+        check(rank() == 2 && Keyboard.rowHeight == 70 && Keyboard.candidateSize == 19
+                && changed.equals(settings.getAll()), "取消全局恢复不影响当前排序、尺寸和七项设置");
+        InputSettings.resetAll(settings, true);
+        check(rank() == 13 && data.count(key) == 4 && data.count("token") == 3,
+                "全局恢复关闭排序，保留中英文已学记录");
+        ime.onWindowHidden();
+        ime.onWindowShown();
+        check(Keyboard.rowHeight == 62 && Keyboard.candidateSize == 22,
+                "全局恢复后仅重开键盘就恢复默认行高与字号");
+        drain();
+        WordFrequency reopened = new WordFrequency(ime.getNoBackupFilesDir());
+        check(Arrays.equals(original, Files.readAllBytes(file)) && reopened.count(key) == 4
+                && reopened.count("token") == 3, "全局恢复前后学习文件字节一致且重读计数保留");
+        for (int index = 0; index < stores.size(); index++)
+            check(!snapshots.get(index).isEmpty() && snapshots.get(index).equals(stores.get(index).getAll()),
+                    "服务全局恢复不改变具名存储：" + Arrays.asList("个人词语及置顶隐藏", "常用语", "剪贴板", "最近符号").get(index));
+        check(history.size() == 1 && history.pinned(0) && history.text(0).equals("保留"), "剪贴板服务缓存与置顶状态保留");
+        history.clear();
+        for (SharedPreferences store : stores) store.edit().clear().apply();
+        show();
+    }
 
     private static void thresholdAndSwitch() throws Exception {
         for (int i = 0; i < 20; i++) {
@@ -272,7 +363,9 @@ final class FrequencyChecks {
         tap("候选切换");
         check(Arrays.asList(Keyboard.more.corrections).contains(correction), "确认使用真实容错组样本");
         tap("词/" + correction);
-        check(data.size() == 0 && correction.contentEquals(ime.text), "展开容错点选不学");
+        check(data.size() == 1 && data.count("你好\tni hao") == 1 && correction.contentEquals(ime.text),
+                "单段展开点选非首选纠正词按正确读音学习");
+        data.clear();
     }
 
     private static void privacy() {
@@ -401,7 +494,7 @@ final class FrequencyChecks {
                 && result[3].equals(exact[10]) && result[4].equals(exact[5]) && result[5].equals(exact[9])
                 && result[6].equals(chosen), "单字注入在首选、置顶、自定义和容错之后");
         check(protectedOrder.selection(exact[1]) == null && protectedOrder.selection(exact[8]) == null
-                && protectedOrder.selection(exact[10]) == null, "所有受保护来源均拒绝学习");
+                && protectedOrder.selection(exact[10]) == null, "置顶、自定义和缺少纠正读音的候选均拒绝学习");
         data.clear();
         for (int i = 0; i < 6; i++) {
             String entry = c.frequencyKey(exact[4 + i * 2], null);
@@ -436,7 +529,7 @@ final class FrequencyChecks {
         drain();
         File directory = ime.getNoBackupFilesDir();
         File disk = new File(directory, "frequency.bin");
-        check(disk.length() == 330000 && new WordFrequency(directory).size() == 5000,
+        check(disk.length() == 515000 && new WordFrequency(directory).size() == 5000,
                 "5000 条最长合法记录共 " + disk.length() + " 字节，重载完整");
         for (int i = 0; i < 6; i++) data.add(key);
         time(c);

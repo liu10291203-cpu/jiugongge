@@ -80,11 +80,11 @@ public final class JiugongService extends InputMethodService {
     }
     private final SharedPreferences.OnSharedPreferenceChangeListener settingChanged = (store, key) -> {
         if (key == null || WordFrequency.ENABLED.equals(key)) {
-            learningEnabled = store.getBoolean(WordFrequency.ENABLED, false);
+            learningEnabled = InputSettings.LEARNING.read(store);
             if (!learningEnabled) parts = null;
             rerank();
-        } else if (InputSettings.LIMIT.equals(key)) rerank();
-        if ((key == null || "auto_upper".equals(key)) && readUpperSetting() && viewActive)
+        } else if (InputSettings.LIMIT.equals(key) || InputSettings.THRESHOLD.key.equals(key)) rerank();
+        if ((key == null || InputSettings.UPPER.key.equals(key)) && readUpperSetting() && viewActive)
             drawLayout();
     };
     private long lastUpperTap;
@@ -115,7 +115,7 @@ public final class JiugongService extends InputMethodService {
         settings = getSharedPreferences("settings", MODE_PRIVATE);
         frequency = WordFrequency.get(getNoBackupFilesDir());
         frequency.onManage(() -> { parts = null; rerank(); });
-        learningEnabled = settings.getBoolean(WordFrequency.ENABLED, false);
+        learningEnabled = InputSettings.LEARNING.read(settings);
         settings.registerOnSharedPreferenceChangeListener(settingChanged);
         readUpperSetting();
         monitor = new ClipboardMonitor(getSystemService(ClipboardManager.class), history, () -> {
@@ -266,7 +266,7 @@ public final class JiugongService extends InputMethodService {
     }
 
     private boolean readUpperSetting() {
-        autoUpper = settings.getBoolean("auto_upper", true);
+        autoUpper = InputSettings.UPPER.read(settings);
         if (mode != Mode.LETTERS || manualCase || upperLocked) return false;
         boolean next = ordinaryText() && autoUpper && sentenceStart;
         if (upper == next) return false;
@@ -554,7 +554,7 @@ public final class JiugongService extends InputMethodService {
         String[] base = matches.visible(CandidatePins.rank(primary, expanded, pins));
         ranked = useLearning() && !failed
                 ? new FrequencyRanking(frequency, composition, expanded, pins, base, matches.excluded,
-                        InputSettings.limit(settings)) : null;
+                        InputSettings.limit(settings), InputSettings.THRESHOLD.read(settings)) : null;
         words = ranked == null ? base : ranked.folded();
         rankContext();
     }
@@ -700,8 +700,7 @@ public final class JiugongService extends InputMethodService {
     }
 
     private String segmentKey(String word) {
-        if (expanded != null && (expanded.customInitials.contains(word)
-                || Arrays.asList(expanded.corrections).contains(word))) return null;
+        if (expanded != null && expanded.customInitials.contains(word)) return null;
         if (matches.exact.contains(word)) {
             String reading = matches.readings.get(word);
             return reading == null ? null : word + "\t" + reading;
@@ -974,7 +973,7 @@ public final class JiugongService extends InputMethodService {
                 forgetCommit();
                 dismissSuggestions();
             } else if (beforeCommit != null) {
-                if (settings.getBoolean(InputSettings.RESTORE, true) && restoreCommit()) return;
+                if (InputSettings.RESTORE_PINYIN.read(settings) && restoreCommit()) return;
                 forgetCommit();
                 editKey(KeyEvent.KEYCODE_DEL);
             } else if (composition.backspace()) {

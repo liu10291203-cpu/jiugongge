@@ -129,6 +129,7 @@ final class CorrectionServiceChecks {
             check("你好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), code + " 模拟救援空格整串上屏");
         }
         FrequencyChecks.run();
+        Build064Checks.run();
         Build058Checks.run();
         Build059Checks.run();
         Build060Checks.run();

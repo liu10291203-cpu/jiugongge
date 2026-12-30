@@ -11,7 +11,7 @@ import sys
 import tempfile
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.53-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.55-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -40,9 +40,9 @@ with tempfile.TemporaryDirectory(dir="build/tmp") as fixture:
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='54' versionName='0.1.53'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='56' versionName='0.1.55'" in badging, "包名和版本")
 check(all(apk.name in Path(name).read_text() for name in ('build/build.sh', 'build/package.py', 'build/README.md'))
-      and '（0.1.53 / 54）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
+      and '（0.1.55 / 56）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -164,14 +164,16 @@ check('search.setPrivateImeOptions(InputPolicy.LEARNED_SEARCH)' in learning_pane
       and learning_panel.count('search.getText()') == 1,
       '搜索框在挂载前设置隐私标记，关闭系统内容捕获，仅将搜索文本传给列表筛选')
 frequency = Path("app/src/app/jiugong/ime/WordFrequency.java").read_text()
-check(all("WordFrequency.get(getNoBackupFilesDir())" in src and "getBoolean(WordFrequency.ENABLED, false)" in src
-          for src in (guide_source, service_source)) and "int type = info == null ? 0 : info.inputType;" in service_source
+settings_source = Path("app/src/app/jiugong/ime/InputSettings.java").read_text()
+check(all("WordFrequency.get(getNoBackupFilesDir())" in src and "InputSettings.LEARNING.read(settings)" in src
+          for src in (guide_source, service_source)) and 'new Flag(WordFrequency.ENABLED, false)' in settings_source
+      and "int type = info == null ? 0 : info.inputType;" in service_source
       and "EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING" in service_source,
       "同一私有免备份目录、升级默认关闭、会话重新判断禁止学习")
 check("newSingleThreadExecutor" in frequency and "AtomicFile" in frequency
       and "data.writeUTF(row.getKey())" in frequency and "data.writeInt(row.getValue())" in frequency
       and all(x not in frequency for x in ["Log.", "System.out", "currentTimeMillis", "packageName", "EditorInfo"]),
-      "学习文件串行异步原子写，仅包含词音和计数")
+      "学习文件串行异步原子写，不记录宿主和时间")
 check(all(x in guide_source for x in ['已开启', '已关闭', '默认关闭', '不存句子和上下文', 'confirm("清空全部已学词"',
          'data.entries()', 'data.delete(entry.key)', 'data.clear()', 'entry.reading', 'entry.count'])
       and all("默认不记录选词，学习可选、只存本机" in src for src in (guide_source, Path("build/README.md").read_text())),
@@ -179,13 +181,17 @@ check(all(x in guide_source for x in ['已开启', '已关闭', '默认关闭', 
 home = guide_source.split('private void home() {')[1].split('\n    }', 1)[0]
 check('Settings.Secure.DEFAULT_INPUT_METHOD' in guide_source and 'getEnabledInputMethodList()' in guide_source
       and 'onWindowFocusChanged' in guide_source and 'status = readStatus();' in guide_source
-      and 'status.enableStep()' in home and 'status.switchStep()' in home and 'menu(Screen.SETUP' in home,
+      and 'menu(Screen.SETUP, status.label)' in home and 'enableButton();' in guide_source and 'switchButton();' in guide_source,
       "首页整行打开启用页，恢复及选择器返回刷新三档状态")
-check(home.count('menu(Screen.') == 8 and 'note(' not in home and 'OVERVIEW' not in home
-      and 'toggle("句首自动大写"' in home and 'putBoolean("auto_upper", checked).apply()' in home
-      and all(item in home for item in ['phrases.size()', 'personal.words().size()', 'personal.hidden().size()',
-                                       'pins.all().size()', 'VERSION']) and 'open(Screen.HOME)' in guide_source,
-      "八个菜单入口、行内开关、四个真实计数和底部版本，子页可返回")
+check(re.findall(r'menu\(Screen\.(\w+),', home) == ['SETUP', 'INPUT', 'LEARNING', 'PHRASES', 'WORDS', 'ABOUT']
+      and all(line.strip().startswith('menu(Screen.') for line in home.strip().splitlines())
+      and not re.search(r'\d|VERSION|\.size\(|reset|toggle\(|\.limit\(', home),
+      "首页只留六行一级入口，无数字、开关、操作按钮、版本与恢复")
+check('case WORDS:' in guide_source and all(item in guide_source.split('case WORDS:')[1].split('break;')[0]
+      for item in ('menu(Screen.HIDDEN,', 'menu(Screen.PINS,', 'renderWords();'))
+      and 'this == HIDDEN || this == PINS' in guide_source and 'return WORDS;' in guide_source
+      and 'if (this == TIPS) return ABOUT;' in guide_source and guide_source.count('open(current.parent())') == 2,
+      '我的词语收纳隐藏和置顶，使用说明归帮助与关于，导航栏与系统返回均逐级退回')
 check('new ScrollView(this)' in guide_source and 'setOnApplyWindowInsetsListener' in guide_source
       and 'setEllipsize' not in guide_source and 'setMaxLines' not in guide_source.replace('field.setMaxLines(6)', '')
       and not re.search(r'addView\(\w+, MATCH_PARENT, s.dp', guide_source)
@@ -195,7 +201,10 @@ check(all(term in guide_source for term in ('打字更快','输入字母和数�
         'Shift 状态不变','工具菜单','直输框按空格','移动光标、改变选区','只对当前编码生效')),
       "使用说明保留长按、滑选、退格条件及编码范围")
 help_copy, settings_pages = guide_source.split('private static final String VERSION', 1)
-check('TIPS("使用说明")' in settings_pages and home.count('menu(Screen.TIPS,') == 1
+about = settings_pages.split('private void about() {')[1].split('\n    }', 1)[0]
+check('TIPS("使用说明")' in settings_pages and 'ABOUT("帮助与关于")' in settings_pages
+      and settings_pages.count('menu(Screen.TIPS,') == 1 and 'menu(Screen.TIPS,' in about
+      and 'group("关于")' in about and 'VERSION' in about
       and 'SETTINGS_HELP.split(' in settings_pages and 'OVERVIEW.split(' in settings_pages
       and 'group(lines[0])' in settings_pages and 'add(left(CLIPBOARD_INFO,' not in settings_pages
       and all(term in help_copy and term not in settings_pages for term in (
@@ -208,11 +217,11 @@ settings_text = ''.join(re.findall(r'"([^"]*)"', settings_help)).replace('\\n', 
 topics = dict(block.split('\n', 1) for block in settings_text.split('\n\n'))
 for topic, details in {
     '启用与切换': ('系统设置中打开「九宫格输入法」', '再返回这里切换'),
-    '词频学习': ('默认关闭', '仅在本机保存词和次数', '中文另存完整拼音', '不存句子和上下文',
+    '词频学习': ('默认关闭', '仅在本机保存词和次数', '中文另存完整拼音和对应的九键数字串', '不存句子和上下文',
              '全拼点选非首选词', '一串全拼分段选完', '最多 6 字', '至少点选一次', '末段可用空格',
              '标点带出的末段不算', '2–32 个小写英文字母', 'nihao', '选字后的剩余字母', '点选英文词不计次',
              '直输框和禁止学习的输入框不记录、不显示学习词', '关闭后暂停记录和排序', '保留已学词', '删除后可重新学习'),
-    '学习词靠前数量': ('学满 3 次', '中文按全拼匹配', '英文按完整键位匹配', '首选不变', '按次数从多到少',
+    '学习词靠前数量': ('默认满 3 次', '1–10', '中文按九键数字串匹配', '分词不同也能命中', '英文按完整键位匹配', '首选不变', '按次数从多到少',
                   '同次整词优先', '英文词与中文单字和整词共用名额', '默认 5', '可填 0–50', '填 0 暂停靠前和补入，继续计数'),
     '我的词语': ('完整拼音时优先显示', '简拼请展开候选查看', '只保存你主动添加的词', '音节之间用空格隔开',
              'liu a tan', '纯汉字词每字一个音节', '拼音留空时', '点保存可自动填入', '核对或修改读音后再点保存'),
@@ -568,13 +577,23 @@ check('getSharedPreferences("candidate_pins", MODE_PRIVATE)' in guide_source
       and 'personal.save(readings, index,' in guide_source
       and 'case PREVIEW:' in guide_source and 'sound.setText(result.reading)' in guide_source
       and 'sound.setError(' in guide_source and 'word.setError(' in guide_source
-      and 'dialog("删除这个词语？").setNegativeButton("取消", null)' in guide_source
+      and 'dialog("删除' not in guide_source and 'offerUndo(wordRows,' in guide_source
       and 'personal.delete(index);' in guide_source and 'personal.restore(entry)' in guide_source
       and 'registerOnSharedPreferenceChangeListener(hiddenChanged)' in guide_source
       and 'pins.unpin(editor, code, word);' in personal_source
       and 'write(editor, HIDDEN, rows);' in personal_source
       and all(t not in personal_source for t in ('putInt(', 'putLong(', 'Log.', 'System.out', 'currentTimeMillis')),
-      "引导页回填、框内报错、删除确认与逐条恢复，隐藏和撤销置顶共用一次写入")
+      "引导页回填、框内报错、删除可撤销与逐条恢复，隐藏和撤销置顶共用一次写入")
+check('offerUndo(phraseRows,' in guide_source and 'offerUndo(rows,' in learning_panel
+      and 'data.restore(entry)' in learning_panel and 'action(notice, "撤销"' in guide_source
+      and 'phrases.delete(index)' in guide_source and 'undo.run();' in guide_source
+      and guide_source.count('confirm("') == 3 and '.setPositiveButton("删除"' not in guide_source,
+      '常用语、我的词语和学习词单条删除均可撤销，原有三种清空确认保留')
+check('offerUndo(pinRows, position, "已取消置顶"' in guide_source
+      and 'offerUndo(hiddenRows, position, "已恢复"' in guide_source
+      and 'Runnable undo = personal.restore(entry);' in guide_source
+      and 'Runnable undo = pins.removeEverywhere(word);' in guide_source,
+      '单条恢复隐藏词及跨编码取消置顶后在本列表原位置提供撤销')
 check('SymbolLayout.pages(symbolCategory, recentSymbols)' in keyboard_source
       and 'scroll.addView(pages' in keyboard_source and 'symbolKey(r, grid.get(i * 10 + j))' in keyboard_source,
       "符号滚动分页使用经主机验证的十列数据源")
@@ -759,19 +778,27 @@ check(all(token in clips for token in ('new EditText(s.context)', 'TYPE_TEXT_FLA
       'finish.accept(field.getText().toString())', 'Toast.LENGTH_SHORT'))
       and 'AlertDialog' not in clips and 'editing == null ? getCurrentInputConnection() : clipConnection' in service_source,
       "键盘内多行原文、光标末尾、本地输入连接与保存取消，无系统弹窗")
-check(all(x in home for x in ('toggle("删错恢复拼音", settings.getBoolean(InputSettings.RESTORE, true))',
-      'putBoolean(InputSettings.RESTORE, checked)', 'menu("学习词靠前数量", String.valueOf(InputSettings.limit(settings))'))
+input_page = guide_source.split('private void inputSettings() {')[1].split('\n    }', 1)[0]
+check(all(item in input_page for item in ('toggle("删错恢复拼音", InputSettings.RESTORE_PINYIN)',
+      'toggle("句首自动大写", InputSettings.UPPER)', 'sizeMenu("键盘行高", InputSettings.ROW_HEIGHT',
+      'sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE')) and 'case INPUT: inputSettings();' in guide_source,
+      '两项尺寸和两个输入开关都在输入设置二级页')
+check(all(item in learning_panel for item in ('toggle("词频学习", InputSettings.LEARNING)',
+      'sizeMenu("学习词靠前数量", InputSettings.PROMOTIONS', 'sizeMenu("满几次生效", InputSettings.THRESHOLD'))
       and 'setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER)' in guide_source
-      and 'InputSettings.saveLimit(settings, input)' in guide_source
-      and 'save.test(number.getText().toString())' in guide_source,
-      "输入设置包含恢复开关和带当前值的数字编辑入口，原文交校验")
-check('sizeMenu("键盘行高", InputSettings.ROW_HEIGHT)' in home
-      and 'sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE)' in home
-      and 'menu(title, String.valueOf(size.read(settings)), false' in guide_source
-      and 'number.setText(String.valueOf(current))' in guide_source and 'number.setError(' in guide_source
-      and 'size.save(settings, input)' in guide_source and 'size.reset(settings)' in guide_source
-      and 'setNeutralButton("恢复默认"' in guide_source and 'reset.run();' in guide_source,
-      "首页两项尺寸显示当前值，复用数字弹窗、错误提示与单项恢复默认")
+      and 'size.save(settings, number.getText().toString())' in guide_source
+      and 'number.setText(String.valueOf(size.read(settings)))' in guide_source and 'number.setError(' in guide_source,
+      '学习开关、靠前数量、生效门槛同页，数值复用预填、原文校验及报错')
+check('settingRow(flag, control,' in guide_source and 'settingRow(size, control,' in guide_source
+      and 'reset.setVisibility(item.modified(settings) ? View.VISIBLE : View.GONE)' in guide_source
+      and re.search(r'item.reset\(settings\);\s*refresh.run\(\);', guide_source)
+      and 'setNeutralButton("恢复默认"' not in guide_source and 'reset' not in learning_panel,
+      '开关和数字行共用非默认才显示的单项恢复入口，点后只刷新本行')
+check('恢复全部默认设置' in input_page and '只恢复设置，不删除任何数据' in input_page
+      and 'InputSettings.resetAll(settings, which == DialogInterface.BUTTON_POSITIVE)' in input_page
+      and '.setNegativeButton("取消", answer)' in input_page and '.setPositiveButton("恢复默认", answer)' in input_page
+      and 'editor.remove(setting.key)' in settings_source and '.clear()' not in settings_source,
+      '二级页全局恢复只在确认后移除设置白名单，取消不写入')
 sizes = keyboard_source.split('boolean updateSizes(', 1)[1].split('\n    }', 1)[0]
 check('Configuration.ORIENTATION_LANDSCAPE' in sizes and 'wide = landscape;' in sizes
       and keyboard_source.count('boolean compact = wide;') == 3 and 'height < s.dp(50)' not in keyboard_source
@@ -939,7 +966,10 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     check('arrow.setImageResource(R.drawable.direction)' in tool_body
           and all(hashlib.sha256(z.read('res/drawable/' + name + '.xml')).hexdigest() == digest
                   for name, digest in selection_icons.items()), "选择入口、方向盘和退格图标与 0.1.49 成品逐字节一致")
-    check("版本 0.1.53  ·  54".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.55  ·  56".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check(all(value.encode() in dex for value in ('帮助与关于', '满几次生效', 'learning_threshold', '恢复全部默认设置',
+          '只恢复设置，不删除任何数据', '撤销', '已取消置顶', '已恢复')) and not any(value.encode() in dex for value in ('删除这条常用语？', '删除这个词语？')),
+          '成品包含新菜单、学习阈值、全局确认与撤销，无旧单项确认文案')
     check(settings_text.encode() in dex and '使用技巧'.encode() not in dex
           and 'app.jiugong.ime.learnedSearch'.encode() in dex and b'setPrivateImeOptions' in dex,
           '分组使用说明全文及搜索隐私标记入包，无旧入口名')
@@ -949,7 +979,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           '成品包含搜索、两种空状态、全量清空提示与迁移后的分组说明')
     check(all(value.encode() in dex for value in ("键盘行高", "候选字号", "恢复默认", "keyboard_row_height",
           "candidate_size", "rime-assets-2")), "两项尺寸设置、恢复默认及新版部署标记进入 DEX")
-    check(all(s.encode() in dex for s in ("输入 token 满 3 次", "2–32 个小写英文字母", "点选英文词不计次",
+    check(all(s.encode() in dex for s in ("默认设置下，用「确认」输入 token 满 3 次", "2–32 个小写英文字母", "点选英文词不计次",
           "英文按完整键位匹配", "英文词与中文单字和整词共用", "删除后可重新学习"))
           and "切换输入法".encode() not in dex.replace("拼音加载失败，请切换输入法".encode(), b""),
           "成品含英文学习门槛、键位、共享名额与删除说明，无候选栏切换入口")
@@ -1084,7 +1114,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           and '4 * height + pad.getPaddingTop() + pad.getPaddingBottom()' in keyboard_source
           and 'row(toolBody, Math.min(height, s.dp(48)))' in keyboard_source,
           "空闲栏三入口与面板复用原四行键盘区高度")
-    check(all(label.encode() in dex for label in ("编辑常用语", "新增常用语", "删除这条常用语？", "取消置顶")),
+    check(all(label.encode() in dex for label in ("编辑常用语", "新增常用语", "已删除", "撤销", "取消置顶")),
           "引导页常用语增删改及剪贴板置顶操作已入包")
     check(b"common-han.bin" in dex and not any(token in dex for token in
           (b"GB2312", b"CharsetEncoder", b"canEncode", b"Ljava/nio/charset/Charset;")),

@@ -61,13 +61,14 @@ final class Corrections {
     }
 
     private static final class Hit {
-        final String word;
+        final String word, code;
         final Edit edit;
         final double penalty, score;
         final boolean needsCompletion;
 
-        Hit(String word, Edit edit, double penalty, int weight, boolean needsCompletion) {
+        Hit(String word, String code, Edit edit, double penalty, int weight, boolean needsCompletion) {
             this.word = word;
+            this.code = code;
             this.edit = edit;
             this.penalty = penalty;
             this.needsCompletion = needsCompletion;
@@ -76,6 +77,7 @@ final class Corrections {
     }
 
     String[] words = Associations.EMPTY;
+    final Map<String, String> keys = new HashMap<>();
     Edit[] edits = new Edit[0];
     private boolean needsCompletion;
     int variants, legal, queries;
@@ -159,7 +161,7 @@ final class Corrections {
                 double penalty = edit.penalty + (missing == 0 ? 0 : 3.5)
                         + (word.length() == 1 ? 5.0 : 0);
                 if (previous == null || previous.penalty > penalty)
-                    hits.put(word, new Hit(word, edit, penalty, source.weight(word), missing > 0));
+                    hits.put(word, new Hit(word, code, edit, penalty, source.weight(word), missing > 0));
             }
         }
         // Stable ties keep variant order, then Rime order. Zero-weight sentences sort last.
@@ -172,6 +174,11 @@ final class Corrections {
             Hit hit = ranked.get(i);
             result.words[i] = hit.word;
             result.edits[i] = hit.edit;
+            if (!hit.needsCompletion && hit.word.length() <= 6) {
+                trial.setTrial(hit.code, digits + hit.edit.delta);
+                String key = trial.correctedKey(hit.word, null);
+                if (key != null) result.keys.put(hit.word, key);
+            }
         }
         if (n > 0) result.needsCompletion = ranked.get(0).needsCompletion;
         return result;

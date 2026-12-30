@@ -209,7 +209,9 @@ final class Build054Checks {
         EngineWorker.deliver("贫民");
         EngineWorker.deliverMore(k -> "746946".equals(k) ? new String[]{"拼音"} : Associations.EMPTY);
         tap("候选切换", "词/拼音");
-        check(ime.text.length() == 3 && data.size() == 0, "容错末段实际提交也不拼入整词");
+        check("长拼音".contentEquals(ime.text) && data.count("长拼音\tchang pin yin") == 1
+                && data.count("拼音\tpin yin") == 1 && data.size() == 2, "纠正末段按完整读音拼入整词");
+        data.clear();
         for (int n : new int[]{7,6}) {
             enter("24264".repeat(n));
             for (int i = 0; i < n; i++) {
@@ -314,6 +316,6 @@ final class Build054Checks {
         enter("24264'26"); EngineWorker.deliver("长安","长");
         check(Arrays.asList(Keyboard.shown).contains(WORD), "全拼与正确手动分词可命中同一整词");
         enter("2426'426"); EngineWorker.deliver("长安","长");
-        check(!Arrays.asList(Keyboard.shown).contains(WORD), "不跨越错误的手动拼音边界注入");
+        check(Arrays.asList(Keyboard.shown).indexOf(WORD) == 1, "数字串相同则手动异切分也注入整词");
     }
 }

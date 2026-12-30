@@ -166,11 +166,11 @@ final class Build056Checks {
         show("93");
         check(!injected(), "相差一键的容错不得触发注入");
         show("9'4");
-        check(!injected(), "错误的手动分词不能跨越");
+        check(injected(), "单字数字串相同可跨手动分词匹配");
         show("94");
         tap("音/yi");
         EngineWorker.deliver("一", "以");
-        check(!injected() && Keyboard.allLocked, "锁定 yi 后不注入 zi");
+        check(injected() && Keyboard.allLocked && "yi".equals(Keyboard.display), "锁定 yi 后仍按同键补入 zi，不改锁音预览");
         show("94");
         tap("音/zi");
         EngineWorker.deliver("子", "自");

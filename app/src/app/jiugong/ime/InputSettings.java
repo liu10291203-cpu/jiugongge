@@ -5,40 +5,93 @@ import android.content.SharedPreferences;
 final class InputSettings {
     static final String RESTORE = "restore_pinyin";
     static final String LIMIT = "learning_limit";
-    private static final int DEFAULT = 5;
+    static final Flag UPPER = new Flag("auto_upper", true);
+    static final Flag RESTORE_PINYIN = new Flag(RESTORE, true);
+    static final Flag LEARNING = new Flag(WordFrequency.ENABLED, false);
     static final Size ROW_HEIGHT = new Size("keyboard_row_height", KeyboardGrid.rowDp(false), 50, 78);
     static final Size CANDIDATE_SIZE = new Size("candidate_size", 22, 16, 30);
+    static final Size PROMOTIONS = new Size(LIMIT, 5, 0, 50, false);
+    static final Size THRESHOLD = new Size("learning_threshold", 3, 1, 10);
+    private static final Setting[] ALL = {UPPER, RESTORE_PINYIN, LEARNING, ROW_HEIGHT, CANDIDATE_SIZE,
+            PROMOTIONS, THRESHOLD};
 
-    static final class Size {
-        private final String key;
-        private final int fallback;
-        final int min, max;
+    static boolean resetAll(SharedPreferences settings, boolean confirmed) {
+        if (!confirmed) return false;
+        SharedPreferences.Editor editor = settings.edit();
+        for (Setting setting : ALL) editor.remove(setting.key);
+        editor.apply();
+        return true;
+    }
+
+    abstract static class Setting {
+        final String key;
+
+        Setting(String key) { this.key = key; }
+
+        abstract boolean modified(SharedPreferences settings);
+
+        void reset(SharedPreferences settings) {
+            settings.edit().remove(key).apply();
+        }
+    }
+
+    static final class Flag extends Setting {
+        private final boolean fallback;
+
+        private Flag(String key, boolean fallback) {
+            super(key);
+            this.fallback = fallback;
+        }
+
+        boolean read(SharedPreferences settings) {
+            try {
+                return settings.getBoolean(key, fallback);
+            } catch (ClassCastException invalid) {
+                return fallback;
+            }
+        }
+
+        void save(SharedPreferences settings, boolean checked) {
+            settings.edit().putBoolean(key, checked).apply();
+        }
+
+        @Override boolean modified(SharedPreferences settings) { return read(settings) != fallback; }
+    }
+
+    static final class Size extends Setting {
+        final int fallback, min, max;
+        private final boolean clamp;
 
         private Size(String key, int fallback, int min, int max) {
-            this.key = key;
+            this(key, fallback, min, max, true);
+        }
+
+        private Size(String key, int fallback, int min, int max, boolean clamp) {
+            super(key);
             this.fallback = fallback;
             this.min = min;
             this.max = max;
+            this.clamp = clamp;
         }
 
         int read(SharedPreferences settings) {
             try {
-                return Math.max(min, Math.min(max, settings.getInt(key, fallback)));
+                int value = settings.getInt(key, fallback);
+                if (!clamp && (value < min || value > max)) return fallback;
+                return Math.max(min, Math.min(max, value));
             } catch (ClassCastException invalid) {
                 return fallback;
             }
         }
 
         boolean save(SharedPreferences settings, String input) {
-            int value = digits(input, max);
-            if (value < 0) return false;
+            int value = digits(input, clamp ? max : max + 1);
+            if (value < 0 || (!clamp && (value < min || value > max))) return false;
             settings.edit().putInt(key, Math.max(min, value)).apply();
             return true;
         }
 
-        void reset(SharedPreferences settings) {
-            settings.edit().remove(key).apply();
-        }
+        @Override boolean modified(SharedPreferences settings) { return read(settings) != fallback; }
     }
 
     static int rowDp(int portrait, boolean wide) {
@@ -50,19 +103,11 @@ final class InputSettings {
     }
 
     static int limit(SharedPreferences settings) {
-        try {
-            int n = settings.getInt(LIMIT, DEFAULT);
-            return n >= 0 && n <= 50 ? n : DEFAULT;
-        } catch (ClassCastException invalid) {
-            return DEFAULT;
-        }
+        return PROMOTIONS.read(settings);
     }
 
     static boolean saveLimit(SharedPreferences settings, String input) {
-        int value = digits(input, 51);
-        if (value < 0 || value > 50) return false;
-        settings.edit().putInt(LIMIT, value).apply();
-        return true;
+        return PROMOTIONS.save(settings, input);
     }
 
     private static int digits(String input, int ceiling) {

@@ -78,11 +78,29 @@ final class CandidatePins {
         return result;
     }
 
-    void removeEverywhere(String word) {
+    Runnable removeEverywhere(String word) {
+        Map<String, Integer> positions = new HashMap<>();
         SharedPreferences.Editor editor = store.edit();
-        for (Map.Entry<String, List<String>> e : byHash().entrySet())
-            if (e.getValue().removeIf(word::equals)) write(editor, e.getKey(), e.getValue());
+        byHash().forEach((key, words) -> {
+            int position = words.indexOf(word);
+            if (position < 0) return;
+            positions.put(key, position);
+            words.removeIf(word::equals);
+            write(editor, key, words);
+        });
+        if (positions.isEmpty()) return null;
         editor.apply();
+        return () -> {
+            Map<String, List<String>> current = byHash();
+            SharedPreferences.Editor restore = store.edit();
+            positions.forEach((key, position) -> {
+                List<String> words = current.getOrDefault(key, new ArrayList<>());
+                if (words.contains(word)) return;
+                words.add(Math.min(position, words.size()), word);
+                write(restore, key, words);
+            });
+            restore.apply();
+        };
     }
 
     static boolean needsSupplement(Composition request, String[] primary, List<String> pins) {

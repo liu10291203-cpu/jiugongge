@@ -20,6 +20,7 @@ final class Build059Checks {
         settings = ime.getSharedPreferences("settings", 0);
         personal = ime.getSharedPreferences("candidate_pins", 0);
         enable(true);
+        customThreshold();
         threshold();
         privacy();
         manage();
@@ -51,6 +52,29 @@ final class Build059Checks {
         choose("t");
         choose("o");
         choose("ken");
+    }
+
+    private static void customThreshold() {
+        InputSettings.THRESHOLD.save(settings, "1");
+        for (int count = 1; count <= 10; count++) {
+            lookup("86536");
+            spell();
+            tap("回车");
+            lookup("86536");
+            check(data.count("token") == count && bar().indexOf("token") == (count == 1 || count == 10 ? 1 : -1),
+                    "英文实际确认按一至十次门槛判断 #" + count);
+            if (count == 1) {
+                InputSettings.THRESHOLD.save(settings, "10");
+                check(!bar().contains("token"), "已有英文计数调高到十次立即退出");
+            }
+        }
+        InputSettings.PROMOTIONS.save(settings, "0");
+        InputSettings.THRESHOLD.reset(settings);
+        check(!bar().contains("token") && data.count("token") == 10,
+                "恢复默认门槛不改变零名额和英文累计次数");
+        InputSettings.PROMOTIONS.reset(settings);
+        check(bar().indexOf("token") == 1, "恢复名额后立即按默认门槛补入英文词");
+        data.clear();
     }
 
     private static void threshold() {

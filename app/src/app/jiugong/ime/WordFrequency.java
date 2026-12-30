@@ -22,6 +22,7 @@ final class WordFrequency {
     // Deterministic key order, independent of the order of selection.
     private final TreeMap<String, Integer> counts = new TreeMap<>();
     private Map<String, List<Entry>> byDigits;
+    private int indexedThreshold;
     private boolean pending;
     private int version;
     private Runnable onManage;
@@ -34,14 +35,16 @@ final class WordFrequency {
 
     WordFrequency(File directory) {
         file = new AtomicFile(new File(directory, "frequency.bin"));
-        // Same UTF key + int format. Chinese keys have a tab and reading, English keys only the word.
         try (FileInputStream stream = file.openRead();
              DataInputStream data = new DataInputStream(new BufferedInputStream(stream))) {
             while (data.available() > 0) {
                 String key = data.readUTF();
+                int last = key.lastIndexOf('\t');
+                if (last > key.indexOf('\t')) key = key.substring(0, last);
+                String record = storageKey(key);
                 int n = data.readInt();
-                if (n <= 0 || counts.size() >= LIMIT || !valid(key)) throw new IOException();
-                counts.put(key, n);
+                if (n <= 0 || counts.size() >= LIMIT || record == null) throw new IOException();
+                counts.put(record, n);
             }
         } catch (IOException ignored) {
             counts.clear();
@@ -67,28 +70,32 @@ final class WordFrequency {
         return syllables == key.indexOf('\t');
     }
 
+    private static String storageKey(String key) {
+        if (!valid(key)) return null;
+        int split = key.indexOf('\t');
+        return split < 0 ? key : key + "\t" + englishDigits(key.substring(split + 1).replace(" ", ""));
+    }
+
     synchronized int size() { return counts.size(); }
-    synchronized int count(String key) { return key == null ? 0 : counts.getOrDefault(key, 0); }
+    synchronized int count(String key) {
+        String record = storageKey(key);
+        return record == null ? 0 : counts.getOrDefault(record, 0);
+    }
 
     static final class Entry {
-        final String key, word, reading;
+        final String key, word, reading, digits;
         final int count;
-        Entry(String key, int count) {
-            this.key = key;
+        Entry(String record, int count) {
+            int last = record.lastIndexOf('\t');
+            key = last < 0 ? record : record.substring(0, last);
             int split = key.indexOf('\t');
             word = split < 0 ? key : key.substring(0, split);
             reading = split < 0 ? "" : key.substring(split + 1);
+            digits = last < 0 ? englishDigits(word) : record.substring(last + 1);
             this.count = count;
         }
 
         boolean english() { return reading.isEmpty(); }
-
-        String digits(Composition c) {
-            if (english()) return englishDigits(word);
-            StringBuilder code = new StringBuilder();
-            for (String syllable : reading.split(" ")) code.append(c.digitsFor(syllable));
-            return code.toString();
-        }
     }
 
     synchronized List<Entry> entries() {
@@ -98,14 +105,14 @@ final class WordFrequency {
         return rows;
     }
 
-    // Derived only from existing records. Never write the digit index or segment history.
-    synchronized List<Entry> matches(Composition c) {
-        if (byDigits == null) {
+    synchronized List<Entry> matches(Composition c, int threshold) {
+        if (byDigits == null || indexedThreshold != threshold) {
+            indexedThreshold = threshold;
             byDigits = new HashMap<>();
             for (Map.Entry<String, Integer> row : counts.entrySet()) {
-                if (row.getValue() < 3) continue;
+                if (row.getValue() < threshold) continue;
                 Entry entry = new Entry(row.getKey(), row.getValue());
-                byDigits.computeIfAbsent(entry.digits(c), k -> new ArrayList<>()).add(entry);
+                byDigits.computeIfAbsent(entry.digits, ignored -> new ArrayList<>()).add(entry);
             }
         }
         String digits = c.digits();
@@ -141,8 +148,9 @@ final class WordFrequency {
     }
 
     private String increment(String key) {
-        if (!valid(key)) return null;
-        int old = count(key);
+        key = storageKey(key);
+        if (key == null) return null;
+        int old = counts.getOrDefault(key, 0);
         if (old == Integer.MAX_VALUE) return null;
         counts.put(key, old + 1);
         if (counts.size() > LIMIT) {
@@ -163,19 +171,30 @@ final class WordFrequency {
 
     private void decrement(String key) {
         if (key == null) return;
-        int n = count(key);
+        int n = counts.getOrDefault(key, 0);
         if (n > 1) counts.put(key, n - 1);
         else counts.remove(key);
     }
 
     synchronized void forget(String key) {
-        if (key != null && counts.remove(key) != null) changed();
+        String record = storageKey(key);
+        if (record != null && counts.remove(record) != null) changed();
     }
 
     void onManage(Runnable listener) { onManage = listener; }
 
     void delete(String key) {
         forget(key);
+        if (onManage != null) onManage.run();
+    }
+
+    void restore(Entry entry) {
+        synchronized (this) {
+            String record = storageKey(entry.key);
+            if (record == null || counts.size() >= LIMIT || counts.containsKey(record)) return;
+            counts.put(record, entry.count);
+            changed();
+        }
         if (onManage != null) onManage.run();
     }
 

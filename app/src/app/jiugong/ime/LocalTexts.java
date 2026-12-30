@@ -154,10 +154,15 @@ final class LocalTexts {
             save();
             return true;
         }
-        void delete(int i) {
-            if (i < 0 || i >= items.size()) return;
-            items.remove(i);
+        Runnable delete(int index) {
+            if (index < 0 || index >= items.size()) return null;
+            String removed = items.remove(index);
             save();
+            return () -> {
+                if (size() >= LIMIT) return;
+                items.add(Math.min(index, size()), removed);
+                save();
+            };
         }
 
         private void save() {

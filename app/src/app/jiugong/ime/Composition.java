@@ -668,6 +668,10 @@ final class Composition {
     }
 
     private Match matchReading(String word, String first) {
+        return matchReading(word, first, false);
+    }
+
+    private Match matchReading(String word, String first, boolean requireUnique) {
         StringBuilder result = new StringBuilder();
         int position = 0, lastStart = 0;
         for (int start = 0; start < word.length();) {
@@ -676,17 +680,23 @@ final class Composition {
             for (int end = word.length(); end > start && next < 0; --end) {
                 List<String> choices = readings.get(word.substring(start, end));
                 if (choices == null) continue;
+                String selected = null;
+                int selectedEnd = -1;
                 for (String spelling : choices) {
                     if (start == 0 && first != null && !spelling.equals(first)
                             && !spelling.startsWith(first + " ")) continue;
                     int after = advance(spelling, position, start);
-                    if (after >= 0) {
-                        if (result.length() > 0) result.append(' ');
-                        result.append(spelling);
-                        position = after;
-                        next = end;
-                        break;
-                    }
+                    if (after < 0) continue;
+                    if (selected != null) return null;
+                    selected = spelling;
+                    selectedEnd = after;
+                    if (!requireUnique) break;
+                }
+                if (selected != null) {
+                    if (result.length() > 0) result.append(' ');
+                    result.append(selected);
+                    position = selectedEnd;
+                    next = end;
                 }
             }
             if (next < 0) return null;
@@ -707,13 +717,32 @@ final class Composition {
         return false;
     }
 
-    // Strictly one whole dictionary entry. Unlike display(), never assemble a sentence
-    // or accept an untyped suffix. The end must be the span consumeCandidate will use.
+    String correctedKey(String word, String first) {
+        if (isInitialWord(word)) return null;
+        Match match = matchReading(word, first, true);
+        return match != null && matchesFull(match.spelling) ? word + "\t" + match.spelling : null;
+    }
+
+    private String alternateKey(String word, ExpandedCandidates more) {
+        if (more == null || more.extraEnds.getOrDefault(word, -1) != raw.length()) return null;
+        String code = digitsFor(more.main);
+        if (code == null) return null;
+        String first = null;
+        for (ExpandedCandidates.Hit hit : more.hits()) {
+            if (!hit.word.equals(word) || hit.end != raw.length()) continue;
+            if (hit.first.equals(more.main) || !code.equals(digitsFor(hit.first))
+                    || (first != null && !first.equals(hit.first))) return null;
+            first = hit.first;
+        }
+        return first == null ? null : correctedKey(word, first);
+    }
+
     String frequencyKey(String word, ExpandedCandidates more) {
+        if (more != null && Arrays.asList(more.corrections).contains(word)) return more.correctionKeys.get(word);
         if (isLiteral() || inFallback() || word.isEmpty() || word.length() > 6 || !commonHan(word)
                 || isInitialWord(word)) return null;
         List<String> choices = readings.get(word);
-        if (choices == null) return null;
+        if (choices == null) return alternateKey(word, more);
         Integer extra = more == null ? null : more.extraEnds.get(word);
         String unique = null;
         for (String spelling : choices) {
@@ -755,6 +784,21 @@ final class Composition {
     }
 
     String digits() { return raw.toString().replace("'", ""); }
+
+    int learnedEnd(int length) {
+        if (length == digitCount) return raw.length();
+        int end = 0;
+        while (length > 0 && end < raw.length()) {
+            if (raw.charAt(end++) != '\'') length--;
+        }
+        if (length != 0) return -1;
+        for (Lock lock : locks) {
+            if (lock.end < end) continue;
+            if (lock.end > end) return -1;
+            break;
+        }
+        return afterBreak(end);
+    }
 
     private String reading(String word) {
         Match match = matchReading(word);
