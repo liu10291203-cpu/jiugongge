@@ -15,6 +15,11 @@ import java.util.List;
 import static android.view.ViewGroup.LayoutParams.*;
 
 public final class GuideActivity extends Activity {
+    private static final String CLIPBOARD_INFO =
+            "在普通文本框里，键盘可见时复制的纯文本都会收录，包括标为敏感的内容。"
+            + "打开键盘或剪贴板面板时，会补收系统剪贴板当前的文字。\n"
+            + "每条最多 1 万字，最多保留 100 条，不过期。满了会移除最后一条未置顶记录，全置顶时不收新条。\n"
+            + "历史只存本机，可在面板里删除或清空。系统剪贴板里的文字下次打开时还会补收。";
     static final String OVERVIEW =
             "打字更快\n"
             + "点 1 分词，长按 1 输入 1 → 分开音节或输入数字。\n"
@@ -25,9 +30,12 @@ public final class GuideActivity extends Activity {
             + "在同一输入框原位置立即按退格 → 退格恢复拼音。\n"
             + "移动光标、改变选区或无法确认位置 → 只做普通退格。\n"
             + "点联想词 → 接着输入。\n"
-            + "空闲时点键盘顶栏 → 打开剪贴板或常用语。\n"
+            + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。\n"
+            + "打开选择工具 → 点圆盘中心「选择」，用方向键或句首、句尾选字，再点中心保留选区。\n"
             + "打开工具菜单 → 分别清除剪贴板历史和最近符号。\n"
             + "点右上角「收起」 → 隐藏键盘。\n\n"
+            + "剪贴板\n"
+            + CLIPBOARD_INFO + "\n\n"
             + "输入字母和数字\n"
             + "点 0 → 输入 0。\n"
             + "长按九键 2–9，左右滑 → 选大写字母、数字或小写字母，默认选数字。\n"
@@ -59,7 +67,7 @@ public final class GuideActivity extends Activity {
             + "在「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。";
-    private static final String VERSION = "版本 0.1.38  ·  39";
+    private static final String VERSION = "版本 0.1.41  ·  42";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用技巧"), ABOUT("关于");
@@ -319,7 +327,7 @@ public final class GuideActivity extends Activity {
         add(left(VERSION, 14, s.muted()), 8);
         add(left("离线运行，不申请任何权限。默认不记录选词，学习可选、只存本机。", 15, s.ink()), 12);
         group("剪贴板隐私");
-        add(left("剪贴板只在普通文本框输入且键盘可见时收录新复制的文字，跳过系统标记为敏感的内容。本机最多保留 20 条，未置顶的记录满 24 小时清除。", 15, s.ink()), 10);
+        add(left(CLIPBOARD_INFO, 15, s.ink()), 10);
         confirm("清除剪贴板历史", () -> LocalTexts.History.shared(
                 getSharedPreferences(LocalTexts.CLIPS, MODE_PRIVATE)).clear());
         confirm("清除最近符号", () -> RecentSymbols.clear(getSharedPreferences("symbols", MODE_PRIVATE)));
@@ -476,10 +484,15 @@ public final class GuideActivity extends Activity {
                     sound.requestFocus();
                     sound.setError("相同词语和拼音已存在");
                     return;
-                default:
+                case BAD_READING:
+                    sound.setText(result.reading);
+                    sound.setSelection(sound.length());
                     sound.requestFocus();
-                    sound.setError(result.status == PersonalWords.Status.NEED_READING
-                            ? "无法自动注音，请手动填写拼音" : "拼音音节无效，请用空格分隔");
+                    sound.setError("拼音音节无效，请用空格分隔。纯汉字词每字一个音节。");
+                    return;
+                case NEED_READING:
+                    sound.requestFocus();
+                    sound.setError("无法自动注音，请手动填写拼音");
             }
         });
     }

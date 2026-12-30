@@ -1,28 +1,28 @@
 package app.jiugong.ime;
 
 import android.content.*;
-import android.os.Handler;
-import android.os.Looper;
 
-/** Observe changes only. Do not import an existing system clip when the IME starts. */
+/** Catch up on the current clip and observe changes while the keyboard is visible. */
 final class ClipboardMonitor {
     private final ClipboardManager manager;
     private final LocalTexts.History history;
     private final Runnable changed;
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable expire = this::expireOld;
     private ClipboardManager.OnPrimaryClipChangedListener listener;
 
     ClipboardMonitor(ClipboardManager manager, LocalTexts.History history, Runnable changed) {
         this.manager = manager;
         this.history = history;
         this.changed = changed;
-        maintain();
     }
 
     void resume() {
-        if (listener != null || manager == null) return;
-        // A delayed callback from a previous session must not import a hidden clip on resume.
+        if (manager == null) return;
+        if (listener == null) listen();
+        collect();
+    }
+
+    private void listen() {
+        // Ignore callbacks queued before pause(), even after a new listener has started.
         listener = new ClipboardManager.OnPrimaryClipChangedListener() {
             @Override public void onPrimaryClipChanged() {
                 if (listener == this) collect();
@@ -33,7 +33,8 @@ final class ClipboardMonitor {
         } catch (SecurityException ignored) { listener = null; }
     }
 
-    private void collect() {
+    void collect() {
+        if (manager == null) return;
         ClipData data;
         try {
             data = manager.getPrimaryClip();
@@ -41,36 +42,15 @@ final class ClipboardMonitor {
             return;
         }
         if (data == null) return;
-        ClipDescription description = data.getDescription();
-        if (description.getExtras() != null
-                && description.getExtras().getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)) return;
         boolean added = false;
-        long now = System.currentTimeMillis();
         for (int i = data.getItemCount() - 1; i >= 0; i--) {
             // Never coerce a URI/Intent or retain spans from another app.
             CharSequence text = data.getItemAt(i).getText();
-            if (text != null && text.length() <= 4000)
-                added |= history.add(text.toString(), false, now);
+            // Up to two UTF-16 units per code point. History checks the exact count.
+            if (text != null && text.length() <= 2 * LocalTexts.History.MAX_CHARS)
+                added |= history.add(text.toString());
         }
-        if (maintain() || added) changed.run();
-    }
-
-    private void expireOld() {
-        if (maintain()) changed.run();
-    }
-
-    boolean maintain() {
-        main.removeCallbacks(expire);
-        long now = System.currentTimeMillis();
-        boolean removed = history.purge(now);
-        long next = history.nextExpiry();
-        if (next != Long.MAX_VALUE) main.postDelayed(expire, Math.max(1, next - now));
-        return removed;
-    }
-
-    void stop() {
-        main.removeCallbacks(expire);
-        pause();
+        if (added) changed.run();
     }
 
     void pause() {

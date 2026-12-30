@@ -24,7 +24,9 @@ public final class JiugongService extends InputMethodService {
     private LocalTexts.History history;
     private ClipboardMonitor monitor;
     private boolean inputActive, viewActive, windowVisible;
+    private String activeTool;
     private TextPanel panel;
+    private final EditorSelection selection = new EditorSelection();
     private Mode mode = Mode.LETTERS;
     private Mode symbolReturnMode = Mode.PINYIN;
     private Mode numberReturnMode = Mode.LETTERS;
@@ -79,7 +81,7 @@ public final class JiugongService extends InputMethodService {
         settings.registerOnSharedPreferenceChangeListener(settingChanged);
         readUpperSetting();
         monitor = new ClipboardMonitor(getSystemService(ClipboardManager.class), history, () -> {
-            if (panel != null && panel.clipboard) openPanel(true);
+            if (windowVisible && viewActive && panel != null && panel.clipboard) openPanel(true);
         });
         Associations initials = null;
         try (InputStream table = getAssets().open("initials.tsv")) {
@@ -116,6 +118,7 @@ public final class JiugongService extends InputMethodService {
         inputActive = true;
         viewActive = false;
         reset();
+        selection.update(info == null ? -1 : info.initialSelStart, info == null ? -1 : info.initialSelEnd);
         enterLabel = EnterActionLabel.text(info == null ? 0 : info.imeOptions);
         noEnterAction = info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
         int type = info == null ? 0 : info.inputType;
@@ -141,7 +144,6 @@ public final class JiugongService extends InputMethodService {
         if (allowed != learningAllowed) rerank();
         readUpperSetting();
         updateMonitor();
-        monitor.maintain();
         drawLayout();
         if (mode == Mode.PINYIN) refresh();
     }
@@ -164,7 +166,7 @@ public final class JiugongService extends InputMethodService {
     @Override public void onDestroy() {
         frequency.onManage(null);
         settings.unregisterOnSharedPreferenceChangeListener(settingChanged);
-        monitor.stop();
+        monitor.pause();
         reset();
         super.onDestroy();
     }
@@ -201,8 +203,12 @@ public final class JiugongService extends InputMethodService {
                 && (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0;
     }
 
+    private boolean canMonitor() {
+        return inputActive && viewActive && windowVisible && ordinaryText();
+    }
+
     private void updateMonitor() {
-        if (inputActive && viewActive && windowVisible && ordinaryText()) monitor.resume();
+        if (canMonitor()) monitor.resume();
         else monitor.pause();
     }
 
@@ -219,7 +225,7 @@ public final class JiugongService extends InputMethodService {
         revision++;
         suspended = null;
         forgetCommit();
-        panel = null;
+        leaveTool();
         engine.reset();
         suggestions = Associations.EMPTY;
         composition.clear();
@@ -233,7 +239,7 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void drawLayout() {
-        panel = null;
+        leaveTool();
         if (keyboard == null) return;
         keyboard.setEnterLabel(enterLabel);
         recentSymbols = ordinaryText() ? RecentSymbols.load(symbolStore) : Collections.emptyList();
@@ -242,7 +248,7 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void drawBar() {
-        if (keyboard != null && panel == null) {
+        if (keyboard != null && activeTool == null) {
             keyboard.setEnterLabel(composition.empty() ? enterLabel : "确认");
             ExpandedCandidates display = expanded;
             if (keyboard.expanded() && useRanking()) display = ranking().expanded();
@@ -254,10 +260,75 @@ public final class JiugongService extends InputMethodService {
         return ordinaryText() && composition.empty() && suggestions.length == 0;
     }
 
+    private void leaveTool() {
+        activeTool = null;
+        panel = null;
+        selection.stop();
+    }
+
+    private void toggleTool(String name) {
+        // A click posted just before composition started must leave all raw keys intact.
+        if (keyboard == null || !toolsAllowed()) return;
+        boolean closing = name.equals(activeTool);
+        leaveTool();
+        if (closing) {
+            drawBar();
+            return;
+        }
+        activeTool = name;
+        keyboard.openTool(name);
+        switch (name) {
+            case "菜单": keyboard.showToolMenu(); break;
+            case "选择":
+                selection.sync(getCurrentInputConnection());
+                keyboard.showSelection();
+                selectionState();
+                break;
+            case "剪贴板":
+                // Only an explicit open imports the current clip. Redrawing after clear/delete must not.
+                if (canMonitor()) monitor.collect();
+                openPanel(true);
+                break;
+            default: openPanel(false);
+        }
+    }
+
+    private void selectionState() {
+        if (keyboard != null && "选择".equals(activeTool))
+            keyboard.updateSelection(selection.extending(), selection.selected());
+    }
+
+    private void selectionKey(String action) {
+        if (action.equals("剪贴板")) {
+            toggleTool(action);
+            return;
+        }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        switch (action) {
+            case "退格":
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+                selection.edited(ic);
+                break;
+            case "空格":
+                if (commit(" ")) selection.edited(ic);
+                break;
+            case "回车":
+                enter();
+                selection.edited(ic);
+                break;
+            default: selection.action(ic, action);
+        }
+        selectionState();
+    }
+
+    private void enter() {
+        if (noEnterAction || !sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
+    }
+
     private void openPanel(boolean clipboard) {
         if (keyboard == null || !toolsAllowed()) return;
         if (clipboard) {
-            monitor.maintain();
             panel = new TextPanel(history);
         } else {
             panel = new TextPanel(new LocalTexts.Phrases(getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE)));
@@ -267,27 +338,15 @@ public final class JiugongService extends InputMethodService {
 
     private void panelClick(TextPanel source, TextPanel.Action action, int index) {
         if (source != panel || !toolsAllowed()) return;
-        if (action == TextPanel.Action.BACK) {
-            panel = null;
-            drawBar();
-            return;
-        }
-        if (source.clipboard && monitor.maintain()) {
-            openPanel(true);
-            return; // Expiry may have moved the row under the finger.
-        }
         if (action == TextPanel.Action.CLEAR && source.clipboard) {
             history.clear();
         } else if (index < 0 || index >= source.size()) {
             return;
         } else if (action == TextPanel.Action.SELECT) {
-            if (commit(source.text(index))) {
-                panel = null;
-                drawBar();
-            }
+            commit(source.text(index));
             return;
         } else if (action == TextPanel.Action.PIN && source.clipboard) {
-            history.toggle(index, System.currentTimeMillis());
+            history.toggle(index);
         } else if (action == TextPanel.Action.DELETE && source.clipboard) {
             history.delete(index);
         } else {
@@ -460,23 +519,16 @@ public final class JiugongService extends InputMethodService {
 
     // A null selected string alone cannot distinguish a collapsed cursor from an unsupported API.
     private static int cursor(InputConnection ic) {
-        ExtractedTextRequest request = new ExtractedTextRequest();
-        request.hintMaxChars = 1;
-        request.hintMaxLines = 1;
-        ExtractedText text;
-        try {
-            text = ic.getExtractedText(request, 0);
-        } catch (UnsupportedOperationException unsupported) {
-            return -1;
-        }
-        if (text == null || text.startOffset < 0 || text.selectionStart < 0
-                || text.selectionStart != text.selectionEnd) return -1;
+        ExtractedText text = EditorSelection.offsets(ic);
+        if (text == null || text.selectionStart != text.selectionEnd) return -1;
         return text.startOffset + text.selectionStart;
     }
 
     @Override public void onUpdateSelection(int oldStart, int oldEnd, int start, int end,
                                             int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, candidatesStart, candidatesEnd);
+        selection.update(start, end);
+        selectionState();
         if (start != committedPosition || end != committedPosition) committedPosition = -1;
     }
 
@@ -524,14 +576,35 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void key(String k) {
-        if (panel != null) return;
+        // Posted clicks from a detached selection panel must never become literal input.
+        if (k.startsWith("选择/")) {
+            if ("选择".equals(activeTool) && windowVisible && viewActive && toolsAllowed())
+                selectionKey(k.substring(3));
+            return;
+        }
         if (k.equals("重输") && composition.empty()) return;
         if (k.startsWith("长按空格")) return;
         if (!k.equals("退格")) forgetCommit();
-        if (k.equals("剪贴板") || k.equals("常用语")) {
-            openPanel(k.equals("剪贴板"));
+        if (k.equals("菜单") || k.equals("剪贴板") || k.equals("常用语") || k.equals("选择")) {
+            toggleTool(k);
             return;
         }
+        if (k.equals("收起")) {
+            hideWindowState();
+            requestHideSelf(0);
+            return;
+        }
+        if ("选择".equals(activeTool) || panel != null) return;
+        if (k.equals("工具返回")) {
+            leaveTool();
+            drawBar();
+            return;
+        }
+        if (k.equals("功能速览")) {
+            if ("菜单".equals(activeTool)) keyboard.showOverview();
+            return;
+        }
+        if (activeTool != null && !k.equals("清除剪贴板历史") && !k.equals("清除最近符号")) return;
         if (SpaceSwipe.LEFT.equals(k) || SpaceSwipe.RIGHT.equals(k)) {
             if (!waiting && composition.empty()) {
                 dismissSuggestions();
@@ -561,31 +634,13 @@ public final class JiugongService extends InputMethodService {
             drawBar();
             return;
         }
-        if (k.equals("收起")) {
-            hideWindowState();
-            requestHideSelf(0);
-            return;
-        }
-        if (k.equals("工具返回")) {
-            drawBar();
-            return;
-        }
         if (k.equals("无动作")) {
-            return;
-        }
-        if (k.equals("功能速览")) {
-            if (toolsAllowed() && keyboard != null) keyboard.showOverview();
-            return;
-        }
-        if (k.equals("菜单")) {
-            if (toolsAllowed() && keyboard != null) keyboard.showToolMenu();
             return;
         }
         if (k.equals("清除剪贴板历史") || k.equals("清除最近符号")) {
             if (!toolsAllowed()) return;
             if (k.equals("清除剪贴板历史")) {
                 history.clear();
-                monitor.maintain();
             } else {
                 RecentSymbols.clear(symbolStore);
             }
@@ -818,7 +873,7 @@ public final class JiugongService extends InputMethodService {
                     switchMode(Mode.PINYIN);
                 break;
             case "回车":
-                if (noEnterAction || !sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
+                enter();
                 break;
             default:
                 boolean returnToPinyin = chinese && mode == Mode.SYMBOLS;

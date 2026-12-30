@@ -66,14 +66,10 @@ final class EngineWorker {
 
     private boolean prepare() throws IOException {
         File root = new File(app.getNoBackupFilesDir(), "rime-1");
-        File compiled = new File(root, "state/build");
-        if (!compiled.isDirectory() && !compiled.mkdirs()) throw new IOException();
-        File marker = new File(root, "ready");
-        boolean deploy = !marker.exists();
-        for (String file : new String[]{"default.yaml", "jiugong.schema.yaml",
-                "jiugong.prism.bin", "pinyin_simp.table.bin", "pinyin_simp.reverse.bin"})
-            deploy |= new File(compiled, file).length() == 0;
+        RimeDeployment deployment = new RimeDeployment(root);
+        boolean deploy = deployment.needsDeploy();
         if (deploy) {
+            deployment.begin();
             for (String file : new String[]{"default.yaml", "jiugong.schema.yaml", "pinyin_simp.dict.yaml"}) {
                 try (InputStream in = app.getAssets().open("rime/" + file);
                      OutputStream out = new FileOutputStream(new File(root, file))) {
@@ -84,11 +80,11 @@ final class EngineWorker {
             }
         }
         if (!Rime.open(root.getAbsolutePath(), deploy)) return false;
-        if (Rime.lookup("64").length == 0) {
+        if ((deploy && !deployment.complete()) || Rime.lookup("64").length == 0) {
             Rime.closeSession();
             return false;
         }
-        if (deploy) marker.createNewFile();
+        if (deploy) deployment.markReady();
         return true;
     }
 }

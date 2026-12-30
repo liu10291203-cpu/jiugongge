@@ -68,15 +68,27 @@ final class Keyboard {
     static String enterLabel;
     static final CandidateBox box = new CandidateBox();
     static boolean tools;
+    static String activeTool;
+    static boolean extending, canCopy;
     static TextPanel panel;
     static TextPanel.Listener actions;
+    void openTool(String name) {
+        if (!tools) throw new AssertionError("tool without toolbar");
+        repeat.stop();
+        activeTool = name;
+        panel = null;
+    }
     void showTexts(TextPanel content, TextPanel.Listener listener) {
-        tools = false;
         panel = content;
         actions = listener;
     }
-    void showToolMenu() { tools = false; }
-    void showOverview() { tools = false; }
+    void showToolMenu() {}
+    void showOverview() {}
+    void showSelection() {}
+    void updateSelection(boolean selecting, boolean selected) {
+        extending = selecting;
+        canCopy = selected;
+    }
     static int locks;
     static boolean allLocked;
     View view;
@@ -96,7 +108,7 @@ final class Keyboard {
         next = null;
         task.run();
     }
-    void clear() { panel=null; tools=false; repeat.stop(); raw=""; shown=new String[0]; suggestions=new String[0]; display=""; syllables=new java.util.ArrayList<>(); box.clear(); locks=0; allLocked=false; enterLabel="回车"; }
+    void clear() { activeTool=null; panel=null; tools=false; repeat.stop(); raw=""; shown=new String[0]; suggestions=new String[0]; display=""; syllables=new java.util.ArrayList<>(); box.clear(); locks=0; allLocked=false; enterLabel="回车"; }
     static boolean uppercase, locked;
     static boolean phone;
     static java.util.List<String> recent;
@@ -116,6 +128,8 @@ final class Keyboard {
     void bar(JiugongService.Mode m, Composition c, String[] words, ExpandedCandidates expanded,
              boolean loading, boolean failed, String[] next, boolean available, java.util.List<String> marked) {
         pins = marked;
+        if (activeTool != null) repeat.stop();
+        activeTool = null;
         tools = available;
         panel = null;
         suggestions = next;
@@ -313,6 +327,7 @@ public final class ServiceTest {
     static void fresh() {
         ime.text.setLength(0);
         ime.trailing = 0;
+        ime.anchor = -1;
         start(TYPE_CLASS_TEXT);
     }
     static void testNumbers() {
@@ -533,20 +548,42 @@ public final class ServiceTest {
 
     static void testTools() {
         fresh();
-        check(Keyboard.tools && ime.clipboard.listener != null && ime.clipboard.reads == 0,
-                "普通框空闲显示入口，监听启动不导入旧内容");
+        tap("清除剪贴板历史");
+        check(Keyboard.tools && ime.clipboard.listener != null && ime.clipboard.reads > 0,
+                "普通框空闲显示入口，监听启动时主动读取");
         tap("剪贴板");
-        check(Keyboard.panel.clipboard && Keyboard.panel.size() == 0 && !Keyboard.tools, "打开剪贴板空态");
+        check(Keyboard.panel.clipboard && Keyboard.panel.size() == 0 && Keyboard.tools, "打开剪贴板空态并保留工具栏");
         EngineWorker.deliver();
-        ime.clipboard.copy("x", true);
         ime.clipboard.copy(null, false);
         ime.clipboard.denied = true;
-        ime.clipboard.copy("x", false);
+        ime.clipboard.copy("x", true);
         ime.clipboard.denied = false;
-        check(Keyboard.panel.size() == 0, "延迟拼音回调不挤掉面板，敏感、非文本和拒读不收录");
+        check(Keyboard.panel.size() == 0, "延迟拼音回调不挤掉面板，非文本和拒读不收录");
+        int reads = ime.clipboard.reads;
+        tap("剪贴板", "剪贴板");
+        check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals("x") && ime.clipboard.reads == reads + 1,
+                "监听漏收时重新打开面板补收当前敏感文字，关闭不读取");
+        act(TextPanel.Action.DELETE, 0);
+        check(Keyboard.panel.size() == 0 && ime.clipboard.reads == reads + 1, "删除当前条目后刷新不立即补回");
+        StringBuilder sample = new StringBuilder("sample");
+        ime.clipboard.copy(sample, true);
+        sample.append('!');
+        check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals("sample"),
+                "变化监听收录敏感标记并只保留纯文本快照");
+        act(TextPanel.Action.CLEAR, -1);
+        for (String unit : new String[]{"字", "🙂"}) {
+            String limit = unit.repeat(10_000);
+            ime.clipboard.copy(limit, false);
+            check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals(limit),
+                    "监听接受 10000 码点，单字长度 " + unit.length());
+            ime.clipboard.copy(limit + unit, false);
+            check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals(limit),
+                    "监听拒绝 10001 码点，单字长度 " + unit.length());
+            act(TextPanel.Action.CLEAR, -1);
+        }
         ime.clipboard.copy("a", false);
         ime.clipboard.copy("b", false);
-        check(Keyboard.panel.size() == 2 && android.os.Handler.pending != null, "复制触发在屏刷新及到期调度");
+        check(Keyboard.panel.size() == 2 && android.os.Handler.pending == null, "复制触发在屏刷新，不调度过期清理");
         TextPanel old = Keyboard.panel;
         act(TextPanel.Action.PIN, 1);
         Keyboard.actions.click(old, TextPanel.Action.SELECT, 0);
@@ -555,12 +592,13 @@ public final class ServiceTest {
         act(TextPanel.Action.DELETE, 1);
         check(Keyboard.panel.size()==1 && !Keyboard.panel.pinned(0), "取消置顶与逐项删除");
         act(TextPanel.Action.SELECT, 0);
-        check(Keyboard.tools && Keyboard.panel == null && "a".contentEquals(ime.text), "剪贴板点选上屏并返回");
-        tap("剪贴板");
+        check(Keyboard.tools && Keyboard.panel.clipboard && "a".contentEquals(ime.text), "剪贴板点选上屏后保持打开");
         act(TextPanel.Action.CLEAR, -1);
-        check(Keyboard.panel.size()==0 && android.os.Handler.pending == null, "清空剪贴板且撤销计时");
-        act(TextPanel.Action.BACK, -1);
-        check(Keyboard.tools && Keyboard.panel == null, "剪贴板返回");
+        check(Keyboard.panel.size()==0 && android.os.Handler.pending == null, "清空历史刷新不立即补回当前内容");
+        tap("剪贴板", "剪贴板");
+        check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals("b"), "清空后再次打开补收系统当前文字");
+        tap("剪贴板");
+        check(Keyboard.tools && Keyboard.panel == null, "再点剪贴板返回");
         LocalTexts.Phrases phrases = new LocalTexts.Phrases(ime.getSharedPreferences(LocalTexts.PHRASES, 0));
         phrases.edit(0, "b");
         tap("常用语");
@@ -570,21 +608,22 @@ public final class ServiceTest {
         check(Keyboard.panel != null && "a".contentEquals(ime.text), "编辑器拒绝时保留面板供重试");
         ime.rejectCommit = false;
         act(TextPanel.Action.SELECT, 0);
-        check(Keyboard.tools && "ab".contentEquals(ime.text) && Keyboard.suggestions.length==0, "常用语上屏返回且不触发联想");
+        check(Keyboard.tools && Keyboard.panel != null && "ab".contentEquals(ime.text) && Keyboard.suggestions.length==0,
+                "常用语上屏保持打开且不触发联想");
         tap("常用语");
-        act(TextPanel.Action.BACK, -1);
-        check(Keyboard.panel == null && "ab".contentEquals(ime.text), "常用语返回不提交");
+        check(Keyboard.panel == null && "ab".contentEquals(ime.text), "再点常用语返回不提交");
         fresh();
-        tap("6","4","剪贴板","常用语");
-        check(!Keyboard.tools && Keyboard.panel == null && Keyboard.raw.equals("64"), "有组合时隐藏并拒绝两入口");
+        tap("6","4","剪贴板","常用语","选择");
+        check(!Keyboard.tools && Keyboard.activeTool == null && Keyboard.raw.equals("64") && ime.text.length()==0,
+                "组合中拒绝过期工具点击，不吞码或误上屏");
         EngineWorker.deliver("你");
         tap("音/ni");
         EngineWorker.deliver("你");
         check(!Arrays.asList(Keyboard.shown).contains("你好"), "服务锁音不注入简拼");
         fresh();
         birthday();
-        tap("剪贴板","常用语");
-        check(!Keyboard.tools && Keyboard.panel == null && Keyboard.suggestions.length>0, "有联想时隐藏并拒绝两入口");
+        tap("剪贴板","常用语","选择");
+        check(!Keyboard.tools && Keyboard.activeTool == null && Keyboard.suggestions.length>0, "已有联想时隐藏并拒绝三入口");
         tap("退格");
         check(Keyboard.tools, "收起联想恢复入口");
         fresh();
@@ -592,11 +631,12 @@ public final class ServiceTest {
         old = Keyboard.panel;
         for (int type : new int[]{TYPE_CLASS_TEXT|TYPE_TEXT_VARIATION_PASSWORD,
                 TYPE_CLASS_TEXT|TYPE_TEXT_VARIATION_WEB_PASSWORD, TYPE_CLASS_TEXT|TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-                TYPE_CLASS_NUMBER, TYPE_CLASS_PHONE, TYPE_CLASS_DATETIME}) {
+                TYPE_CLASS_TEXT|TYPE_TEXT_VARIATION_URI, TYPE_CLASS_TEXT|TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                TYPE_CLASS_TEXT|TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, TYPE_CLASS_NUMBER, TYPE_CLASS_PHONE, TYPE_CLASS_DATETIME}) {
             start(type);
             Keyboard.actions.click(old, TextPanel.Action.SELECT, 0);
-            tap("剪贴板","常用语");
-            check(!Keyboard.tools && Keyboard.panel == null && Keyboard.shown.length == 0
+            tap("剪贴板","常用语","选择","菜单");
+            check(!Keyboard.tools && Keyboard.activeTool == null && Keyboard.panel == null && Keyboard.shown.length == 0
                     && ime.text.length()==0, "直输框无入口、无中文候选、拒绝旧面板提交 " + type);
         }
         fresh();
@@ -1311,9 +1351,13 @@ public final class ServiceTest {
         check(ime.clipboard.listener == null && ime.clipboard.reads == reads, "窗口隐藏解绑并拒绝旧剪贴回调");
         ime.onWindowShown();
         stale.onPrimaryClipChanged();
-        check(ime.clipboard.listener != null && ime.clipboard.reads == reads, "重新显示只监听后续变化");
+        check(ime.clipboard.listener != null && ime.clipboard.reads == reads + 1
+                && new LocalTexts.History(clips).text(0).equals("a"), "重新显示补收隐藏期间的复制，旧回调仍无效");
+        tap("清除剪贴板历史");
+        ime.onWindowHidden();
         ime.clipboard.copy("a", true);
-        check(new LocalTexts.History(clips).size() == 0, "系统敏感标记依旧过滤");
+        ime.onWindowShown();
+        check(new LocalTexts.History(clips).size() == 1, "恢复监听时也补收系统敏感标记的文字");
         ime.clipboard.copy("a", false);
         tap("符号","符号/+", "符号","符号分类/最近使用");
         check(new LocalTexts.History(clips).size() == 1 && Keyboard.recent.size() == 1, "普通框可见会话收录两类本地记录");
@@ -1505,11 +1549,11 @@ public final class ServiceTest {
 
     public static void main(String[] args) throws Exception {
         ime = new JiugongService();
-        LocalTexts.History stored = new LocalTexts.History(ime.getSharedPreferences(LocalTexts.CLIPS, 0));
-        stored.add("x", false, 1);
+        android.content.SharedPreferences clips = ime.getSharedPreferences(LocalTexts.CLIPS, 0);
+        clips.edit().putInt("count", 1).putString("text0", "x").putLong("time0", 1L).apply();
         ime.onCreate();
-        check(new LocalTexts.History(ime.getSharedPreferences(LocalTexts.CLIPS, 0)).size() == 0,
-                "服务启动时清理停机期间过期的记录");
+        check(new LocalTexts.History(clips).size() == 1 && ime.clipboard.reads == 0 && android.os.Handler.pending == null,
+                "创建服务时保留旧版长期未置顶记录，键盘未显示不读系统剪贴板");
         ime.onCreateInputView();
         start(TYPE_CLASS_TEXT);
         testTools();
@@ -1714,6 +1758,7 @@ public final class ServiceTest {
         testCommitPosition();
         testRetention();
         testRepeatBoundary();
+        ToolChecks.run();
         testImplicit();
         testPinnedAndDeferred();
         testPageAndLabels();

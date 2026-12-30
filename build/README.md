@@ -5,12 +5,24 @@
 ~~~sh
 bash build/build.sh
 bash tests/run.sh
-sha256sum build/jiugong-ime-0.1.38-arm64-v8a-unsigned.apk
+sha256sum build/jiugong-ime-0.1.41-arm64-v8a-unsigned.apk
 ~~~
 
-## 0.1.38 / 39 的本机数据
+## 0.1.41 / 42 的本机数据
 
 离线运行，零申请权限。默认不记录选词，学习可选、只存本机。在「词频学习」开启后，仅保存主动点选的非首选独立词、完整拼音与次数。只调后面的精确候选，首选与空格上屏不变。不保存句子、上下文、时间、顺序或宿主信息。密码、直输及禁止个性化学习的输入框不记录也不应用。关闭后保留数据并立即停用，可逐条删除或确认全部清空。学习文件位于应用私有免备份目录。
+
+## 剪贴板历史
+
+在普通文本框里，键盘可见时复制的纯文本都会收录，包括系统标为敏感的内容。打开键盘或剪贴板面板时，还会补收系统剪贴板当前的文字。空格和换行原样保留，跳过无文本和零长度条目，不保留跨应用样式，也不把 URI 或 Intent 转成文字。每条最多 1 万字（按 Unicode 码点计，超长整条跳过），共 100 条，不过期，只存本机。
+
+置顶始终在前。新复制的文字排在置顶区下方第一位，重复复制移到所在分区最前。满 100 条时淘汰最末一条未置顶记录，全部置顶时不再收新条。面板可置顶、取消置顶、删除或清空，工具菜单和引导页「关于」也可清除历史。清除历史不会改动系统剪贴板，下次打开键盘或面板仍会补收当前文字。
+
+## 工具栏与选择
+
+在普通文本框的空闲工具栏点剪贴板、常用语或「选择」（左右尖括号）。当前图标高亮，点条目可连续输入，点另一个图标切换，再点当前图标回到原键盘页。菜单也保留工具栏。直输、密码、数字和电话等输入框不显示工具。
+
+点圆盘中心「选择」固定光标，再用方向键或开头、句首、句尾、结尾扩选。再点中心保留选区。长按方向键或退格可连发。复制、剪切和粘贴由宿主处理，粘贴按钮不读取系统剪贴板。上下移动按换行符计算列，受宿主提供的文本范围影响。
 
 ## 工具与输入
 
@@ -18,7 +30,8 @@ sha256sum build/jiugong-ime-0.1.38-arm64-v8a-unsigned.apk
 - 需要 JDK 21（Temurin 21.0.13.1+2）、Android 15 / API 35 的 android.jar、aapt2 2.19-11948202、D8 8.6.2-dev，路径在脚本顶部按本机环境调整。apksigner.jar 仅用于检查未签名状态。
 - 本项目 build/android-ndk-r29 为 Google NDK r29 Linux 主机工具和 arm64 构建所需子集，版本 29.0.14206865。上游静态库由 NDK 28.0.13004108、平台 23 预编译，本项目链接目标 android-24。没有 Gradle 依赖。
 - engine/ 内已备齐校验后的静态库、C API、词库和许可证。用 engine/SHA256SUMS 验证。来源见 engine/LICENSES.md。build/native.sh 用 NDK 链接，保留 Rime 的模块注册对象。C++ 运行库静态链接，只导出三个 JNI 接口。
-- build/schema.py 从字典生成拼音和数字的等价拼写，首次进入中文时由手机后台部署到应用私有 noBackupFilesDir。APK 没有预置用户数据。切换输入框会使过期查询失效。
+- build/schema.py 从字典生成拼音和数字的等价拼写，首次进入中文时由手机后台部署到应用私有 noBackupFilesDir/rime-1。修改 APK 的 assets/rime 时需同步递增 RimeDeployment.ASSET_VERSION。旧空标记升级后会重部署一次，个人偏好和学习文件不在该目录。切换输入框会使过期查询失效。
+- 保持 allowBackup=false。aapt2 编译整个 app/res，打包 res/xml 下的 backup_rules.xml 和 data_extraction_rules.xml，显式排除备份和设备迁移。tests/apk.py 核对成品中的引用和排除项。
 - 同一脚本用 Python 标准库生成并校验 `common-han.bin`。U+4E00 至 U+9FFF 每字一位，低位在前，共 2,624 字节，包含 GB2312 汉字区 6,763 字。输入法直接读取 APK 资产，升级时既有 Rime 部署也能使用新表。
 - `build/associations.py` 从随包 pinyin_simp 与 `engine/data/association-extra.tsv` 生成 `assets/associations.tsv`。补充表仅收录任务书给出的「谢谢你」，排序权重为 1，不加入 Rime。每个非空真前缀一行，去重后按最高词频降序、同频按字序保留前八个后缀。主机查询耗时随 `tests/run.sh` 输出。
 - `build/initials.py` 从原随包词库和常用字位图生成 `assets/initials.tsv`。每个音节只取首字母映射九键，同码同词取最高词频，每码至多十六项。简拼表独立于原有 Rime 部署，主机准确率测试也在查询时使用它。同一步从原词典提取每个单字的最高权重读音到 `assets/character-readings.tsv`，仅供引导页自动注音。

@@ -2,7 +2,7 @@ package app.jiugong.ime;
 
 import java.util.function.Consumer;
 
-/** Only the first deletion is a discrete keystroke. Later ticks expire immediately. */
+/** Shared touch timer. Only the first deletion is a discrete keystroke. */
 final class BackspaceRepeat implements Runnable {
     static final String TICK = "自动退格";
     interface Schedule { void post(Runnable task, long delayMillis); }
@@ -11,6 +11,7 @@ final class BackspaceRepeat implements Runnable {
     private final Consumer<Runnable> cancel;
     private boolean active;
     private Object touching;
+    private String tick;
 
     BackspaceRepeat(Keyboard.Listener keys, Schedule schedule, Consumer<Runnable> cancel) {
         this.keys = keys;
@@ -31,14 +32,19 @@ final class BackspaceRepeat implements Runnable {
     }
 
     void longPress(Object key) {
+        longPress(key, "退格");
+    }
+
+    void longPress(Object key, String action) {
         if (key != touching || key == null) {
             stop();
-            keys.key("退格");
+            keys.key(action);
             return;
         }
         if (active) return;
         active = true;
-        send("退格");
+        tick = "退格".equals(action) ? TICK : action;
+        send(action);
     }
 
     void stop() {
@@ -53,6 +59,6 @@ final class BackspaceRepeat implements Runnable {
     }
 
     @Override public void run() {
-        if (active) send(TICK);
+        if (active) send(tick);
     }
 }

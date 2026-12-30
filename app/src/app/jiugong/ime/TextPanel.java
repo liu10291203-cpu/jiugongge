@@ -2,7 +2,7 @@ package app.jiugong.ime;
 
 /** An immutable snapshot also identifies the buttons belonging to this particular panel. */
 final class TextPanel {
-    enum Action { SELECT, PIN, DELETE, CLEAR, BACK }
+    enum Action { SELECT, PIN, DELETE, CLEAR }
     interface Listener { void click(TextPanel source, Action action, int index); }
 
     final boolean clipboard;

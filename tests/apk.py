@@ -9,7 +9,7 @@ import struct
 import subprocess
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.38-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.41-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -26,26 +26,30 @@ def dump(*args):
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='39' versionName='0.1.38'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='42' versionName='0.1.41'" in badging, "包名和版本")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
 check("uses-permission" not in manifest and "android.permission.INTERNET" not in manifest, "成品不申请任何权限")
-def packaged_service(tree, xml_id):
-    # Parse AAPT2 indentation so siblings cannot supply missing permissions or metadata.
+def packaged_tree(tree):
+    # Preserve AAPT2 nesting for both manifest attributes and plain rule XML.
     stack = []
     root = ET.Element("document")
     for line in tree.splitlines():
-        match = re.match(r'^( +)E: ([\w-]+)', line)
+        match = re.match(r'^( *)E: ([\w-]+)', line)
         if match:
             depth = len(match[1])
             while stack and stack[-1][0] >= depth:
                 stack.pop()
             node = ET.SubElement(stack[-1][1] if stack else root, match[2])
             stack.append((depth, node))
-        attr = re.search(r'A: .*android:(\w+)\([^)]+\)=("[^"]*"|\S+)', line)
+        attr = re.search(r'A: (?:.*android:)?(\w+)(?:\([^)]+\))?=("[^"]*"|\S+)', line)
         if attr and stack:
             stack[-1][1].set(attr[1], attr[2].strip('"'))
+    return root
+
+def packaged_service(tree, xml_id):
+    root = packaged_tree(tree)
     services = root.findall(".//application/service[@name='.JiugongService']")
     if len(services) != 1:
         return False
@@ -56,7 +60,23 @@ def packaged_service(tree, xml_id):
             and service.find(f"meta-data[@name='android.view.im'][@resource='@{xml_id}']") is not None)
 
 
-xml_id = re.search(r"resource (0x\w+) xml/input_method\b", dump("resources"))[1]
+resources = dump("resources")
+application = packaged_tree(manifest).find("manifest/application")
+domains = {"root", "file", "database", "sharedpref", "external"}
+for attr, name, paths in [
+        ("fullBackupContent", "backup_rules", ["full-backup-content"]),
+        ("dataExtractionRules", "data_extraction_rules",
+         ["data-extraction-rules/cloud-backup", "data-extraction-rules/device-transfer"])]:
+    rule_id = re.search(rf"resource (0x\w+) xml/{name}\b", resources)[1]
+    check(application.get(attr) == "@" + rule_id, "成品 application 引用 " + name)
+    tree = packaged_tree(dump("xmltree", "--file", f"res/xml/{name}.xml"))
+    for path in paths:
+        sections = tree.findall(path)
+        check(len(sections) == 1 and len(sections[0]) == len(domains)
+              and {e.get("domain") for e in sections[0] if e.tag == "exclude" and e.get("path") == "."} == domains,
+              path + " 整域排除五类数据")
+
+xml_id = re.search(r"resource (0x\w+) xml/input_method\b", resources)[1]
 check(packaged_service(manifest, xml_id), "指定输入服务自身受绑定权限保护且动作和输入法资源归属正确")
 decoy = manifest.replace(".JiugongService", ".OtherService")
 for token in ("android.permission.BIND_INPUT_METHOD", "android.view.InputMethod", "android.view.im", "@" + xml_id):
@@ -66,6 +86,15 @@ check("zh_CN" in dump("xmltree", "--file", "res/xml/input_method.xml"), "中文�
 check("native-code: 'arm64-v8a'" in badging, "aapt2 确认 ABI")
 keyboard_source = Path("app/src/app/jiugong/ime/Keyboard.java").read_text()
 service_source = Path("app/src/app/jiugong/ime/JiugongService.java").read_text()
+monitor_callback = service_source.split("new ClipboardMonitor(", 1)[1].split("});", 1)[0]
+check("if (windowVisible && viewActive && panel != null && panel.clipboard) openPanel(true);" in monitor_callback,
+      "剪贴板回调仅在可见活动视图的剪贴板面板上刷新")
+bridge = Path("app/jni/bridge.c").read_text()
+check("static char root[4096], user[4096];" in bridge
+      and "traits.shared_data_dir = root;" in bridge and "traits.user_data_dir = user;" in bridge
+      and bridge.index("memcpy(root, path, len + 1)") < bridge.index("snprintf(user,") <
+          bridge.rindex("ReleaseStringUTFChars(env, folder, path)") < bridge.index("api->initialize(&traits)"),
+      "JNI 长期持有两份路径，复制后释放临时字符串再初始化 Rime")
 style_source = Path("app/src/app/jiugong/ime/Style.java").read_text()
 theme_source = Path("app/src/app/jiugong/ime/ThemeColors.java").read_text()
 guide_source = Path("app/src/app/jiugong/ime/GuideActivity.java").read_text()
@@ -99,8 +128,8 @@ check('new ScrollView(this)' in guide_source and 'setOnApplyWindowInsetsListener
 check(all(term in guide_source for term in ('打字更快','输入字母和数字','找标点和符号','改候选','移动光标',
         '默认选数字','滑出选择带上下边界','转换整串','锁定一个字母','只删一个字符','输入右括号',
         'Shift 状态不变','工具菜单','直输框按空格','移动光标、改变选区','只对当前编码生效')),
-      "五组使用技巧保留长按、滑选、退格条件及编码范围")
-check(all(term in guide_source for term in ('最多保留 20 条','满 24 小时','系统标记为敏感','键盘可见',
+      "使用技巧保留长按、滑选、退格条件及编码范围")
+check(all(term in guide_source for term in ('add(left(CLIPBOARD_INFO,', '键盘可见',
       'confirm("清除剪贴板历史"', 'confirm("清除最近符号"', 'setNegativeButton("取消", null).setPositiveButton("清除"',
       'clear.run();', 'Toast.makeText')) and all('LocalTexts.History.shared(' in src and 'RecentSymbols.clear(' in src
       for src in [guide_source, service_source]), "关于页隐私、取消无动作、二次确认后复用键盘清除逻辑并反馈")
@@ -157,7 +186,7 @@ check('ThemeColors.isNight(configuration.uiMode)' in style_source
       and 's.panel()' in keyboard_source and 's.surface()' in keyboard_source
       and 's.guideSecondary()' in guide_source,
       "键盘、候选区和引导页跟随系统深色配色")
-themes = dump("resources").lower()
+themes = resources.lower()
 check("(night)" in themes and "#ff121a1c" in themes and "#fff4f7f7" in themes
       and 'back.setColorFilter(s.ink())' in keyboard_source and 'arrow.setColorFilter(s.accent())' in keyboard_source,
       "引导页窗口背景有日夜两套资源，退格与展开图标随配色变化")
@@ -512,7 +541,7 @@ check('fitRow(pinyin, topHeight)' in keyboard_source and keyboard_source.count("
 erase = keyboard_source.split('private ImageView eraseKey()', 1)[1].split('private void t9(', 1)[0]
 check(all(part in erase for part in ('ACTION_DOWN', 'repeat.down(v)', 'ACTION_MOVE', 'repeat.move(v,',
       'ACTION_UP', 'ACTION_CANCEL', 'onWindowFocusChanged', 'setOnFocusChangeListener', 'cancelLongPress()',
-      'repeat.stop()', 'repeat.longPress(v)'))
+      'repeat.stop()', 'return eraseKey("退格")', 'bindRepeat(back, action)', 'repeat.longPress(v, action)'))
       and 'keyboard.stopTouch()' in service_source and 'onWindowHidden()' in service_source,
       "删除键真触摸、离开键面、松开、取消、失焦和隐藏均接到连删控制")
 check('settings.registerOnSharedPreferenceChangeListener(settingChanged)' in service_source
@@ -524,14 +553,29 @@ check(all(k in keyboard_source and k in service_source for k in ('清除剪贴�
       and 'label(confirm, "确认" + action' in keyboard_source and 'inputActive && viewActive && windowVisible' in service_source,
       "两类本地记录均有独立确认清除入口，监听受可见会话限制")
 check('LinearLayout top = row(toolbar, collapsedHeight)' in bar
-      and 'icon.setColorFilter(s.muted())' in keyboard_source and 'icon.setBackground(s.key(s.keySurface(), 24))' in keyboard_source
+      and 'icon.setColorFilter(active ? s.onAccent() : s.muted())' in keyboard_source
+      and 'icon.setBackground(s.key(active ? s.accent() : s.keySurface(), 24))' in keyboard_source
       and 'new LinearLayout.LayoutParams(size, size)' in keyboard_source and 'int size = s.dp(44)' in keyboard_source
-      and bar.index('tool_menu') < bar.index('top.addView(status') < bar.index('tool_clip') < bar.index('tool_phrases') < bar.index('tool_hide')
-      and all('drawable/tool_' + name in themes for name in ('menu', 'clip', 'phrases', 'hide')),
-      "空组合工具栏含菜单、剪贴板、常用语和收起四钮")
+      and bar.index('tool_menu') < bar.index('top.addView(status') < bar.index('tool_clip') < bar.index('tool_phrases') < bar.index('tool_select') < bar.index('tool_hide')
+      and all('drawable/tool_' + name in themes for name in ('menu', 'clip', 'phrases', 'select', 'hide')),
+      "空组合工具栏依次含菜单、剪贴板、常用语、选择和收起五钮")
 check('void showToolMenu()' in keyboard_source and '"功能速览"' in keyboard_source
-      and 'void showTexts(TextPanel panel' in keyboard_source and 'if (k.equals("菜单"))' in service_source,
+      and 'void showTexts(TextPanel panel' in keyboard_source and 'case "菜单": keyboard.showToolMenu()' in service_source,
       "菜单面板含剪贴板、常用语和功能速览入口")
+tool_body = keyboard_source.split('void openTool(String name)', 1)[1].split('void bar(Mode mode', 1)[0]
+check('toolbar.removeAllViews' not in tool_body and 'row(toolbar' not in tool_body
+      and 'activeIcon = toolbar.findViewWithTag(name)' in tool_body and 'tintTool(activeIcon, true)' in tool_body
+      and 'if (keyboard != null && activeTool == null)' in service_source
+      and 'TextPanel.Action.BACK' not in tool_body and 'TextPanel.Action.CLEAR' in tool_body
+      and 'panel.clipboard ? "剪贴板" : "常用语"' in tool_body,
+      "工具共用原工具栏，高亮当前图标，面板内有标题与清空且无剪贴板返回键")
+check(all(token in tool_body for token in ('direction(disk, "' + k + '"' for k in '上下左右'))
+      and all(token in tool_body for token in ('bindRepeat(arrow, "选择/" + action)', 'editButton(first, "粘贴")', 'eraseKey("选择/退格")',
+          'editButton(second, "复制")', 'editButton(second, "剪贴板")', 'editButton(third, "剪切")', 'editButton(third, "空格")',
+          '"开头", "句首", "句尾", "结尾", "全选", "回车"', 'selectionToggle.setSelected(extending)',
+          'enableSelectionAction(copyButton, selected)', 'enableSelectionAction(cutButton, selected)',
+          'button.setEnabled(enabled)', 'button.setClickable(enabled)', 'enabled ? s.ink() : s.muted()')),
+      "选择圆盘、右侧三行与底行布局完整，方向连发，复制剪切根据选区禁用并变灰")
 box_source = Path("app/src/app/jiugong/ime/CandidateBox.java").read_text()
 panel = keyboard_source.split('private void buildExpandedPanel()', 1)[1].split('private void showPanel', 1)[0]
 refill = keyboard_source.split('if (expanded) {\n            expandedPosition.save(', 1)[1].split('candidates.refill(', 1)[0]
@@ -583,7 +627,7 @@ check('FrameLayout right = new FrameLayout(s.context)' in panel and 'expandedBod
 check(keyboard_source.count('buildExpandedPanel();') == 1 and 'buildExpandedPanel();' in keyboard_source.split('private static int readNavigationBarHeight', 1)[0]
       and 'ImageView back = eraseKey()' in panel and 'bindKey(back, s.alt(), "退格")' in panel
       and 'v.setBackground(s.key(bg, 10))' in keyboard_source and 'v.setElevation(s.dp(1))' in keyboard_source
-      and 'back.setOnLongClickListener' in erase and 'repeat.longPress(v)' in erase
+      and 'back.setOnLongClickListener' in erase and 'repeat.longPress(v, action)' in erase
       and 'flow.removeAllViews()' in refill and 'expandedBody.remove' not in keyboard_source
       and 'eraseKey(' not in refill and 'expandedScroll.remove' not in keyboard_source,
       "构造时挂常驻浮键，沿用圆角、alt 底色、投影和长按连删，刷新仅重填候选")
@@ -666,8 +710,14 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           "源码清单及 D8、JNI 输出与本轮构建记录一致")
     check([n for n in names if n.endswith(".dex")] == ["classes.dex"]
           and dex == (outputs/"dex/classes.dex").read_bytes(), "唯一 DEX 与本轮 D8 输出逐字节相同")
-    check("版本 0.1.38  ·  39".encode() in dex, "引导页版本已同步打包")
+    check("版本 0.1.41  ·  42".encode() in dex, "引导页版本已同步打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
+    clip_info = guide_source.split("String CLIPBOARD_INFO =", 1)[1].split(";", 1)[0]
+    check("CLIPBOARD_INFO" in overview and all(s in clip_info and s.encode() in dex for s in (
+          "纯文本都会收录", "包括标为敏感的内容", "打开键盘或剪贴板面板时", "补收系统剪贴板当前的文字",
+          "每条最多 1 万字", "最多保留 100 条", "不过期", "只存本机", "删除或清空"))
+          and all(s.encode() not in dex for s in ("跳过系统标记为敏感", "最多保留 20 条", "满 24 小时清除", "1 天过期")),
+          "关于与使用技巧共用新版剪贴板说明，成品无旧敏感过滤、容量或过期文案")
     check(all(part in overview and part.encode() in dex for part in (
           "点 123", "直输数字", "半角冒号", "电话框", "左列上下滑动", "长按左列的「", "双击 Shift 锁定大写",
           "输入字母后按空格回中文", "同一输入框原位置", "点候选或按空格", "无法确认位置",
@@ -679,7 +729,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           and all(s.encode() not in dex for s in ('长按空格出 0', '长按空格/0', '长按 @# 分词', 'space_wave')),
           "新版速览、滚动视图与置顶实现入包，无旧波形或长按 0 动作")
     check(all(s.encode() in dex for s in ("功能速览", "长按九键", "左右滑动空格", "超级简拼", "64", "你好",
-              "剪贴板", "常用语", "点拼音", "退格恢复", "临时英文"))
+              "剪贴板", "常用语", "点拼音", "退格恢复", "临时英文", "打开选择工具", "再点中心保留选区"))
           and 'GuideActivity.OVERVIEW' in keyboard_source and 'OVERVIEW.split(' in guide_source,
           "引导页与键盘菜单共用简洁功能速览")
     check('3, 6, s.englishFunction(), "回车"' in english_bottom and 'bindKey(key, bg, action)' in english
@@ -776,14 +826,15 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           and index == Path("build/out/assets/initials.tsv").read_bytes(),
           f"随包简拼索引 {len(initials)} 行逐项核对读音首字母、字表、词频、去重与 16 条上限")
     check(b"initials.tsv" in dex and b"addPrimaryClipChangedListener" in dex
-          and b"removePrimaryClipChangedListener" in dex and b"android.content.extra.IS_SENSITIVE" in dex
-          and b"coerceToText" not in dex and b"getSharedPreferences" in dex, "DEX 含简拼索引、剪贴板监听与敏感标记、私有存储")
+          and b"removePrimaryClipChangedListener" in dex and b"getPrimaryClip" in dex
+          and b"android.content.extra.IS_SENSITIVE" not in dex and b"coerceToText" not in dex
+          and b"getSharedPreferences" in dex, "DEX 含简拼索引、剪贴板监听和主动读取、私有存储，无敏感过滤与强制转换")
     check('if (toolsAllowed) tool(top, R.drawable.tool_menu' in bar
-          and re.search(r'if \(toolsAllowed\) \{\s*tool\(top, R.drawable.tool_clip, "剪贴板".*\s*tool\(top, R.drawable.tool_phrases, "常用语".*\s*\}', bar)
+          and re.search(r'if \(toolsAllowed\) \{\s*tool\(top, R.drawable.tool_clip, "剪贴板".*\s*tool\(top, R.drawable.tool_phrases, "常用语".*\s*tool\(top, R.drawable.tool_select, "选择".*\s*\}', bar)
           and 'void showTexts(' in keyboard_source
           and '4 * height + pad.getPaddingTop() + pad.getPaddingBottom()' in keyboard_source
-          and 'row(toolbar, s.dp(CandidateBox.COLLAPSED_HEIGHT_DP))' in keyboard_source,
-          "空闲栏两入口与面板复用候选栏高度及四行键盘区高度")
+          and 'row(toolBody, Math.min(height, s.dp(48)))' in keyboard_source,
+          "空闲栏三入口与面板复用原四行键盘区高度")
     check(all(label.encode() in dex for label in ("编辑常用语", "新增常用语", "删除这条常用语？", "取消置顶")),
           "引导页常用语增删改及剪贴板置顶操作已入包")
     check(b"common-han.bin" in dex and not any(token in dex for token in

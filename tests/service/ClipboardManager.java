@@ -16,7 +16,7 @@ public final class ClipboardManager {
         if (denied) throw new SecurityException();
         return clip;
     }
-    public void copy(String text, boolean sensitive) {
+    public void copy(CharSequence text, boolean sensitive) {
         clip = new ClipData(text, sensitive);
         if (listener != null) listener.onPrimaryClipChanged();
     }

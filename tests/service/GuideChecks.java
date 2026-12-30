@@ -48,14 +48,14 @@ final class GuideChecks {
         check(phrases.size() == before, "常用语删除计数");
         SharedPreferences clips = new SharedPreferences(), symbols = new SharedPreferences();
         LocalTexts.History live = LocalTexts.History.shared(clips);
-        live.add(a, false, 1);
-        live.toggle(0, 2);
+        live.add(a);
+        live.toggle(0);
         RecentSymbols.save(symbols, Collections.singletonList("+"));
         check(live.size() == 1 && RecentSymbols.load(symbols).size() == 1, "确认动作前两个存储均保留");
         LocalTexts.History.shared(clips).clear();
         check(live.size() == 0 && new LocalTexts.History(clips).size() == 0 && !RecentSymbols.load(symbols).isEmpty(),
                 "清除剪贴板含置顶和服务缓存，不影响最近符号");
-        live.add(b, false, 3);
+        live.add(b);
         RecentSymbols.clear(symbols);
         check(RecentSymbols.load(symbols).isEmpty() && new LocalTexts.History(clips).size() == 1,
                 "最近符号清空，下一次复制不带回旧记录");

@@ -37,6 +37,40 @@ final class PersonalWordChecks {
                 id + " 折叠、展开、容错名次（0 为无）" + bar + "/" + panel + "/" + correction);
     }
 
+    private static void validationChecks() {
+        SharedPreferences store = new SharedPreferences();
+        PersonalWords words = new PersonalWords(store);
+        words.delete(0);
+        PersonalWords.Result shortReading = words.save(table, -1, CUSTOM, " A ");
+        PersonalWords.Result longReading = words.save(table, -1, CUSTOM, "a   tan a");
+        check(shortReading.status == BAD_READING && shortReading.reading.equals("a")
+                && longReading.status == BAD_READING && longReading.reading.equals("a tan a")
+                && store.writes == 0, "纯汉字音节过少或过多均保留规范读音，不写入");
+        String supplementary = new String(Character.toChars(0x20000));
+        check(words.save(table, -1, supplementary, "a").status == SAVED
+                && words.save(table, 0, supplementary, "a tan").status == BAD_READING
+                && words.words().get(0).reading.equals("a") && store.writes == 1,
+                "补充平面汉字计一个码点，编辑时字音不等保留原记录");
+        check(words.save(table, -1, CUSTOM + "A", "a").status == SAVED
+                && words.save(table, -1, CUSTOM + "1", "a").status == SAVED,
+                "夹拉丁字母或数字的词不限制音节数");
+        int writes = store.writes;
+        words.delete(-1);
+        words.delete(words.words().size());
+        words.delete(Integer.MAX_VALUE);
+        check(store.writes == writes && words.words().size() == 3,
+                "空表、负数、末端及更大删除索引不抛异常也不写入");
+        words.hide("64", CUSTOM, new CandidatePins(store));
+        PersonalWords.Entry item = words.hidden().get(0);
+        writes = store.writes;
+        words.restore(null);
+        words.restore(new PersonalWords.Entry(item.word, "65"));
+        check(store.writes == writes && words.hidden().size() == 1, "空项或不存在的隐藏项恢复无副作用");
+        words.restore(item);
+        words.restore(item);
+        check(store.writes == writes + 1 && words.hidden().isEmpty(), "重复恢复只生效一次");
+    }
+
     static void run() throws Exception {
         SharedPreferences store = ime.getSharedPreferences("candidate_pins", 0);
         db = new PersonalWords(store);
@@ -44,6 +78,7 @@ final class PersonalWordChecks {
              InputStream b = ime.getAssets().open("character-readings.tsv")) {
             table = new PersonalWords.Readings(a, b);
         }
+        validationChecks();
         int writes = store.writes;
         PersonalWords.Result fill = db.save(table, -1, CUSTOM, "");
         check(fill.status == PREVIEW && fill.reading.equals("a tan") && db.words().isEmpty(),

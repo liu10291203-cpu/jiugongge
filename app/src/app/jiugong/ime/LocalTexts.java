@@ -7,9 +7,13 @@ import java.util.*;
 final class LocalTexts {
     static final String CLIPS = "clipboard", PHRASES = "phrases";
 
-    private static boolean valid(String text, int limit) {
-        if (text == null || text.length() > 2 * limit || text.codePointCount(0, text.length()) > limit)
-            return false;
+    private static boolean withinLimit(String text, int limit) {
+        return text != null && !text.isEmpty() && text.length() <= 2 * limit
+                && text.codePointCount(0, text.length()) <= limit;
+    }
+
+    private static boolean validPhrase(String text) {
+        if (!withinLimit(text, 500)) return false;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (!Character.isWhitespace(c) && !Character.isSpaceChar(c)) return true;
@@ -18,15 +22,13 @@ final class LocalTexts {
     }
 
     static final class History {
-        private static final int LIMIT = 20;
-        private static final long DAY = 24 * 60 * 60 * 1000L;
+        private static final int LIMIT = 100;
+        static final int MAX_CHARS = 10_000;
         private static final class Entry {
             final String text;
-            final long time;
             final boolean pinned;
-            Entry(String text, long time, boolean pinned) {
+            Entry(String text, boolean pinned) {
                 this.text = text;
-                this.time = time;
                 this.pinned = pinned;
             }
         }
@@ -50,8 +52,7 @@ final class LocalTexts {
             int n = Math.min(LIMIT, store.getInt("count", 0));
             for (int i = 0; i < n; i++) {
                 String text = store.getString("text" + i, null);
-                if (valid(text, 2000)) items.add(new Entry(text, store.getLong("time" + i, 0),
-                        store.getBoolean("pin" + i, false)));
+                if (withinLimit(text, MAX_CHARS)) items.add(new Entry(text, store.getBoolean("pin" + i, false)));
             }
         }
 
@@ -59,12 +60,13 @@ final class LocalTexts {
         String text(int i) { return items.get(i).text; }
         boolean pinned(int i) { return items.get(i).pinned; }
 
-        boolean add(String text, boolean sensitive, long now) {
-            if (sensitive || !valid(text, 2000)) return false;
-            purge(now);
+        boolean add(String text) {
+            if (!withinLimit(text, MAX_CHARS)) return false;
             boolean pin = false;
             for (int i = 0; i < size(); i++) {
                 if (text.equals(text(i))) {
+                    // Opening the keyboard and then the panel often reads the same clip twice.
+                    if (i == 0 || (!pinned(i) && pinned(i - 1))) return true;
                     pin = items.remove(i).pinned;
                     break;
                 }
@@ -73,7 +75,7 @@ final class LocalTexts {
                 if (pinned(LIMIT - 1)) return false;
                 items.remove(LIMIT - 1);
             }
-            insert(new Entry(text, now, pin));
+            insert(new Entry(text, pin));
             return true;
         }
 
@@ -84,30 +86,18 @@ final class LocalTexts {
             save();
         }
 
-        void toggle(int i, long now) {
+        void toggle(int i) {
             Entry old = items.remove(i);
-            insert(new Entry(old.text, now, !old.pinned));
+            insert(new Entry(old.text, !old.pinned));
         }
         void delete(int i) { items.remove(i); save(); }
         void clear() { items.clear(); save(); }
-
-        long nextExpiry() {
-            long next = Long.MAX_VALUE;
-            for (Entry e : items) if (!e.pinned) next = Math.min(next, e.time + DAY);
-            return next;
-        }
-
-        boolean purge(long now) {
-            boolean changed = items.removeIf(e -> !e.pinned && now >= e.time + DAY);
-            if (changed) save();
-            return changed;
-        }
 
         private void save() {
             SharedPreferences.Editor edit = store.edit().clear().putInt("count", size());
             for (int i = 0; i < size(); i++) {
                 Entry e = items.get(i);
-                edit.putString("text" + i, e.text).putLong("time" + i, e.time).putBoolean("pin" + i, e.pinned);
+                edit.putString("text" + i, e.text).putBoolean("pin" + i, e.pinned);
             }
             edit.apply();
         }
@@ -127,7 +117,7 @@ final class LocalTexts {
             } else {
                 for (int i = 0; i < n; i++) {
                     String text = store.getString("text" + i, null);
-                    if (valid(text, 500)) items.add(text);
+                    if (validPhrase(text)) items.add(text);
                 }
             }
         }
@@ -135,13 +125,13 @@ final class LocalTexts {
         int size() { return items.size(); }
         String text(int i) { return items.get(i); }
         boolean add(String text) {
-            if (size() >= LIMIT || !valid(text, 500)) return false;
+            if (size() >= LIMIT || !validPhrase(text)) return false;
             items.add(text);
             save();
             return true;
         }
         boolean edit(int i, String text) {
-            if (!valid(text, 500)) return false;
+            if (!validPhrase(text)) return false;
             items.set(i, text);
             save();
             return true;

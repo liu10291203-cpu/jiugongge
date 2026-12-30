@@ -46,11 +46,13 @@ final class PersonalWords {
 
     void delete(int index) {
         List<Entry> rows = words();
+        if (index < 0 || index >= rows.size()) return;
         rows.remove(index);
         write(store.edit(), WORDS, rows);
     }
 
     void restore(Entry item) {
+        if (item == null) return;
         List<Entry> rows = hidden();
         if (rows.removeIf(e -> e.word.equals(item.word) && e.reading.equals(item.reading)))
             write(store.edit(), HIDDEN, rows);
@@ -128,7 +130,11 @@ final class PersonalWords {
             reading = table.generate(word);
             if (reading.isEmpty()) return new Result(Status.NEED_READING, "");
         }
-        for (String syllable : reading.split(" "))
+        String[] syllables = reading.split(" ");
+        if (!preview && syllables.length != word.codePointCount(0, word.length())
+                && word.codePoints().allMatch(Character::isIdeographic))
+            return new Result(Status.BAD_READING, reading);
+        for (String syllable : syllables)
             if (!table.syllables.contains(syllable)) return new Result(Status.BAD_READING, reading);
         List<Entry> rows = words();
         for (int i = 0; i < rows.size(); i++) {

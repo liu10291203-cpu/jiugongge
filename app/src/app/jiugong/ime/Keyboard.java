@@ -38,7 +38,9 @@ final class Keyboard {
     private LinearLayout overlay;
     private Runnable pendingBar;
     private CandidateFlow flow;
-    private LinearLayout menuView;
+    private LinearLayout toolBody;
+    private ImageView activeIcon;
+    private TextView selectionToggle, copyButton, cutButton;
     private final int systemNavigationBarHeight;
     private final BackspaceRepeat repeat;
     private final CandidateBox candidateBox;
@@ -47,7 +49,6 @@ final class Keyboard {
     private String readingText = "";
     String readingText() { return readingText; }
     private TextView retype, pinyinEnter;
-    private boolean toolMenu;
     private String symbolCategory = "默认";
     private List<String> recentSymbols = Collections.emptyList();
 
@@ -151,7 +152,6 @@ final class Keyboard {
         reading = candidates = null;
         candidateBox.clear();
         showPanel(false);
-        hideToolMenu();
         toolbar.removeAllViews();
     }
 
@@ -187,8 +187,11 @@ final class Keyboard {
         item(r, eraseKey(), weight, s.alt(), "退格");
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private ImageView eraseKey() {
+        return eraseKey("退格");
+    }
+
+    private ImageView eraseKey(String action) {
         ImageView back = new ImageView(s.context) {
             @Override public void onWindowFocusChanged(boolean focused) {
                 super.onWindowFocusChanged(focused);
@@ -202,6 +205,12 @@ final class Keyboard {
         back.setColorFilter(s.ink());
         back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         back.setContentDescription("退格，长按连续删除");
+        bindRepeat(back, action);
+        return back;
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void bindRepeat(View back, String action) {
         back.setOnFocusChangeListener((v, focused) -> {
             if (!focused) {
                 v.cancelLongPress();
@@ -209,7 +218,7 @@ final class Keyboard {
             }
         });
         back.setOnLongClickListener(v -> {
-            repeat.longPress(v);
+            repeat.longPress(v, action);
             return true;
         });
         back.setOnTouchListener((v, event) -> {
@@ -229,7 +238,6 @@ final class Keyboard {
             }
             return false;
         });
-        return back;
     }
 
     private void closeStrip() {
@@ -793,28 +801,38 @@ final class Keyboard {
     }
 
     private void showPanel(boolean expanded) {
-        if (textScroll != null) {
-            view.removeView(textScroll);
+        if (toolBody != null) {
+            stopTouch();
+            view.removeView(toolBody);
+            toolBody = null;
             textScroll = null;
+            selectionToggle = copyButton = cutButton = null;
+            if (activeIcon != null) tintTool(activeIcon, false);
+            activeIcon = null;
         }
         pad.setVisibility(expanded ? View.GONE : View.VISIBLE);
         expandedBody.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (!expanded) flow.removeAllViews();
     }
 
-    void showTexts(TextPanel panel, TextPanel.Listener actions) {
-        int previous = textScroll == null ? 0 : textScroll.getScrollY();
-        repeat.stop();
-        hideToolMenu();
+    void openTool(String name) {
+        stopTouch();
         showPanel(false);
         pad.setVisibility(View.GONE);
-        toolbar.removeAllViews();
-        LinearLayout header = row(toolbar, s.dp(CandidateBox.COLLAPSED_HEIGHT_DP));
-        panelButton(header, "返回", panel, actions, TextPanel.Action.BACK, -1);
+        activeIcon = toolbar.findViewWithTag(name);
+        if (activeIcon != null) tintTool(activeIcon, true);
+        toolBody = column();
+        view.addView(toolBody, MATCH_PARENT, 4 * height + pad.getPaddingTop() + pad.getPaddingBottom());
+    }
+
+    void showTexts(TextPanel panel, TextPanel.Listener actions) {
+        int previous = textScroll == null ? 0 : textScroll.getScrollY();
+        toolBody.removeAllViews();
+        LinearLayout header = row(toolBody, Math.min(height, s.dp(48)));
+        if (panel.clipboard) header.addView(new Space(s.context), s.dp(56), MATCH_PARENT);
         TextView title = s.text(panel.clipboard ? "剪贴板" : "常用语", 17, s.ink());
         header.addView(title, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
         if (panel.clipboard) panelButton(header, "清空", panel, actions, TextPanel.Action.CLEAR, -1);
-        else header.addView(new Space(s.context), s.dp(62), MATCH_PARENT);
 
         ScrollView scroll = new ScrollView(s.context);
         textScroll = scroll;
@@ -822,7 +840,7 @@ final class Keyboard {
         LinearLayout rows = column();
         rows.setGravity(Gravity.CENTER_VERTICAL);
         scroll.addView(rows, MATCH_PARENT, WRAP_CONTENT);
-        view.addView(scroll, MATCH_PARENT, 4 * height + pad.getPaddingTop() + pad.getPaddingBottom());
+        toolBody.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
         if (panel.size() == 0) {
             String hint = panel.clipboard ? "暂无记录，复制文本后在此查看" : "请在引导页添加常用语";
             rows.addView(s.text(hint, 15, s.muted()), MATCH_PARENT, s.dp(60));
@@ -849,56 +867,118 @@ final class Keyboard {
         if (previous > 0) scroll.post(() -> scroll.scrollTo(0, previous));
     }
 
+    void showSelection() {
+        toolBody.setPadding(s.dp(3), pad.getPaddingTop(), s.dp(3), pad.getPaddingBottom());
+        LinearLayout main = row(toolBody, 3 * height);
+        FrameLayout left = new FrameLayout(s.context);
+        main.addView(left, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        FrameLayout disk = new FrameLayout(s.context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int diameter = Math.min(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
+                int size = MeasureSpec.makeMeasureSpec(diameter, MeasureSpec.EXACTLY);
+                for (int i = 0; i < getChildCount(); i++) {
+                    ViewGroup.LayoutParams lp = getChildAt(i).getLayoutParams();
+                    lp.width = lp.height = diameter / 3;
+                }
+                super.onMeasure(size, size);
+            }
+        };
+        disk.setBackground(s.round(s.keySurface(), 200));
+        disk.setElevation(s.dp(1));
+        FrameLayout.LayoutParams bounds = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER);
+        int gap = s.dp(KeyboardGrid.MARGIN_DP);
+        bounds.setMargins(gap, gap, gap, gap);
+        left.addView(disk, bounds);
+        direction(disk, "上", Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0);
+        direction(disk, "右", Gravity.RIGHT | Gravity.CENTER_VERTICAL, 90);
+        direction(disk, "下", Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 180);
+        direction(disk, "左", Gravity.LEFT | Gravity.CENTER_VERTICAL, 270);
+        selectionToggle = fitted("选择", 15, s.ink());
+        selectionToggle.setFocusable(true);
+        selectionToggle.setOnClickListener(v -> listener.key("选择/选择模式"));
+        disk.addView(selectionToggle, new FrameLayout.LayoutParams(0, 0, Gravity.CENTER));
+
+        LinearLayout right = column();
+        main.addView(right, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+        LinearLayout first = row(right, height);
+        editButton(first, "粘贴");
+        item(first, eraseKey("选择/退格"), 1, s.alt(), "选择/退格");
+        LinearLayout second = row(right, height);
+        copyButton = editButton(second, "复制");
+        editButton(second, "剪贴板");
+        LinearLayout third = row(right, height);
+        cutButton = editButton(third, "剪切");
+        editButton(third, "空格");
+        LinearLayout bottom = row(toolBody, height);
+        for (String action : new String[]{"开头", "句首", "句尾", "结尾", "全选", "回车"})
+            editButton(bottom, action);
+    }
+
+    private void direction(FrameLayout disk, String action, int gravity, int angle) {
+        ImageView arrow = new ImageView(s.context);
+        arrow.setImageResource(R.drawable.direction);
+        arrow.setColorFilter(s.ink());
+        arrow.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        arrow.setRotation(angle);
+        arrow.setContentDescription("向" + action + "，长按连续移动");
+        arrow.setBackground(s.key(0, 80));
+        arrow.setFocusable(true);
+        arrow.setOnClickListener(v -> listener.key("选择/" + action));
+        bindRepeat(arrow, "选择/" + action);
+        disk.addView(arrow, new FrameLayout.LayoutParams(0, 0, gravity));
+    }
+
+    private TextView editButton(LinearLayout row, String action) {
+        TextView button = fitted(action, 16, s.ink());
+        item(row, button, 1, s.keySurface(), "选择/" + action);
+        return button;
+    }
+
+    void updateSelection(boolean extending, boolean selected) {
+        if (selectionToggle == null) return;
+        selectionToggle.setSelected(extending);
+        selectionToggle.setTextColor(extending ? s.onAccent() : s.ink());
+        selectionToggle.setBackground(s.key(extending ? s.accent() : s.alt(), 80));
+        enableSelectionAction(copyButton, selected);
+        enableSelectionAction(cutButton, selected);
+    }
+
+    private void enableSelectionAction(TextView button, boolean enabled) {
+        button.setEnabled(enabled);
+        button.setClickable(enabled);
+        button.setTextColor(enabled ? s.ink() : s.muted());
+        button.setAlpha(enabled ? 1f : 0.55f);
+    }
+
     void showToolMenu() {
-        if (toolMenu) return;
-        repeat.stop();
-        showPanel(false);
-        pad.setVisibility(View.GONE);
-        toolbar.removeAllViews();
-        LinearLayout header = row(toolbar, s.dp(CandidateBox.COLLAPSED_HEIGHT_DP));
-        label(header, "返回", 15, s.accent(), "工具返回", Gravity.CENTER_VERTICAL);
-        TextView title = s.text("工具", 17, s.ink());
-        title.setGravity(Gravity.CENTER);
-        header.addView(title, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
-        header.addView(new Space(s.context), s.dp(62), MATCH_PARENT);
-        menuView = column();
-        view.addView(menuView, MATCH_PARENT, 4 * height + pad.getPaddingTop() + pad.getPaddingBottom());
-        LinearLayout actions = row(menuView, height);
+        LinearLayout header = row(toolBody, height);
+        header.addView(s.text("工具", 17, s.ink()), MATCH_PARENT, MATCH_PARENT);
+        LinearLayout actions = row(toolBody, height);
         label(actions, "剪贴板", 16, s.accent(), "剪贴板", Gravity.CENTER_VERTICAL);
         label(actions, "常用语", 16, s.accent(), "常用语", Gravity.CENTER_VERTICAL);
-        LinearLayout overview = row(menuView, height);
+        LinearLayout overview = row(toolBody, height);
         label(overview, "功能速览", 16, s.accent(), "功能速览", Gravity.CENTER_VERTICAL);
-        LinearLayout clear = row(menuView, height);
+        LinearLayout clear = row(toolBody, height);
         for (String action : new String[]{"清除剪贴板历史", "清除最近符号"}) {
             TextView button = label(clear, action, 15, s.accent(), null, Gravity.CENTER_VERTICAL);
             button.setOnClickListener(v -> {
-                menuView.removeAllViews();
-                LinearLayout confirm = row(menuView, height);
+                toolBody.removeAllViews();
+                LinearLayout confirm = row(toolBody, height);
                 label(confirm, "取消", 15, s.ink(), "工具返回", Gravity.CENTER_VERTICAL);
                 label(confirm, "确认" + action, 15, s.accent(), action, Gravity.CENTER_VERTICAL);
             });
         }
-        toolMenu = true;
     }
 
     void showOverview() {
-        if (!toolMenu) return;
-        menuView.removeAllViews();
+        toolBody.removeAllViews();
         ScrollView scroll = new ScrollView(s.context);
         TextView text = s.text(GuideActivity.OVERVIEW, 15, s.ink());
         text.setGravity(Gravity.START);
         text.setPadding(s.dp(16), s.dp(8), s.dp(16), s.dp(12));
         text.setLineSpacing(s.dp(5), 1);
         scroll.addView(text, MATCH_PARENT, WRAP_CONTENT);
-        menuView.addView(scroll, MATCH_PARENT, MATCH_PARENT);
-    }
-
-    private void hideToolMenu() {
-        if (menuView != null) {
-            view.removeView(menuView);
-            menuView = null;
-        }
-        toolMenu = false;
+        toolBody.addView(scroll, MATCH_PARENT, MATCH_PARENT);
     }
 
     private void panelButton(LinearLayout row, String title, TextPanel panel, TextPanel.Listener actions,
@@ -911,12 +991,18 @@ final class Keyboard {
 
     boolean expanded() { return candidateBox.expanded(); }
 
+    private void tintTool(ImageView icon, boolean active) {
+        icon.setSelected(active);
+        icon.setColorFilter(active ? s.onAccent() : s.muted());
+        icon.setBackground(s.key(active ? s.accent() : s.keySurface(), 24));
+    }
+
     private void tool(LinearLayout top, int drawable, String action, String description) {
         ImageView icon = new ImageView(s.context);
         icon.setImageResource(drawable);
-        icon.setColorFilter(s.muted());
+        icon.setTag(action);
+        tintTool(icon, false);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        icon.setBackground(s.key(s.keySurface(), 24));
         icon.setContentDescription(description);
         if (android.os.Build.VERSION.SDK_INT >= 26) icon.setTooltipText(description);
         icon.setFocusable(true);
@@ -954,7 +1040,6 @@ final class Keyboard {
             retype.setClickable(composing);
             retype.setTextColor(composing ? s.ink() : s.muted());
         }
-        hideToolMenu();
         boolean wasExpanded = candidateBox.expanded();
         candidateBox.update(!c.empty() && !barLiteral, words.length + (more == null ? 0 : more.extraEnds.size()));
         boolean expanded = candidateBox.expanded();
@@ -993,6 +1078,7 @@ final class Keyboard {
             if (toolsAllowed) {
                 tool(top, R.drawable.tool_clip, "剪贴板", "剪贴板");
                 tool(top, R.drawable.tool_phrases, "常用语", "常用语");
+                tool(top, R.drawable.tool_select, "选择", "选择");
             }
             tool(top, R.drawable.tool_hide, "收起", "收起键盘");
             return;

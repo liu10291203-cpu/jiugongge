@@ -19,6 +19,19 @@ public class InputMethodService {
     public boolean hidden;
     public boolean unknownCursor;
     public int selectionLength;
+    public int anchor = -1, lastAction, keyEvents, lastCode, lastMeta;
+    public boolean rejectAll, rejectRange, noContext, rejectPaste;
+    public int focus() { return text.length() - trailing; }
+    private int low() { return anchor < 0 ? focus() : Math.min(anchor, focus()); }
+    private int high() { return anchor < 0 ? focus() : Math.max(anchor, focus()); }
+    private boolean removeRange() {
+        if (low() == high()) return false;
+        int at = low();
+        text.delete(at, high());
+        anchor = -1;
+        trailing = text.length() - at;
+        return true;
+    }
     public void onWindowShown() {}
     public void onWindowHidden() {}
     public void onUpdateSelection(int oldStart, int oldEnd, int start, int end, int a, int b) {}
@@ -72,19 +85,44 @@ public class InputMethodService {
             public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
                 if (unknownCursor) return null;
                 ExtractedText result = new ExtractedText();
-                int end = text.length() - trailing;
-                result.startOffset = Math.max(0, end - request.hintMaxChars);
-                result.selectionStart = end - result.startOffset;
-                result.selectionEnd = result.selectionStart + selectionLength;
+                result.startOffset = Math.max(0, low() - request.hintMaxChars);
+                result.selectionStart = (anchor < 0 ? focus() : anchor) - result.startOffset;
+                result.selectionEnd = focus() - result.startOffset + selectionLength;
                 return result;
             }
             public boolean beginBatchEdit() { batchDepth++; edits++; return true; }
             public boolean endBatchEdit() { batchDepth--; return true; }
             public CharSequence getTextBeforeCursor(int length, int flags) {
-                int end = text.length() - trailing;
-                return text.substring(Math.max(0, end - length), end);
+                return noContext ? null : text.substring(Math.max(0, low() - length), low());
             }
-            public CharSequence getSelectedText(int flags) { return null; }
+            public CharSequence getTextAfterCursor(int length, int flags) {
+                return noContext ? null : text.substring(high(), Math.min(text.length(), high() + length));
+            }
+            public CharSequence getSelectedText(int flags) {
+                return low() == high() ? null : text.substring(low(), high());
+            }
+            public boolean setSelection(int from, int to) {
+                if (rejectRange || Math.min(from, to) < 0 || Math.max(from, to) > text.length()) return false;
+                anchor = from == to ? -1 : from;
+                trailing = text.length() - to;
+                return true;
+            }
+            public boolean performContextMenuAction(int id) {
+                lastAction = id;
+                switch (id) {
+                    case android.R.id.selectAll: return !rejectAll && setSelection(0, text.length());
+                    case android.R.id.copy: return low() != high();
+                    case android.R.id.cut: return removeRange();
+                    case android.R.id.paste: return !rejectPaste && commitText("X", 1);
+                    default: throw new AssertionError("unexpected context action");
+                }
+            }
+            public boolean sendKeyEvent(KeyEvent event) {
+                keyEvents++;
+                lastCode = event.code;
+                lastMeta = event.meta;
+                return true;
+            }
             public boolean deleteSurroundingText(int before, int after) {
                 if (rejectDelete) return false;
                 int end = text.length() - trailing;
@@ -93,6 +131,7 @@ public class InputMethodService {
             }
             public boolean commitText(CharSequence word, int cursor) {
                 if (rejectCommit) return false;
+                removeRange();
                 int start = text.length() - trailing;
                 text.insert(start, word);
                 // Positive offsets count from the end minus one. Others count from the start.
@@ -119,6 +158,7 @@ public class InputMethodService {
         }
         if (code != KeyEvent.KEYCODE_DEL) throw new AssertionError("unexpected key " + code);
         deletes++;
+        if (removeRange()) return;
         if (text.length() > trailing) text.deleteCharAt(text.length() - trailing - 1);
     }
 }

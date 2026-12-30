@@ -2,6 +2,7 @@ package android.view.inputmethod;
 
 public class EditorInfo {
     public int inputType;
+    public int initialSelStart = -1, initialSelEnd = -1;
     public int imeOptions;
     public static final int IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000;
     public static final int IME_MASK_ACTION = 0xff;
