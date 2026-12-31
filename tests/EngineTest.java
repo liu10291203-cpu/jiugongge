@@ -479,14 +479,14 @@ public final class EngineTest {
         for (String[] sample : new String[][] {
             {"5", "l", "了", "3e4122b935a975f226c61e315fe6a9e828f2a877eb2631beb63395a1015abfd0",
                     "f041248b0beb30e3dfa87275b0ba69e60a1f735e6bc958df85b66a59c548324c"},
-            {"53", "le", "了", "eb4236fe42a98f883e21408c56e37801693aa9f6d7b58615ead3643c40bbc988",
-                    "f64ec4c54ea4cc02c4bfde1c24356a4ff199eebf9c0a6194913efeda91a027b2"},
-            {"64", "ni", "你", "bd1f408abf4dc0983aa15b36f7c4fade4a75a89d847316f6343219e20723f00e",
-                    "fd6138af8f4e3020faeebcae243b877fc8c52d822ede3eda61dc6606904adc69"},
+            {"53", "le", "了", "5064bf3161434a56a8458467d12df069a4435e8b747f9502bbe0cc8b6465edf4",
+                    "4d6df06bb42cfe9c32af8a21f2283b5aa73f4690375a378bc9168af90a2132d6"},
+            {"64", "ni", "你", "261fa216e33b8a2a72e6dc6f9e8a9c0ca56dbfb3a47ec743f598b540d9eae8dc",
+                    "b890a4f068f76f8a5f266b0f30c6ab6abf00446976f29003dc47c44e47a0ee3a"},
             {"6442", "ni'ha", "你哈", "dc1c27f18f3b6778f31ba07ba170c3f2de7e73922366ba652fb28d007963290a",
-                    "87ee51c3118d315d97dece524b32c49c8333ec7281de2f34909c5c5bf49bc2b5"},
+                    "41760bb3bf837406bc766eccd841e788cdd0b33bb64753c0e4e9259dafddeed7"},
             {"64426", "ni'hao", "你好", "82fc46e4a7c688a0580d03b83e06a92be5506a73a131a9378ac7007b9c07fbcf",
-                    "a620111fbb77182a9f6c1f821d151eedc355db7fb10e1d77f8a42360163acef4"}
+                    "37f38c84c5115fb8f7f81b301fb5f01765290a14ec6dd77f4ce572fcd08f99cb"}
         }) {
             type(c, sample[0]);
             String pending = c.display(Associations.EMPTY, null, true, Collections.emptyList());
@@ -518,8 +518,8 @@ public final class EngineTest {
         String[] real = c.filterCandidates(Rime.lookup(c.input()));
         ExpandedCandidates actual = ExpandedCandidates.supplement(c, real, Rime::lookup);
         check("你好".equals(real[0]) && "ni'h".equals(c.display(real))
-                && "4c9045349fa7845697a624127f4b9e61ed3ba1ef0a6e7d2e1ec72edd94dae127".equals(exactDigest(c, real))
-                && "76af0f226e56f122e198543dd1ef94b6e9cdac17441c0777090aacc4fd49ec89".equals(
+                && "9c3c1d5e7ba7d513fcef750a58a9c59c4669c023f561bf5de3ae68d2b8bbc607".equals(exactDigest(c, real))
+                && "5dc360b8ee74bac9638a0ad2dbbca69161917ae4301f428cee8f870e50e8b1aa".equals(
                         candidateDigest(actual.folded(real), actual)),
                 "644 真实首选你好，省去 ao，精确及全部候选顺序");
         type(c, "64'4");
@@ -541,12 +541,12 @@ public final class EngineTest {
              "e4abc1f5d252775d149453bcf1d67d0029cb48ac95fcc5e4bae32b3eb17154ae",
              "9e2af59faf75ea22fe93cbd4bd4e7110f36d9189889b5258f26912fddc703ec9"},
             {"64748696426", "n ni ni's ni'si mi'shu ni'shuo ni'shuo'w ni'shuo'wo ni'shuo'wo'h ni'shuo'wo'ha ni'shuo'wo'hao",
-             "c78a76b6b01801424fe12dfca45fa105c7b2d66ad26fcc497b5ae838ea3eaee4",
-             "33f3a8dc3f30e08e3e63b66302f2192d430dd22fa5468fe0d9d6697e275b1be7"},
+             "c9e8487a5094faad4d8b8b1e38921fb409d6b0d4870405f8e8107d493760910b",
+             "48d2ae001b271b9258e9349dc2a4af02d639ea4d6d21a2c571b27c1288986417"},
             // At key ten 0.1.30 left the last digit unread after can'kao'zhe.
             {"22652694343", "a ba ban bao'k ban'ka can'kao can'kao'w can'kao'yi can'kao'zhe can'kao'zhe'h' can'kao'zhe'ge",
-             "a435ddeeac2236b10a610a0cdf418e21616c9169897a4e3e1451c68cde2d4a6f",
-             "0d161327fdf7bc2a7ec96db05968a1610aad9acd9699a0e8cc07eadc03759f65"}
+             "bfd7743b6ac3f07c2ad570cb2a78660e038298e55bae27c2f2e92da5eb946d44",
+             "af61e5e4603b5f67b32aa9242098d35fdefb7477bbf3af96ab08bc753139e913"}
         }) {
             c.clear();
             StringBuilder digests = new StringBuilder(), exact = new StringBuilder();
@@ -599,8 +599,8 @@ public final class EngineTest {
 
     private static void initialFallback(Composition c) throws Exception {
         for (String[] sample : new String[][]{
-            {"222222", "吧爸爸", "ba'ba'ba", "279ceb163a46ffffcaa513a4d8747ca822d8806c2b91d203b8726b935439730f",
-                    "4fef76862bdc4fa5b699665d653a09497b0c19c90a49da0af04cf42fd6203513"},
+            {"222222", "吧爸爸", "ba'ba'ba", "2f559095c15e5f491fa621416dbf61d082f8a1013abe20fa97a2e58c556931e4",
+                    "931e7324bc8d1e00c24a965d50680a6b6a28d969e403b95729f907a87a07528b"},
             {"333333", "的得得", "de'de'de", "633b2f394a195da2260f01b92927a4442d8d7996df42dbbdd81090b0e4227731",
                     "d643fa5bc3ebb96698c843dc97de81b39fc39e25a2b8a9104a194c9013dd020c"},
             {"666666", "莫默默", "mo'mo'mo", "08097b4ca17c40bfb7fd6e43f2618841a4b8475828c7794b451cc2de28854193",
@@ -608,15 +608,15 @@ public final class EngineTest {
             {"888888", "图兔兔", "tu'tu'tu", "14dee44bb2b044eb94a547aa7a53e38a1e0ac8a249ea494305a367276d375614",
                     "18462b6bb36697f4e3264123334a5be350bdecafffac5735b5941ae2dfb0e903"},
             {"647486", "你说", "ni'shuo", "66783d0e8a4a273c7c4b8eb554faeb927e1dd989a498dfefc59a273ea9d630c0",
-                    "7a4a42dd2f5e345521e444a871cf5f37781bd59e6651b164cd800ea4c30377e0"},
+                    "2e0bde105c82c1bda4bde27d7f7287fccb4866b6594fd2295acf74e47c524125"},
             {"64'7486", "你说", "ni'shuo", "66783d0e8a4a273c7c4b8eb554faeb927e1dd989a498dfefc59a273ea9d630c0",
-                    "7a4a42dd2f5e345521e444a871cf5f37781bd59e6651b164cd800ea4c30377e0"},
+                    "2e0bde105c82c1bda4bde27d7f7287fccb4866b6594fd2295acf74e47c524125"},
             {"64748696426", "你说我好", "ni'shuo'wo'hao", "57e4a3708a3760fcc042d0a4bc019a0b71a9e9ef5e18f0539bdf81f8030edf41",
                     "8cce980aece1d8caf7e8d6a276f631824654f2b70e4fd567126b9c98aa82ba1e"},
-            {"64", "你", "ni", "bd1f408abf4dc0983aa15b36f7c4fade4a75a89d847316f6343219e20723f00e",
-                    "fd6138af8f4e3020faeebcae243b877fc8c52d822ede3eda61dc6606904adc69"},
-            {"5555", "基金经理", "j'j'j'l", "a28de29fe270f6935ac0b3e5e6218e0d11f8026e80f4a4d309c00279566d5ad7",
-                    "a28de29fe270f6935ac0b3e5e6218e0d11f8026e80f4a4d309c00279566d5ad7"},
+            {"64", "你", "ni", "261fa216e33b8a2a72e6dc6f9e8a9c0ca56dbfb3a47ec743f598b540d9eae8dc",
+                    "b890a4f068f76f8a5f266b0f30c6ab6abf00446976f29003dc47c44e47a0ee3a"},
+            {"5555", "基金经理", "j'j'j'l", "fefbf9a49ef80e2dacbcc9a3c6ff2ce50901d63d25dfe5c2a029099eaf9f5a27",
+                    "fefbf9a49ef80e2dacbcc9a3c6ff2ce50901d63d25dfe5c2a029099eaf9f5a27"},
             {"776946", "拼音", "q'po'xin", "ec02fb8c0e1b7b74d0034b09f886b689219c68138805a3d2b6b3bbb6bcc88637",
                     "df6ec9b5bc34daafc48be3c8030dad96e62dcb1578d868db60992d959f66ee64"}
         }) {
@@ -740,6 +740,7 @@ public final class EngineTest {
         check(c.input().isEmpty() && c.options().isEmpty() && !c.backspace(), "清空和空串退格");
         check(Rime.open(root.toString(), true), "首次部署并打开方案");
         check(Arrays.asList(Rime.lookup("a'mao'a'gou")).contains("阿猫阿狗"), "成语补表可通过完整拼音查到阿猫阿狗");
+        // 「谢谢」恢复原权重后回到 99 简拼前 16；943943 另验证其全拼查询和整词上屏。
         for (String[] sample : new String[][]{{"64","你好"}, {"94","中国"}, {"75","手机"}, {"99","谢谢"},
                 {"746946","拼音"}, {"22652694343","参考这个"}, {"43464","给你"}}) {
             type(c, sample[0]);

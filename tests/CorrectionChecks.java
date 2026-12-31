@@ -12,7 +12,7 @@ final class CorrectionChecks {
         for (String row : new String[]{
                 "746946 拼音 拼音 - 0 1", "64426 你好 你好 - 0 1", "9426924 现在 现在 - 0 1",
                 "776946 - 拼音 NEIGHBOUR 1 1", "65426 嗯叫 你好 NEIGHBOUR 1 2",
-                "74646 器皿 拼音 INSERT 6 0", "6446 你 你好 INSERT 1 0", "942692 闲杂 现在 INSERT 1 0",
+                "74646 器皿 拼音 INSERT 7 0", "6446 你 你好 INSERT 2 0", "942692 闲杂 现在 INSERT 1 0",
                 "7469946 亲 拼音 DELETE 1 2", "644226 你哈按 你好 DELETE 1 2", "94269224 闲杂比 现在 DELETE 1 2",
                 "746496 请我 拼音 SWAP 2 0", "64462 你 你好 SWAP 1 2", "9426294 下蚂蚁 现在 SWAP 1 2",
                 "746646 贫民 拼音 NEIGHBOUR 1 0", "746'646 贫民 拼音 NEIGHBOUR 1 0"
@@ -148,7 +148,7 @@ final class CorrectionChecks {
                 && c.correct(Collections.emptySet(), k -> { throw new AssertionError(); }).queries == 0,
                 "声母兜底激活不露头、不再纠错");
         type(c, "65426");
-        check(c.weight("嗯叫") == 0 && c.weight("你好") == 20728 && new Composition(c).weight("现在") == 246263,
+        check(c.weight("嗯叫") == 0 && c.weight("你好") == 20728 && new Composition(c).weight("现在") == 246032,
                 "造句权重为零，快照共享随包词频");
         check(c.select('N', c.display()) && c.isLiteral()
                 && c.correct(Collections.emptySet(), code -> { throw new AssertionError(); }).queries == 0,

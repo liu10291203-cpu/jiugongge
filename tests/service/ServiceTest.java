@@ -554,7 +554,7 @@ public final class ServiceTest {
                 "联想只上屏后缀，快乐无后续恢复空栏");
         tap("9","4","3","9","4","3","空格");
         EngineWorker.deliver("谢谢","这些");
-        check(Arrays.equals(Keyboard.suggestions, new String[]{"了","大家","合作","你"}),
+        check(Arrays.equals(Keyboard.suggestions, new String[]{"了","大家","您","合作","你们","你"}),
                 "异步空格上屏谢谢，联想含你");
         tap("联想/你");
         check("生日快乐谢谢你".contentEquals(ime.text) && Arrays.equals(Keyboard.suggestions,
@@ -1150,7 +1150,8 @@ public final class ServiceTest {
                 "兜底退格删去一位，首位选择保留，顶部与字数同步");
         tap("退格");
         EngineWorker.deliver();
-        check("5555".equals(Keyboard.raw) && "j'j'j'l".equals(Keyboard.display) && Keyboard.shown.length == 14
+        check("5555".equals(Keyboard.raw) && "j'j'j'l".equals(Keyboard.display) && Keyboard.shown.length == 15
+                && "良久良久".equals(Keyboard.shown[6])
                 && Arrays.asList(Keyboard.shown).contains("将计就计")
                 && "基金经理".equals(Keyboard.shown[0]) && Keyboard.syllables.equals(Arrays.asList("j","k","l")),
                 "退到四位自动退出兜底，恢复真实简拼列表和顶部");

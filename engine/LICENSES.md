@@ -7,7 +7,8 @@
 |项目|版本与来源|采用的许可及用途|
 |---|---|---|
 |[librime](https://github.com/rime/librime/tree/de4700e9f6b75b109910613df907965e3cbe0567)|1.16.1，预构建来源见下文，含 Fcitx5 Android 构建补丁|BSD-3-Clause，拼写运算、分词、候选与排序|
-|[rime-pinyin-simp](https://github.com/rime/rime-pinyin-simp/tree/615f87326eb3a03bc529c1e0c63b2f6bd30fa456)|上述提交的 pinyin_simp.dict.yaml，字典头版本 0.1，源自 AOSP PinyinIME|Apache-2.0，简体拼音词库原文，未引入该仓库的方案、stroke 或其他词库|
+|[rime-pinyin-simp](https://github.com/rime/rime-pinyin-simp/tree/615f87326eb3a03bc529c1e0c63b2f6bd30fa456)|上述提交的 pinyin_simp.dict.yaml，字典头版本 0.1，源自 AOSP PinyinIME|Apache-2.0（`licenses/pinyin_simp.txt`），以简体拼音词库原文为底校准二字词权重（α=0.60），再补入三字及以上简拼词条并调整部分已有词权重。保留词库头部的来源及变更声明，未引入该仓库的方案、stroke 或其他词库|
+|[jieba](https://github.com/fxsjy/jieba)|炼制所用词频表 `sources/jieba-dict.txt`，Copyright (c) 2013 Sun Junyi|MIT（`licenses/jieba.txt`），离线校准二字词权重，重复词项按频次相加。简拼补词按词性和整词词频筛选、标定，包含经整词核验的 AI 提议词。成品随附派生词库和许可，无需在手机上运行 jieba|
 |[chinese-xinhua](https://github.com/pwxcoo/chinese-xinhua)|成语数据，`engine/data/idiom-extra.tsv`（7126 条）|MIT，只取四字成语词条与拼音，经常用字过滤与去重后以 idiom-extra.tsv 形式追加打包|
 |[glog](https://github.com/google/glog/tree/7b134a5c82c0c0b5698bb6bf7a835b230c5638e4)|0.7.1|BSD-3-Clause，librime 的编译依赖，日志级别设为 FATAL，目录设为空字符串以禁止日志文件|
 |[LevelDB](https://github.com/google/leveldb/tree/99b3c03b3284f5886f9ef9a4ef703d57373e61be)|1.23|BSD-3-Clause，链接依赖，方案关闭用户词典|

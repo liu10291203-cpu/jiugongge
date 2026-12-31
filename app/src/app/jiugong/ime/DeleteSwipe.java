@@ -70,8 +70,12 @@ final class DeleteSwipe {
         leftKey |= !contains(touchX, touchY, 0);
         float dx = Math.abs(touchX - downX), dy = Math.abs(touchY - downY);
         if (state == State.PRESS && dx * dx + dy * dy <= slop * slop) return;
+        // Once the swipe crosses the threshold it stays armed wherever the
+        // finger goes; sliding back near the start point disarms it.
+        if (dy >= threshold && (state == State.DELETE && touchY < downY
+                || state == State.UNDO && touchY > downY)) return;
         state = State.DRAG;
-        if (!contains(touchX, touchY, margin) || dy < 1.5f * dx || dy == 0) face = "×";
+        if (dy < 1.5f * dx || dy == 0) face = "×";
         else if (dy < threshold) face = touchY < downY ? "↑" : "↓";
         else if (touchY < downY) {
             state = State.DELETE;
@@ -85,11 +89,9 @@ final class DeleteSwipe {
     String finish(float touchX, float touchY) {
         move(touchX, touchY);
         String action = null;
-        if (contains(touchX, touchY, margin)) {
-            if (state == State.PRESS) action = "退格";
-            if (state == State.DELETE) action = DELETE;
-            if (state == State.UNDO) action = UNDO;
-        }
+        if (state == State.DELETE) action = DELETE;
+        else if (state == State.UNDO) action = UNDO;
+        else if (state == State.PRESS && contains(touchX, touchY, margin)) action = "退格";
         cancel();
         return action;
     }

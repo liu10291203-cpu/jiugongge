@@ -119,7 +119,7 @@ public final class GuideActivity extends Activity {
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。\n"
             + "上滑退格键删除光标前内容，下滑撤回最近删除。切换输入框或关闭键盘后撤回记录清空。";
-    private static final String VERSION = "版本 0.1.58  ·  59";
+    private static final String VERSION = "版本 0.1.59  ·  60";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), LEXICON("分类词库"),

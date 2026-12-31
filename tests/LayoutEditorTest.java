@@ -197,16 +197,16 @@ public final class LayoutEditorTest {
                 "合并退格凹口不能按下，手势容差不扩大初始热区");
         check(swipe.start(left, 30, width, height, region) && swipe.tracking()
                 && DeleteSwipe.DELETE.equals(swipe.finish(left, -8)) && !swipe.tracking()
-                && swipe.start(left, 30, width, height, region) && swipe.finish(left, -9) == null,
-                "合并退格上边缘越界 8dp 可删、9dp 取消");
+                && swipe.start(left, 30, width, height, region) && DeleteSwipe.DELETE.equals(swipe.finish(left, -40)),
+                "合并退格上滑达标后滑出键外松手仍删除");
         check(swipe.start(right, height - 30, width, height, region)
                 && DeleteSwipe.UNDO.equals(swipe.finish(right, height + 8))
-                && swipe.start(right, height - 30, width, height, region) && swipe.finish(right, height + 9) == null,
-                "合并退格下边缘越界 8dp 可撤、9dp 取消");
+                && swipe.start(right, height - 30, width, height, region) && DeleteSwipe.UNDO.equals(swipe.finish(right, height + 40)),
+                "合并退格下滑达标后滑出键外松手仍撤回");
         check(swipe.start(right, seam + 30, width, height, region)
                 && DeleteSwipe.DELETE.equals(swipe.finish(right, seam - 8))
-                && swipe.start(right, seam + 30, width, height, region) && swipe.finish(right, seam - 9) == null,
-                "合并退格凹口按实际轮廓计算容差，不把整块外接矩形当作键面");
+                && swipe.start(right, seam + 30, width, height, region) && DeleteSwipe.DELETE.equals(swipe.finish(right, seam - 40)),
+                "合并退格凹口按下无效，达标后滑出轮廓松手仍删除");
         swipe.start(right, seam + 1, width, height, region);
         swipe.move(right, seam - 1);
         check(!swipe.longPress() && !swipe.tracking() && swipe.start(left, 30, width, height, region)

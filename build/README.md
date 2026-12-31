@@ -5,8 +5,16 @@
 ~~~sh
 bash build/build.sh
 bash tests/run.sh
-sha256sum build/jiugong-ime-0.1.58-arm64-v8a-unsigned.apk
+sha256sum build/jiugong-ime-0.1.59-arm64-v8a-unsigned.apk
 ~~~
+
+## 二字词权重校准与简拼补词（0.1.59 / 60）
+
+本版校准 21,031 个二字词的权重（α=0.60），新增 612 个三字及以上词，并提高 33 个已有词的权重；按确认将「谢谢」权重恢复为 47,594，使其回到 99 简拼前 16。构建时仍只追加一次原有 7,126 条成语，随后重建简拼索引，每码最多保留 16 个词。部分同码词的顺序和入选情况会变化。
+
+底库来自 rime-pinyin-simp（源自 AOSP PinyinIME，Apache-2.0）。校准和简拼补词使用 jieba 词频表（MIT），原有成语补充表来自 chinese-xinhua（MIT）。来源和变更见 `engine/LICENSES.md`，底库和 jieba 许可原文随包放在 `assets/licenses/`。
+
+部署标记升至 `rime-assets-3`，升级后首次进入中文输入时会重新部署词库。离线运行，仅震动权限（`android.permission.VIBRATE`）。
 
 ## 布局编辑与自动进化（0.1.58 / 59）
 

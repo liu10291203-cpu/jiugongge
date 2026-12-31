@@ -46,7 +46,16 @@ final class DeleteSwipeChecks {
         check(swipe.face().contains("删") && UP.equals(swipe.finish(46, 6)), "24dp 和 1.5 倍边界均接受");
         check(press(5).finish(47, 6) == null && press(5).finish(30, 7) == null, "斜滑或垂直未达标取消");
         check(press(14).finish(30, 57) == null && DOWN.equals(press(14).finish(30, 58)), "取两倍系统 slop 与 24dp 的较大值");
-        check(UP.equals(press(5).finish(30, -8)) && press(5).finish(30, -9) == null, "距键边 8dp 接受，再远取消");
+        check(UP.equals(press(5).finish(30, -8)) && UP.equals(press(5).finish(30, -40)),
+                "上滑达标后滑出键外松手仍删除");
+        swipe = press(5);
+        swipe.move(30, 2);
+        swipe.move(30, -60);
+        check(swipe.face().contains("删") && UP.equals(swipe.finish(30, -60)),
+                "达标锁定后滑远键面保持↑删");
+        swipe = press(5);
+        swipe.move(30, 2);
+        check(swipe.finish(30, 20) == null, "达标后滑回起点附近解除锁定不删除");
         swipe = press(5);
         swipe.start(-1, 30, 60, 60);
         check(swipe.finish(5, 60) == null, "键外按下无效");
@@ -58,7 +67,8 @@ final class DeleteSwipeChecks {
         swipe = press(5);
         swipe.move(30, 55);
         check(swipe.face().contains("撤") && swipe.finish(30, 15) == null, "下滑达标后退回未达标区不提交");
-        check(DOWN.equals(press(5).finish(30, 68)) && press(5).finish(30, 69) == null, "下边缘同样只容差 8dp");
+        check(DOWN.equals(press(5).finish(30, 68)) && DOWN.equals(press(5).finish(30, 110)),
+                "下滑达标后滑出键外松手仍撤回");
         swipe = press(5);
         swipe.start(2, 30, 60, 60);
         swipe.move(-1, 30);

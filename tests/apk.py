@@ -11,7 +11,7 @@ import sys
 import tempfile
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.58-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.59-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -40,9 +40,9 @@ with tempfile.TemporaryDirectory(dir="build/tmp") as fixture:
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='59' versionName='0.1.58'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='60' versionName='0.1.59'" in badging, "包名和版本")
 check(all(apk.name in Path(name).read_text() for name in ('build/build.sh', 'build/package.py', 'build/README.md'))
-      and '（0.1.58 / 59）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
+      and '（0.1.59 / 60）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -1211,7 +1211,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     check('arrow.setImageResource(R.drawable.direction)' in tool_body
           and all(hashlib.sha256(z.read('res/drawable/' + name + '.xml')).hexdigest() == digest
                   for name, digest in selection_icons.items()), "选择入口、方向盘和退格图标与 0.1.49 成品逐字节一致")
-    check("版本 0.1.58  ·  59".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.59  ·  60".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
     check(all(value.encode() in dex for value in ("算式自动计算", "auto_calculate", "计算/日期/", "计算/替换/", "计算/追加/")),
           "成品包含计算开关及日期、结果和等式动作")
     check(all(value.encode() in dex for value in ('帮助与关于', '满几次生效', 'learning_threshold', '恢复全部默认设置',
@@ -1226,7 +1226,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           '简拼请展开候选查看', '填 0 暂停靠前和补入', '本机隐私', 'LearnedPage', 'addTextChangedListener')),
           '成品包含搜索、两种空状态、全量清空提示与迁移后的分组说明')
     check(all(value.encode() in dex for value in ("键盘行高", "候选字号", "恢复默认", "keyboard_row_height",
-          "candidate_size", "rime-assets-2")), "两项尺寸设置、恢复默认及新版部署标记进入 DEX")
+          "candidate_size", "rime-assets-3")), "两项尺寸设置、恢复默认及新版部署标记进入 DEX")
     check(all(s.encode() in dex for s in ("默认设置下，用「确认」输入 token 满 3 次", "2–32 个小写英文字母", "点选英文词不计次",
           "英文按完整键位匹配", "英文词与中文单字和整词共用", "删除后可重新学习"))
           and "切换输入法".encode() not in dex.replace("拼音加载失败，请切换输入法".encode(), b""),
@@ -1348,9 +1348,14 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
         if len(words) < 16 and word not in words:
             words.append(word)
     index = z.read("assets/initials.tsv")
+    thank_you_rank = initials.get("99", []).index("谢谢") + 1 if "谢谢" in initials.get("99", []) else None
     check(index.decode().splitlines() == ["\t".join([key, *initials[key]]) for key in sorted(initials)]
-          and index == Path("build/out/assets/initials.tsv").read_bytes(),
-          f"随包简拼索引 {len(initials)} 行逐项核对读音首字母、字表、词频、去重与 16 条上限")
+          and index == Path("build/out/assets/initials.tsv").read_bytes() and thank_you_rank == 11,
+          f"随包简拼索引 {len(initials)} 行逐项核对读音首字母、字表、词频、去重与 16 条上限，99码谢谢第{thank_you_rank}位")
+    long_words = {word for word, _, _ in readings if len(word) > 4}
+    check(len(long_words) == 33 and long_words == {word for code, words in initials.items()
+                                                  if len(code) > 4 for word in words},
+          "分类词库四字上限之外的 33 个长词全部进入随包简拼索引")
     check(b"initials.tsv" in dex and b"addPrimaryClipChangedListener" in dex
           and b"removePrimaryClipChangedListener" in dex and b"getPrimaryClip" in dex
           and b"android.content.extra.IS_SENSITIVE" not in dex and b"coerceToText" not in dex
@@ -1378,16 +1383,16 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           and 'StandardCharsets.UTF_8.encode(CharBuffer.wrap(password))' in (src / 'BackupFile.java').read_text(),
           "仅备份口令编码与分类词库双表读取使用 Charset，均为标准 UTF-8")
     original = Path("engine/data/pinyin_simp.dict.yaml").read_bytes()
-    check(hashlib.sha256(original).hexdigest()=="e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b"
-          and dictionary.startswith(original), "官方词库哈希与成品前缀原文不变")
+    check(hashlib.sha256(original).hexdigest()=="5d7b9ac2813a1ce02a180d35bce9fee4fb88120e8bed527ae5d0f5843c5fe673"
+          and dictionary.startswith(original), "校准及简拼补词版哈希固定，成品前缀与源词库逐字节一致")
     extra = Path("engine/data/idiom-extra.tsv").read_bytes()
     check(z.read("assets/rime/idioms.txt").decode().splitlines() ==
           [line.split("\t")[0] for line in extra.decode().splitlines()], "成语纯词表逐行对应补表首列")
     check(hashlib.sha256(extra).hexdigest() == "ce81da64dab78bc882b923460df709a8e425b05fb873fc118d43e0d601985106"
           and dictionary[len(original):].decode() == extra.decode().replace("　", " ").replace("ɡ", "g"),
           "成语补表原件未改，成品逐行追加，仅规范全角空格和字形")
-    check(len(readings) == 65125 + 7126 and ["阿猫阿狗", "a mao a gou", "164"] in readings,
-          "词库 65125 条增加 7126 条至 72251 条，含阿猫阿狗")
+    check(len(readings) == 65737 + 7126 and ["阿猫阿狗", "a mao a gou", "164"] in readings,
+          "词库 65737 条增加 7126 条至 72863 条，含阿猫阿狗")
     check("阿猫阿狗" in initials["2624"] and "狗" in expected["阿猫阿"], "成语进入随包简拼与联想索引")
     check(hashlib.sha256(z.read("assets/rime/spellings.tsv")).hexdigest()
           == "ca8e82535b854a9135d91b1dca76c0c46ff01ab4cc45fbf220d2e4da628d4acb", "拼写表与原版 415 个音节及顺序一致")
