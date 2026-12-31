@@ -11,7 +11,8 @@ final class InputSettings {
     static final Flag DELETE_SWIPE = new Flag("delete_swipe", true);
     static final Flag AUTO_CALCULATE = new Flag("auto_calculate", true);
     static final Flag SOUND = new Flag("key_sound", false);
-    static final Size VIBRATION = new Size("key_vibration", 25, 0, 100);
+    static final Size VIBRATION = new Size("key_vibration", 100, 0, 100);
+    static final Size STRONG_AMPLITUDE = new Size("strong_amplitude", 255, 1, 255, false);
     static final Flag LEARNING = new Flag(WordFrequency.ENABLED, true);
     static final Size ROW_HEIGHT = new Size("keyboard_row_height", KeyboardGrid.rowDp(false), 50, 78);
     static final Size CANDIDATE_HEIGHT = new Size("candidate_height", CandidateBox.COLLAPSED_HEIGHT_DP, 40, 80);
@@ -21,7 +22,7 @@ final class InputSettings {
     static final SymbolColumn CHINESE_SYMBOLS = new SymbolColumn("chinese_symbols", "中文符号", Punctuation.items());
     static final SymbolColumn NUMBER_SYMBOLS = new SymbolColumn("number_symbols", "数字符号", KeyboardGrid.numberSide(false));
     private static final Setting[] ALL = {UPPER, RESTORE_PINYIN, DELETE_SWIPE, AUTO_CALCULATE, LEARNING,
-            ROW_HEIGHT, CANDIDATE_HEIGHT, CANDIDATE_SIZE, VIBRATION, SOUND, PROMOTIONS, THRESHOLD,
+            ROW_HEIGHT, CANDIDATE_HEIGHT, CANDIDATE_SIZE, VIBRATION, STRONG_AMPLITUDE, SOUND, PROMOTIONS, THRESHOLD,
             CHINESE_SYMBOLS, NUMBER_SYMBOLS};
 
     static Setting find(String key) {

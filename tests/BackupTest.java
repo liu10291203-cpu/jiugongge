@@ -115,6 +115,9 @@ public final class BackupTest {
         data.settings.put("delete_swipe", false);
         save(data, null);
         check(load(null).same(data), "删除键上下滑可关闭并与震动声音设置一起往返");
+        data.settings.put("strong_amplitude", 127);
+        save(data, null);
+        check(load(null).same(data), "强档振幅独立备份和恢复");
         data.clips = null;
         save(data, null);
         check(load(null).clips == null, "不勾选时文件内无剪贴板分区");

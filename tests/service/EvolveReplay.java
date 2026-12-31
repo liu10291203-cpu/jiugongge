@@ -36,7 +36,8 @@ final class EvolveReplay {
         }
         data.clear();
         for (int event = 0; event < 9; event++) {
-            fresh(); type("744", SHI);
+            fresh(); typeLockedShi();
+            if (event == 0) check(rank("市") == 4, "回放初始第四位按半权重计次：" + enabled);
             if (event >= 3 && event < 6 && rank("市") == 2) scores[4]++;
             if (event >= 6 && rank("市") == 2) scores[5]++;
             if (event < 6) { tap("词/市"); waitForCommit(); }

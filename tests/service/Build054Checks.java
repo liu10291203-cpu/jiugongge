@@ -205,8 +205,13 @@ final class Build054Checks {
         first("词/长"); enable(false); enable(true); finish("词/按");
         check(data.size() == 0, "关闭学习时不暂存，中途关闭再开不接续");
         enter("2426464"); EngineWorker.deliver("长"); tap("词/长"); EngineWorker.deliver("你好"); tap("词/你好");
+        check(data.size() == 0, "简拼不拼入整词");
         enter("242642"); EngineWorker.deliver("长"); tap("词/长"); EngineWorker.deliver("按"); tap("词/按");
-        check(data.size() == 0, "简拼和未打完的补全不拼入整词");
+        // 常常 (chang'c) now covers all six keys. Tapping the non-leading
+        // fully typed 长 may learn that character alone, never 长按.
+        check(data.size() == 1 && data.count("长\tchang") == 1 && data.count(KEY) == 0,
+                "混拼整词前移后只学主动点选的完整前段，未打完的补全不拼入整词");
+        data.clear();
         enter("24264746646");
         EngineWorker.deliver("长"); tap("词/长");
         EngineWorker.deliver("贫民");

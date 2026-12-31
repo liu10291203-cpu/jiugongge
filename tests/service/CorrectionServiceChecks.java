@@ -34,6 +34,14 @@ final class CorrectionServiceChecks {
         int cases = 0;
         // 同一组历史输入。词库快照独立冻结首选和候选顺序，保留旧评测答案。
         List<String> frozen = Files.readAllLines(Path.of("tests/candidates-0.1.59.tsv"));
+        // Only changed candidate orders have new fingerprints. All first words
+        // and the remaining rows must still match the original dictionary run.
+        Map<String, String> changed = new HashMap<>();
+        for (String delta : Files.readAllLines(Path.of("tests/candidates-0.1.64-abbrev.tsv"))) {
+            String[] row = delta.split("\t");
+            if (changed.put(row[0], row[1]) != null) throw new AssertionError("重复的候选快照");
+        }
+        int differences = 0;
         java.security.MessageDigest baseline = java.security.MessageDigest.getInstance("SHA-256");
         for (String line : Files.readAllLines(Path.of("tests/accuracy-0.1.34.tsv"))) {
             String[] fields = frozen.get(cases).split("\t");
@@ -49,11 +57,12 @@ final class CorrectionServiceChecks {
             String fingerprint = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(
                     (folded + "\n" + Keyboard.more.groups + "\n" + String.join("\n", legacy))
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-            check(fingerprint.equals(fields[2]) && Keyboard.expandedWords.size() <= 200
+            if (!fingerprint.equals(fields[2])) differences++;
+            check(fingerprint.equals(changed.getOrDefault(fields[0], fields[2])) && Keyboard.expandedWords.size() <= 200
                     && Keyboard.expandedWords.get(0).equals(Keyboard.shown[0])
                     && Keyboard.expandedItems.stream().map(CandidatePanel.Item::action).distinct().count()
                     == Keyboard.expandedItems.size(),
-                    mode + "逐条对照 0.1.59 折叠和原分组，展开首选、限量与消费去重 #" + (cases + 1));
+                    mode + "逐条对照简混拼修订后的折叠和原分组，展开首选、限量与消费去重 #" + (cases + 1));
             baseline.update((folded + "\n" + Keyboard.more.groups + "\n")
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
             tap("候选切换");
@@ -62,9 +71,9 @@ final class CorrectionServiceChecks {
             cases++;
         }
         check(cases == 254 && frozen.size() == cases, mode + "全 254 条历史输入的真实首选与空格上屏逐条符合 0.1.59 快照");
-        check(HexFormat.of().formatHex(baseline.digest())
-                .equals("9ea1dd7cf985f4022e565b88e7118ac53a93a0d8fe1bd1f07d84a0ff7e060d23"),
-                mode + "全 254 条短串折叠及展开各组完整候选与 0.1.59 词库顺序一致");
+        check(changed.size() == 54 && differences == 58 && HexFormat.of().formatHex(baseline.digest())
+                .equals("bd7b147340dfb0d599c032ea220ccb73bbbd5f81099a58fb31395a25846fc8a3"),
+                mode + "全 254 条折叠及展开候选核对，58 条顺序更新，196 条与原快照一致");
     }
 
     static void run(String root) throws Exception {

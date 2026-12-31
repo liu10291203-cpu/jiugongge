@@ -20,6 +20,12 @@ final class AutoEvolveTest {
         EngineWorker.deliver(choices);
     }
 
+    // 锁定全拼，避免整词简拼占用半权重用例所需的第 2 至 5 位。
+    static void typeLockedShi() {
+        tap("7", "4", "4", "音/shi");
+        EngineWorker.deliver(SHI);
+    }
+
     static void waitForCommit() {
         now += 4000;
         if (Handler.pending != null) Handler.pending.run();
@@ -178,12 +184,13 @@ final class AutoEvolveTest {
             if (index == 2) ime.onUpdateSelection(2, 2, 1, 1, -1, -1);
             if (index == 3) fresh();
             type("744", SHI);
-            check(rank("是") == 1 && rank("市") == (index == 0 ? 2 : 4), "搭配只用紧邻上下文，停顿、移光标、换框截断 #" + index);
+            check(rank("是") == 1 && (index == 0 ? rank("市") == 2 : rank("市") > 2),
+                    "搭配只用紧邻上下文，停顿、移光标、换框截断 #" + index);
         }
         fresh(); type("64426", "你好", "你"); tap("词/你好", "回车"); type("744", SHI);
-        check(rank("市") == 4, "换行清空前词");
+        check(rank("市") > 2, "换行清空前词");
         fresh(); type("64426", "你好", "你"); tap("词/你好", "，"); type("744", SHI);
-        check(rank("市") == 4, "标点清空前词");
+        check(rank("市") > 2, "标点清空前词");
         data.add("你好\tni hao");
         List<WordFrequency.Entry> removed = data.delete("你好\tni hao");
         check(removed.size() == 2 && data.size() == 0, "删词同步删除双向关联搭配");
@@ -254,18 +261,22 @@ final class AutoEvolveTest {
 
     static void safeguards() throws Exception {
         reset();
-        type("744", SHI); tap("词/事");
+        typeLockedShi(); tap("词/事");
         FrequencyChecks.drain();
         check(!new File(ime.getNoBackupFilesDir(), "frequency.bin").exists(), "待确认槽不写入聚合文件");
         InputSettings.LEARNING.save(settings, false);
         waitForCommit();
         check(data.size() == 0 && Handler.pending == null, "关总开关取消内存计时器");
         InputSettings.LEARNING.reset(settings);
-        fresh(); type("744", SHI); tap("词/事");
+        fresh(); typeLockedShi();
+        check(rank("事") >= 2 && rank("事") <= 5, "提前确认前目标实际位于第二至第五位");
+        tap("词/事");
         now += 50;
         tap("6");
         check(data.count("事\tshi") == 1 && data.entries().get(0).weight == 0.5, "下一词第一键提前确认中排半权重");
-        fresh(); type("744", SHI); tap("词/石"); waitForCommit();
+        fresh(); type("744", SHI);
+        check(rank("石") >= 6, "全权重目标实际位于第六位或之后");
+        tap("词/石"); waitForCommit();
         check(data.entries().stream().anyMatch(entry -> entry.word.equals("石") && entry.weight == 1), "第六位之后加一权重");
         now += DAY;
         fresh(); type("744", "事", "时", "是"); tap("词/事"); waitForCommit();

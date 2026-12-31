@@ -363,7 +363,9 @@ public final class ServiceTest {
         EngineWorker.deliver("这","喆");
         EngineWorker.deliverMore(k -> new String[]{"喆"});
         tap("词/喆");
-        check(ime.text.length() == 0 && Arrays.equals(Keyboard.shown, new String[]{"这", "月黑风高", "一狠二狠", "问官答花"}),
+        check(ime.text.length() == 0 && "这".equals(Keyboard.shown[0])
+                && !Arrays.asList(Keyboard.shown).contains("喆")
+                && Arrays.asList(Keyboard.shown).containsAll(Arrays.asList("月黑风高", "一狠二狠", "问官答花")),
                 "折叠候选不能点选兜底的喆");
         tap("候选切换","词/喆");
         check("喆".contentEquals(ime.text) && "4".equals(EngineWorker.input) && Keyboard.box.expanded(),
@@ -375,7 +377,9 @@ public final class ServiceTest {
         EngineWorker.deliver("给你","给","給","黑","嘿","嗨","溼");
         EngineWorker.deliverMore(lookup);
         tap("词/和");
-        check(ime.text.length() == 0 && Arrays.equals(Keyboard.shown, new String[]{"给你","给","黑","嘿","嗨"})
+        check(ime.text.length() == 0 && Arrays.asList(Keyboard.shown).contains("规定")
+                && Arrays.equals(Arrays.stream(Keyboard.shown).filter(w -> !EngineWorker.request.isInitialWord(w))
+                        .toArray(String[]::new), new String[]{"给你","给","黑","嘿","嗨"})
                 && "gei'ni".equals(Keyboard.display), "折叠保持过滤后的原序和顶部，不能点选隐藏补充项");
         tap("候选切换");
         check(Keyboard.more.groups.get("he").contains("和") && Keyboard.more.groups.get("ge").contains("个"),
@@ -1446,10 +1450,12 @@ public final class ServiceTest {
         fresh();
         tap("4","3","4","6","4");
         EngineWorker.deliver(base);
-        check(Arrays.equals(Keyboard.shown, base), "本轮未返回的旧置顶不凭空加入候选");
+        String[] unpinned = Keyboard.shown.clone();
+        check(Arrays.asList(unpinned).containsAll(Arrays.asList(base)) && base[0].equals(unpinned[0])
+                && !Arrays.asList(unpinned).contains(extra), "本轮未返回的旧置顶不凭空加入候选");
         EngineWorker.deliverMore(lookup);
         tap("候选切换","置顶/" + extra);
-        check(store.getAll().isEmpty() && Arrays.equals(Keyboard.shown, base),
+        check(store.getAll().isEmpty() && Arrays.equals(Keyboard.shown, unpinned),
                 "展开再次长按取消补查项置顶并恢复原顺序");
         fresh();
     }

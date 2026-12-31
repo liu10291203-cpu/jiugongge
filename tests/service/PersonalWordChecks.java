@@ -215,7 +215,7 @@ final class PersonalWordChecks {
         lookup("64426");
         check(!folded().contains(HELLO) && !expanded().contains(HELLO), "重新输入同码隐藏仍生效");
         lookup("64");
-        ranks("64", HELLO, 9, 0);
+        ranks("64", HELLO, 5, 0);
         check(folded().contains(HELLO), "其他编码的原简拼候选不受隐藏影响");
         lookup("65426");
         ranks("65426", HELLO, 2, 1);
@@ -256,9 +256,9 @@ final class PersonalWordChecks {
         restore("65426", HELLO);
         db.delete(0);
         lookup("74646");
-        ranks("74646", "拼音", 0, 7);
-        check(!folded().contains("拼音") && tail("拼音") == 7 && expanded().contains("拼音"),
-                "74646 漏打目标只在展开容错第 7");
+        ranks("74646", "拼音", 0, 5);
+        check(!folded().contains("拼音") && tail("拼音") == 5 && expanded().contains("拼音"),
+                "74646 混拼已召回的词不重复占位，漏打目标只在展开容错第 5");
         for (String row : new String[]{"746946 拼音", "64426 你好", "9426924 现在"}) {
             String[] split = row.split(" ");
             lookup(split[0]);

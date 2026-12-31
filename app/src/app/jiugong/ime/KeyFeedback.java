@@ -1,8 +1,11 @@
 package app.jiugong.ime;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -10,8 +13,10 @@ import android.view.View;
 import java.util.function.IntConsumer;
 
 final class KeyFeedback {
-    // 沿用原来 0 到 100 的设置和备份，默认值 25 对应标准档。
+    // 沿用原来 0 到 100 的设置和备份，默认强档让按下反馈明显可感。
     private static final int[] STRENGTHS = {0, 10, 25, 100};
+    // Keep one cached pulse below the 20ms per-press budget.
+    private static final int STRONG_DURATION_MS = 18; // 18 <= 20
     private final SharedPreferences settings;
     private final IntConsumer play;
     private long lastSound = -50;
@@ -29,7 +34,8 @@ final class KeyFeedback {
 
     static int strength(int level) { return STRENGTHS[level]; }
 
-    static void vibrate(View target, int strength) {
+    static void vibrate(View target, int strength, SharedPreferences settings) {
+        if (level(strength) == 3 && strong(target, settings)) return;
         int preset;
         switch (level(strength)) {
             case 1: preset = HapticFeedbackConstants.CLOCK_TICK; break;
@@ -42,6 +48,36 @@ final class KeyFeedback {
             // 只绕过本控件为避免长按重复反馈设置的开关，保留系统触感设置。
             target.performHapticFeedback(preset, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
         } catch (RuntimeException unavailable) {
+        }
+    }
+
+    private static boolean strong(View target, SharedPreferences settings) {
+        if (Build.VERSION.SDK_INT < 26) return false;
+        try {
+            Context context = target.getContext();
+            if (context == null) return false;
+            Vibrator vibrator = context.getSystemService(Vibrator.class);
+            if (vibrator == null || !vibrator.hasVibrator()) return false;
+            int amplitude = vibrator.hasAmplitudeControl() ? InputSettings.STRONG_AMPLITUDE.read(settings)
+                    : VibrationEffect.DEFAULT_AMPLITUDE;
+            vibrator.vibrate(Pulse.effect(amplitude));
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    // 仅在 API 26 及以上使用。调节振幅时替换缓存，连续按键复用。
+    private static final class Pulse {
+        private static int lastAmplitude;
+        private static VibrationEffect cached;
+
+        static VibrationEffect effect(int amplitude) {
+            if (cached == null || lastAmplitude != amplitude) {
+                cached = VibrationEffect.createOneShot(STRONG_DURATION_MS, amplitude);
+                lastAmplitude = amplitude;
+            }
+            return cached;
         }
     }
 
@@ -58,7 +94,7 @@ final class KeyFeedback {
         target.setHapticFeedbackEnabled(false);
         target.setOnTouchListener((button, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN && button.isClickable()) {
-                vibrate(button, InputSettings.VIBRATION.read(settings));
+                vibrate(button, InputSettings.VIBRATION.read(settings), settings);
                 if (sound != null) sound.run();
             }
             return gesture != null && gesture.onTouch(button, event);

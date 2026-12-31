@@ -12,11 +12,17 @@ final class DeleteHistory {
         final int position;
         final String text;
         final Composition composition;
+        final boolean whole;
 
         Step(int position, String text, Composition composition) {
+            this(position, text, composition, false);
+        }
+
+        Step(int position, String text, Composition composition, boolean whole) {
             this.position = position;
             this.text = text;
             this.composition = composition;
+            this.whole = whole;
         }
     }
 
@@ -26,9 +32,13 @@ final class DeleteHistory {
     }
 
     void push(int position, String text, Composition composition) {
+        push(position, text, composition, false);
+    }
+
+    void push(int position, String text, Composition composition, boolean whole) {
         if (!canPush(text.length())) throw new IllegalArgumentException();
         if (steps.size() == STEPS) length -= steps.removeFirst().text.length();
-        steps.addLast(new Step(position, text, composition));
+        steps.addLast(new Step(position, text, composition, whole));
         length += text.length();
     }
 

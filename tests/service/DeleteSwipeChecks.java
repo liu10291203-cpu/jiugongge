@@ -101,13 +101,31 @@ final class DeleteSwipeChecks {
         tap("6", "4", "分词", "4", "2", "6");
         String original = Keyboard.raw;
         tap(UP);
-        check("后".contentEquals(ime.text) && Keyboard.raw.isEmpty() && EngineWorker.pending == null,
-                "正文与组合一起清除，光标后不变");
+        check(ime.text.length() == 0 && ime.trailing == 0 && Keyboard.raw.isEmpty()
+                        && EngineWorker.pending == null,
+                "上滑清除光标前后全部正文与组合");
+        ime.onUpdateSelection(4, 4, 0, 0, -1, -1);
         tap(DOWN);
         check("前😀\n后".contentEquals(ime.text) && ime.trailing == 1 && original.equals(Keyboard.raw)
-                && original.equals(EngineWorker.input), "正文、光标、含分词组合一步恢复并重查");
+                && original.equals(EngineWorker.input), "收到光标归零回调后下滑一次恢复全部正文、光标和含分词组合");
         tap(UP, DOWN);
         check(original.equals(Keyboard.raw) && ime.focus() == 4, "撤回后再上滑是新的删除步");
+        fresh();
+        ime.text.append("甲乙丙丁");
+        ime.trailing = 4;
+        tap(UP);
+        check(ime.text.length() == 0 && ime.focus() == 0, "光标在开头也能上滑清空整段");
+        tap(DOWN);
+        check("甲乙丙丁".contentEquals(ime.text) && ime.focus() == 0, "下滑恢复整段及开头的光标");
+        ime.trailing = 3;
+        ime.suffixLimit = 1;
+        tap(UP);
+        ime.suffixLimit = Integer.MAX_VALUE;
+        check("甲乙丙丁".contentEquals(ime.text) && ime.focus() == 1, "宿主截短后文不部分删除，光标还原");
+        ime.rejectRange = true;
+        tap(UP);
+        ime.rejectRange = false;
+        check("甲乙丙丁".contentEquals(ime.text) && ime.focus() == 1, "无法核实末尾时整次取消");
         fresh();
         tap("6", "4", UP, DOWN);
         check(Keyboard.raw.equals("64") && ime.text.length() == 0, "光标在开头可单独删恢复组合");

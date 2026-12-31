@@ -1,0 +1,18 @@
+package android.os;
+
+public final class VibrationEffect {
+    public static final int DEFAULT_AMPLITUDE = -1;
+    public final long duration;
+    public final int amplitude;
+
+    private VibrationEffect(long duration, int amplitude) {
+        this.duration = duration;
+        this.amplitude = amplitude;
+    }
+
+    public static VibrationEffect createOneShot(long duration, int amplitude) {
+        if (duration <= 0 || (amplitude != DEFAULT_AMPLITUDE && (amplitude < 1 || amplitude > 255)))
+            throw new IllegalArgumentException();
+        return new VibrationEffect(duration, amplitude);
+    }
+}

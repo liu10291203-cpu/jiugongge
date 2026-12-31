@@ -23,7 +23,9 @@ final class DeleteEdits {
     }
 
     private void checkPosition(int position) {
-        if (history.peek() != null && history.peek().position != position) history.clear();
+        DeleteHistory.Step step = history.peek();
+        // 整段删除后的光标在零位，保存的原位置只用于撤回。
+        if (step != null && (step.whole ? 0 : step.position) != position) history.clear();
     }
 
     void selection(InputConnection editor, int start, int end) {
@@ -46,8 +48,8 @@ final class DeleteEdits {
             }
             int start = offsets.startOffset + Math.min(offsets.selectionStart, offsets.selectionEnd);
             int end = offsets.startOffset + Math.max(offsets.selectionStart, offsets.selectionEnd);
-            checkPosition(end);
             if (end == 0) return;
+            checkPosition(end);
             int selected = end - start;
             if (selected > DeleteHistory.LIMIT) {
                 clear();
@@ -101,26 +103,52 @@ final class DeleteEdits {
         return (range == null || range.length() == 0) && cursor(editor) == position;
     }
 
+    private static boolean empty(InputConnection editor) {
+        CharSequence before = editor.getTextBeforeCursor(1, 0);
+        CharSequence after = editor.getTextAfterCursor(1, 0);
+        return before != null && after != null && before.length() == 0 && after.length() == 0
+                && cursor(editor) == 0;
+    }
+
     boolean deleteAll(InputConnection editor, Composition composition) {
         finish(editor);
         if (editor == null || before != null) return false;
         editor.beginBatchEdit();
+        int restore = -1;
         try {
             int position = cursor(editor);
             checkPosition(position);
-            if (!history.canPush(position) || (position == 0 && composition == null)) return false;
-            CharSequence prefix = editor.getTextBeforeCursor(DeleteHistory.LIMIT + 1, 0);
-            if (prefix == null || prefix.length() != position || !collapsed(editor, position)) return false;
-            String text = prefix.toString();
+            if (position < 0 || position > DeleteHistory.LIMIT || !collapsed(editor, position)) return false;
+            CharSequence suffix = editor.getTextAfterCursor(DeleteHistory.LIMIT - position + 1, 0);
+            if (suffix == null) return false;
+            int end = position + suffix.length();
+            if (!history.canPush(end) || (end == 0 && composition == null)) return false;
+            // 宿主可能只返回一部分后文。先核对末尾，再从末尾取完整快照。
+            if (end != position) {
+                restore = position;
+                if (!editor.setSelection(end, end) || !collapsed(editor, end)) return false;
+                CharSequence rest = editor.getTextAfterCursor(1, 0);
+                if (rest == null || rest.length() != 0) return false;
+            }
+            CharSequence all = editor.getTextBeforeCursor(end + 1, 0);
+            if (all == null || all.length() != end) return false;
+            String text = all.toString();
             Composition saved = composition == null ? null : new Composition(composition);
-            if (position > 0 && (!editor.deleteSurroundingText(position, 0) || cursor(editor) != 0)) return false;
+            if (end > 0 && !editor.deleteSurroundingText(end, 0)) return false;
+            if (!empty(editor)) return false;
+            restore = -1;
             owner = editor;
-            history.push(0, text, saved);
+            history.push(position, text, saved, true);
             return true;
         } catch (UnsupportedOperationException unsupported) {
             return false;
         } finally {
-            editor.endBatchEdit();
+            try {
+                if (restore >= 0) editor.setSelection(restore, restore);
+            } catch (UnsupportedOperationException ignored) {
+            } finally {
+                editor.endBatchEdit();
+            }
         }
     }
 
@@ -130,12 +158,14 @@ final class DeleteEdits {
         if (editor == null || step == null || before != null) return null;
         editor.beginBatchEdit();
         try {
-            if (!collapsed(editor, step.position)) {
+            if (step.whole && !empty(editor) || !step.whole && !collapsed(editor, step.position)) {
                 clear();
                 return null;
             }
             if (!step.text.isEmpty() && (!editor.commitText(step.text, 1)
-                    || cursor(editor) != step.position + step.text.length())) return null;
+                    || (step.whole && step.position != step.text.length()
+                        && !editor.setSelection(step.position, step.position))
+                    || cursor(editor) != step.position + (step.whole ? 0 : step.text.length()))) return null;
             history.pop();
             return step;
         } catch (UnsupportedOperationException unsupported) {

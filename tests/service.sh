@@ -20,7 +20,7 @@ fi
     tests/service/*.java tests/AssociationTest.java tests/LocalTextsTest.java tests/InitialsTest.java tests/SymbolLayoutTest.java \
     app/src/app/jiugong/ime/{DeleteSwipe,DeleteHistory,DeleteEdits}.java \
     app/src/app/jiugong/ime/{KeyFeedback,SelectionStrip,PinyinGrid,EditorSelection,LearnedPage,LearningSession,SymbolColumn,Calculation}.java \
-    app/src/app/jiugong/ime/{Rime,Associations,LocalTexts,TextPanel,ClipboardMonitor,BackspaceRepeat,CandidateBox,CandidatePanel,GuideStatus,InputSettings,FrequencyRanking,WordFrequency,CandidatePins,PersonalWords,Composition,Corrections,InitialFallback,ExpandedCandidates,EnterActionLabel,EnglishGrid,KeyboardGrid,InputPolicy,JiugongService,Punctuation,SpaceSwipe,SymbolLayout,RecentSymbols}.java
+    app/src/app/jiugong/ime/{Rime,Associations,LocalTexts,TextPanel,ClipboardMonitor,BackspaceRepeat,CandidateBox,CandidatePanel,GuideStatus,InputSettings,FrequencyRanking,WordFrequency,CandidatePins,PersonalWords,Composition,Corrections,InitialFallback,Abbreviations,ExpandedCandidates,EnterActionLabel,EnglishGrid,KeyboardGrid,InputPolicy,JiugongService,Punctuation,SpaceSwipe,SymbolLayout,RecentSymbols}.java
 if [[ ${1:-} == --abbrev ]]; then
     "$jdk/bin/java" -XX:-UsePerfData -cp "$out" app.jiugong.ime.LocalTextsTest
     exec "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.AbbreviationChecks

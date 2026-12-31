@@ -5,8 +5,12 @@
 ~~~sh
 bash build/build.sh
 bash tests/run.sh
-sha256sum build/jiugong-ime-0.1.64-arm64-v8a-unsigned.apk
+sha256sum build/jiugong-ime-0.1.65-arm64-v8a-unsigned.apk
 ~~~
+
+## 简拼审计+删除上下滑+震动强档（0.1.65 / 66）
+
+简拼混拼整词召回排序、键字体色统一、删除上滑清全部下滑撤回、震动强档自定义振幅。
 
 ## 重输常亮+左列分级数字+候选栏50dp（0.1.64 / 65）
 

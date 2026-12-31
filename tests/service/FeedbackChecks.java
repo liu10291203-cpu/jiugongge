@@ -19,6 +19,7 @@ final class FeedbackChecks {
 
     static void run() throws Exception {
         pressFeedback();
+        strongFeedback();
         KeyFeedback keys = new KeyFeedback(new SharedPreferences(), effect -> {});
         check(keys.allowSound(0) && !keys.allowSound(49) && keys.allowSound(50)
                 && !keys.allowSound(99) && keys.allowSound(100), "仅声音共用 50ms 节流，被丢弃的声音不延长间隔");
@@ -39,14 +40,14 @@ final class FeedbackChecks {
         SharedPreferences settings = new SharedPreferences();
         InputSettings.Size vibration = InputSettings.VIBRATION;
         InputSettings.Flag sound = InputSettings.SOUND;
-        check(vibration.read(settings) == 25 && !sound.read(settings) && settings.writes == 0,
-                "按键默认标准档、声音关，读取不写入");
+        require(vibration.read(settings) == 100 && !sound.read(settings) && settings.writes == 0,
+                "按键默认增强强档、声音关，读取不写入");
         sound.save(settings, true);
         vibration.save(settings, 0);
         check(vibration.read(settings) == 0 && vibration.modified(settings) && sound.modified(settings),
                 "震动关和声音开相互独立");
         vibration.reset(settings);
-        check(vibration.read(settings) == 25 && sound.read(settings), "单项恢复震动不改声音");
+        require(vibration.read(settings) == 100 && sound.read(settings), "单项恢复增强震动不改声音");
         vibration.save(settings, 100);
         sound.reset(settings);
         check(!sound.read(settings) && vibration.read(settings) == 100, "单项恢复声音不改震动");
@@ -69,6 +70,51 @@ final class FeedbackChecks {
                 "只声明一个权限，不要求设备具有马达");
     }
 
+    private static void strongFeedback() {
+        SharedPreferences settings = new SharedPreferences();
+        InputSettings.Size amplitude = InputSettings.STRONG_AMPLITUDE;
+        View key = new View();
+        key.context = new android.content.Context();
+        android.os.Vibrator motor = new android.os.Vibrator();
+        key.context.vibrator = motor;
+        new KeyFeedback(settings, effect -> {}).bindStrip(key);
+        key.touch(MotionEvent.ACTION_DOWN);
+        android.os.VibrationEffect initial = motor.last;
+        check(initial.amplitude == 255 && initial.duration == 18 && key.calls == 0, "默认强档按下时发出 18ms 最大振幅脉冲");
+        key.touch(MotionEvent.ACTION_UP);
+        key.touch(MotionEvent.ACTION_DOWN);
+        check(motor.calls == 2 && motor.last == initial, "相同振幅复用强档脉冲且抬手不补震");
+        check(amplitude.save(settings, "87") && !amplitude.save(settings, "0") && !amplitude.save(settings, "256")
+                && !amplitude.save(settings, "1.5") && amplitude.read(settings) == 87, "振幅只接收 1 至 255 的整数");
+        key.touch(MotionEvent.ACTION_DOWN);
+        check(motor.last != initial && motor.last.amplitude == 87 && motor.last.duration == 18, "自定义振幅下次按下生效");
+        amplitude.save(settings, "1");
+        key.touch(MotionEvent.ACTION_DOWN);
+        check(motor.last.amplitude == 1, "最小正振幅可用");
+        motor.adjustable = false;
+        key.touch(MotionEvent.ACTION_DOWN);
+        check(motor.last.amplitude == android.os.VibrationEffect.DEFAULT_AMPLITUDE, "不支持调幅时使用设备默认振幅");
+        motor.adjustable = true;
+        motor.denied = true;
+        key.touch(MotionEvent.ACTION_DOWN);
+        check(key.calls == 1 && key.preset == HapticFeedbackConstants.VIRTUAL_KEY, "强震动被拒绝时回退按键预设");
+        motor.denied = false;
+        motor.present = false;
+        key.touch(MotionEvent.ACTION_DOWN);
+        check(key.calls == 2, "无马达时安全回退");
+        motor.present = true;
+        InputSettings.VIBRATION.save(settings, 25);
+        int count = motor.calls;
+        key.touch(MotionEvent.ACTION_DOWN);
+        check(motor.calls == count && key.calls == 3, "标准档不受自定义振幅影响");
+        amplitude.reset(settings);
+        check(amplitude.read(settings) == 255 && InputSettings.VIBRATION.read(settings) == 25, "振幅可单独恢复默认");
+        amplitude.save(settings, 123);
+        InputSettings.resetAll(settings, true);
+        key.touch(MotionEvent.ACTION_DOWN);
+        check(motor.last.amplitude == 255 && settings.getAll().isEmpty(), "恢复全部默认包含强档振幅");
+    }
+
     private static void pressFeedback() {
         SharedPreferences settings = new SharedPreferences();
         int[] heard = {0};
@@ -79,7 +125,7 @@ final class FeedbackChecks {
                 check(key.calls == 1, "按下事件交给手势前已同步调用系统震动");
             return true;
         });
-        check(key.touch(MotionEvent.ACTION_DOWN) && key.preset == HapticFeedbackConstants.KEYBOARD_PRESS
+        check(key.touch(MotionEvent.ACTION_DOWN) && key.preset == HapticFeedbackConstants.VIRTUAL_KEY
                 && !key.audio && !key.haptics && heard[0] == 0, "默认按下即用键盘预设，保留手势消费结果，禁用自动反馈");
         key.touch(MotionEvent.ACTION_MOVE);
         key.touch(MotionEvent.ACTION_UP);
@@ -131,5 +177,9 @@ final class FeedbackChecks {
         int before = key.calls;
         key.touch(MotionEvent.ACTION_DOWN);
         check(key.calls == before && heard[0] == 10, "关档不震动，按键声音仍可独立播放");
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
     }
 }

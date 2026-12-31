@@ -258,6 +258,21 @@ final class Build058Checks {
         lookup("99");
         check("现在".equals(Keyboard.shown[0]) && "x'z".equals(Keyboard.display), "简拼词按实际读音显示首字母");
         confirm("xz", "简拼回车保留首字母");
+        lookup("6455");
+        check("你看看".equals(Keyboard.shown[0]) && "ni'k'k".equals(Keyboard.display),
+                "混拼整词优先于只消费两键的单字");
+        confirm("nikk", "混拼回车保留实际输入的全音节和首字母");
+        lookup("6455");
+        tap("空格");
+        check("你看看".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "混拼空格上屏消费四键");
+        lookup("6455");
+        tap("候选切换");
+        check("你看看".equals(Keyboard.expandedWords.get(0)), "混拼展开首项与折叠一致");
+        tap("词/你看看");
+        check("你看看".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "混拼展开点选整词不留尾码");
+        lookup("6455");
+        tap("词/你");
+        check("你".contentEquals(ime.text) && "55".equals(Keyboard.raw), "同码短候选保留未消费的尾码");
         lookup("776946");
         check("拼音".equals(Keyboard.shown[0]) && "q'po'xin".equals(Keyboard.display), "容错保留原串切分");
         confirm("qpoxin", "容错回车不改成纠正词读音");

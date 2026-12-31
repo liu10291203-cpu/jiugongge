@@ -5,7 +5,10 @@ public class View {
 
     public int calls, preset = -1;
     public boolean clickable = true, haptics = true, audio = true;
+    public android.content.Context context;
     private OnTouchListener listener;
+
+    public android.content.Context getContext() { return context; }
 
     public boolean isClickable() { return clickable; }
     public void setOnTouchListener(OnTouchListener listener) { this.listener = listener; }

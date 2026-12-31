@@ -135,10 +135,20 @@ final class Build061Checks {
         for (int count = 0; count < 6; count++) tap("退格");
         query();
         check(ime.text.length() == 0 && order(BASE), "上屏失败不记前词");
+        fresh();
+        type("4266");
+        EngineWorker.deliver(BASE);
+        String[] noContext = Keyboard.shown.clone();
         phone();
         type("4266");
         EngineWorker.deliver(BASE);
-        check(order(BASE), "未输完整拼音不凭补全抢首选");
+        check(order(noContext) && Arrays.asList(noContext).containsAll(Arrays.asList(BASE))
+                && EngineWorker.request.isInitialWord("号码") && !EngineWorker.request.fullWord("号码"),
+                "hao'm 自然命中号码，前词不改变未完整拼音的排序");
+        phone();
+        tap("4", "2", "6", "分词", "6");
+        EngineWorker.deliver(BASE);
+        check(order(BASE), "手动分词后未输完整音节，号码不凭前词抢首选");
         phone();
         type("42662");
         EngineWorker.deliver("好吗", "干嘛", "干吗");

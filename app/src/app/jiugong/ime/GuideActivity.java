@@ -119,8 +119,8 @@ public final class GuideActivity extends Activity {
             + "在「我的词语」 → 「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。\n"
-            + "上滑退格键删除光标前内容，下滑撤回最近删除。切换输入框或关闭键盘后撤回记录清空。";
-    private static final String VERSION = "版本 0.1.64  ·  65";
+            + "上滑退格键清空全部正文和正在拼写的内容，下滑一次全部恢复。点删或长按连删也可逐次下滑撤回。切换输入框或关闭键盘后撤回记录清空。";
+    private static final String VERSION = "版本 0.1.65  ·  66";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), LEXICON("分类词库"),
@@ -784,6 +784,8 @@ public final class GuideActivity extends Activity {
         sizeMenu("候选栏高度", InputSettings.CANDIDATE_HEIGHT, "拼音行和候选词行的合计高度，单位为 dp。");
         sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE, null);
         vibrationRow();
+        sizeMenu("强档振幅", InputSettings.STRONG_AMPLITUDE,
+                "仅按键震动选「强」时生效。数值越大震动越强，默认 255。设备不支持调节时使用系统振幅。");
         toggle("按键声音", InputSettings.SOUND);
         TextView layout = button("布局编辑", s.keySurface(), s.accent());
         layout.setOnClickListener(view -> startActivity(new Intent(this, LayoutEditorActivity.class)));
@@ -852,13 +854,13 @@ public final class GuideActivity extends Activity {
                 value.setText(labels[progress]);
                 if (!dragging) refresh.run();
                 else if (preview.change(strength, SystemClock.uptimeMillis()))
-                    KeyFeedback.vibrate(bar, strength);
+                    KeyFeedback.vibrate(bar, strength, settings);
             }
 
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 dragging = false;
                 if (preview.finish(SystemClock.uptimeMillis()))
-                    KeyFeedback.vibrate(bar, vibration.read(settings));
+                    KeyFeedback.vibrate(bar, vibration.read(settings), settings);
                 refresh.run();
             }
         });
@@ -924,6 +926,8 @@ public final class GuideActivity extends Activity {
                 number.setError("请输入 " + range + " 的整数");
                 return;
             }
+            if (size == InputSettings.STRONG_AMPLITUDE && KeyFeedback.level(InputSettings.VIBRATION.read(settings)) == 3)
+                KeyFeedback.vibrate(v, KeyFeedback.strength(3), settings);
             dialog.dismiss();
             refresh.run();
         });

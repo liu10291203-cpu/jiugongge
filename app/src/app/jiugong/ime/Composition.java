@@ -48,6 +48,7 @@ final class Composition {
     private final TreeMap<Integer, Lock> later = new TreeMap<>();
     private final byte[] common;
     private final Associations initials;
+    private final Abbreviations abbreviations;
     private final InitialFallback initialFallback;
     private Map<String, String> generated = Collections.emptyMap();
     private char firstInitial;
@@ -64,6 +65,7 @@ final class Composition {
 
     Composition(InputStream stream, InputStream dictionary, InputStream han, Associations initials) throws IOException {
         this.initials = initials;
+        abbreviations = initials == null ? null : new Abbreviations();
         initialFallback = new InitialFallback();
         spellings = new HashMap<>();
         readings = new HashMap<>();
@@ -97,6 +99,7 @@ final class Composition {
         syllableDigits = source.syllableDigits;
         common = source.common;
         initials = source.initials;
+        abbreviations = source.abbreviations;
         initialFallback = source.initialFallback;
         firstInitial = source.firstInitial;
         segmented = source.segmented;
@@ -128,8 +131,28 @@ final class Composition {
                 if (fullDigits > Corrections.OPEN_INSERT_LIMIT + 1) indexLongCode(spelling);
                 int weight = end < 0 ? 0 : Integer.parseInt(row.substring(end + 1));
                 entry.weight = Math.max(entry.weight, weight);
+                if (abbreviations != null && word.length() >= 2 && commonHan(word))
+                    abbreviations.add(word, spelling, weight, false);
                 if (end >= 0 && word.length() >= 2 && word.charAt(0) == word.charAt(1) && commonHan(word))
                     initialFallback.add(word, spelling, weight);
+            }
+        }
+        if (abbreviations != null) addSpokenPhrases();
+    }
+
+    // Infer a missing ABB only from attested AB and BB with the same verb
+    // reading. Keep the estimate out of Rime and the learning dictionary.
+    private void addSpokenPhrases() {
+        for (char subject : "你我他她咱再来去".toCharArray()) {
+            for (char verb : "看想试说听找问等聊帮".toCharArray()) {
+                String pair = "" + subject + verb, repeat = "" + verb + verb;
+                if (readings.containsKey(pair + verb) || weight(pair) < 200 || weight(repeat) < 1000) continue;
+                for (String spelling : readings.get(pair)) {
+                    String part = spelling.substring(spelling.indexOf(' ') + 1);
+                    if (readings.get(repeat).contains(part + " " + part))
+                        abbreviations.add(pair + verb, spelling + " " + part,
+                                Math.min(weight(pair) / 2, weight(repeat) / 3), true);
+                }
             }
         }
     }
@@ -147,6 +170,8 @@ final class Composition {
     Set<String> longerWordCodes() {
         return longWordCodes.getOrDefault(digitCount + 1, Collections.emptySet());
     }
+
+    boolean hasSyllable(String key) { return spellings.containsKey(key); }
 
     String digitsFor(String syllable) { return syllableDigits.get(syllable); }
 
@@ -586,27 +611,25 @@ final class Composition {
             if (first == null) first = word;
             if (commonHan(word)) result.add(word);
         }
-        String[] extra = initialWords();
-        if (extra.length == 0 && result.size() == words.length) return words;
+        String key = shortcutKey();
+        String[] extra = key == null ? Associations.EMPTY : initials.lookup(key);
+        boolean shortcuts = extra.length > 0 || key != null && abbreviations.contains(key);
+        if (!shortcuts && result.size() == words.length) return words;
         if (result.isEmpty() && first != null) result.add(fallback(first));
-        if (extra.length == 0) return result.toArray(new String[0]);
-        // Keep the original top five and every full-spelling candidate in order.
-        Set<String> seen = new HashSet<>(result);
-        int at = Math.min(5, result.size());
-        for (String word : extra) if (seen.add(word)) result.add(at++, word);
-        return result.toArray(new String[0]);
+        return shortcuts ? abbreviations.merge(this, key, result, extra) : result.toArray(new String[0]);
     }
 
-    private String[] initialWords() {
+    private String shortcutKey() {
         if (isLiteral() || initials == null || lockedCount() != 0 || digitCount < 2 || raw.length() != digitCount)
-            return Associations.EMPTY;
-        return initials.lookup(raw.toString());
+            return null;
+        return raw.toString();
     }
 
     boolean isInitialWord(String word) {
-        // The dictionary has one BMP character per initial. A shorter partial
-        // candidate can never consume a whole initial code.
-        return word.length() == digitCount && Arrays.asList(initialWords()).contains(word);
+        if (word.length() < 2 || word.length() > digitCount) return false;
+        String key = shortcutKey();
+        return key != null && (abbreviations.display(key, word) != null
+                || word.length() == digitCount && Arrays.asList(initials.lookup(key)).contains(word));
     }
 
     private void resetFallback() {
@@ -618,7 +641,8 @@ final class Composition {
 
     private boolean allowsInitialFallback() {
         return !isLiteral() && !empty() && lockedCount() == 0 && raw.length() == digitCount
-                && initials != null && initialWords().length == 0;
+                && initials != null && !abbreviations.contains(raw.toString())
+                && initials.lookup(raw.toString()).length == 0;
     }
 
     // Only a completed, empty supplement proves that no expanded or corrected word exists.
@@ -916,6 +940,9 @@ final class Composition {
         if (isLiteral()) return literal.toString();
         if (words == null || words.length == 0) return display();
         if (generated.containsKey(words[0])) return generated.get(words[0]);
+        String key = shortcutKey();
+        String mixed = key == null ? null : abbreviations.display(key, words[0]);
+        if (mixed != null) return mixed;
         Match match = matchReading(words[0]);
         // A short first candidate may cover only a prefix of a long composition.
         if (match != null) {

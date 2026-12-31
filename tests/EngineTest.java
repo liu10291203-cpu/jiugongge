@@ -378,7 +378,10 @@ public final class EngineTest {
         List<String> flat = more.groups.values().stream().flatMap(List::stream).collect(Collectors.toList());
         int fallbackStart = 0;
         while (fallbackStart < flat.size() && c.commonHan(flat.get(fallbackStart))) fallbackStart++;
-        check(new ArrayList<>(more.groups.keySet()).equals(c.options())
+        List<String> groups = new ArrayList<>(c.options());
+        groups.add(""); // g'ding does not belong to a fully spelled first syllable.
+        check(new ArrayList<>(more.groups.keySet()).equals(groups)
+                && more.groups.get("").contains("规定") && c.isInitialWord("规定")
                 && more.groups.get("gei").containsAll(Arrays.asList("给你","给"))
                 && more.groups.get("hei").containsAll(Arrays.asList("黑你","黑"))
                 && more.groups.get("he").contains("和") && more.groups.get("ge").contains("个")
@@ -536,7 +539,7 @@ public final class EngineTest {
                 .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
-    // Freeze both the exact 0.1.34 groups and the complete 0.1.35 results.
+    // Freeze the exact and supplemented groups, including whole-word shortcuts.
     // Include order, group names, all words and the number of extra matches.
     private static String exactDigest(Composition c, String[] primary) throws Exception {
         return candidateDigest(primary, ExpandedCandidates.exactGroups(c, primary, Rime::lookup));
@@ -584,10 +587,10 @@ public final class EngineTest {
         for (String[] sample : new String[][] {
             {"5", "l", "了", "3e4122b935a975f226c61e315fe6a9e828f2a877eb2631beb63395a1015abfd0",
                     "f041248b0beb30e3dfa87275b0ba69e60a1f735e6bc958df85b66a59c548324c"},
-            {"53", "le", "了", "5064bf3161434a56a8458467d12df069a4435e8b747f9502bbe0cc8b6465edf4",
-                    "4d6df06bb42cfe9c32af8a21f2283b5aa73f4690375a378bc9168af90a2132d6"},
-            {"64", "ni", "你", "261fa216e33b8a2a72e6dc6f9e8a9c0ca56dbfb3a47ec743f598b540d9eae8dc",
-                    "b890a4f068f76f8a5f266b0f30c6ab6abf00446976f29003dc47c44e47a0ee3a"},
+            {"53", "le", "了", "9c314008f0886028e1fd2d14ed3ea1cc9675fc8ba853726c1f150dc625c48bd4",
+                    "b9e0b894b32eaa24881ccb86a4ed500be0f7c4c2376355304ff22b51d924393b"},
+            {"64", "ni", "你", "8c84656e6fb7ac82651ee297195d978d51ab6e62a0a7ca5f85afb51287e3f415",
+                    "ac3c187d549b1332dedad7895a78393206c94d65182ffbd34e30fed0d6d6a68a"},
             {"6442", "ni'ha", "你哈", "dc1c27f18f3b6778f31ba07ba170c3f2de7e73922366ba652fb28d007963290a",
                     "41760bb3bf837406bc766eccd841e788cdd0b33bb64753c0e4e9259dafddeed7"},
             {"64426", "ni'hao", "你好", "82fc46e4a7c688a0580d03b83e06a92be5506a73a131a9378ac7007b9c07fbcf",
@@ -603,7 +606,7 @@ public final class EngineTest {
                     sample[0] + " 等待、首选和补查后均显示 " + sample[1]);
             check(sample[2].equals(words[0]) && sample[3].equals(exactDigest(c, primary))
                     && sample[4].equals(candidateDigest(more.folded(words), more)),
-                    sample[0] + " 首选、原精确排序与新版完整候选和展开分组");
+                    sample[0] + " 首选、精确及简拼排序与新版完整候选和展开分组");
             if (sample[0].equals("5")) {
                 check("了就看来将啦".equals(String.join("", Arrays.copyOf(words, 6)))
                         && c.options().subList(0, 4).equals(Arrays.asList("le","jiu","kan","lai"))
@@ -623,8 +626,8 @@ public final class EngineTest {
         String[] real = c.filterCandidates(Rime.lookup(c.input()));
         ExpandedCandidates actual = ExpandedCandidates.supplement(c, real, Rime::lookup);
         check("你好".equals(real[0]) && "ni'h".equals(c.display(real))
-                && "9c3c1d5e7ba7d513fcef750a58a9c59c4669c023f561bf5de3ae68d2b8bbc607".equals(exactDigest(c, real))
-                && "5dc360b8ee74bac9638a0ad2dbbca69161917ae4301f428cee8f870e50e8b1aa".equals(
+                && "8d68f72e1eb38bf3dabf1a0b1729481be8257ebb834f6579c72932a8c414e335".equals(exactDigest(c, real))
+                && "8788ffc7b3868daed77e7b40c6947d6ab62c0c1d8a40abe0e734ddf58602dfa2".equals(
                         candidateDigest(actual.folded(real), actual)),
                 "644 真实首选你好，省去 ao，精确及全部候选顺序");
         type(c, "64'4");
@@ -646,12 +649,12 @@ public final class EngineTest {
              "e4abc1f5d252775d149453bcf1d67d0029cb48ac95fcc5e4bae32b3eb17154ae",
              "9e2af59faf75ea22fe93cbd4bd4e7110f36d9189889b5258f26912fddc703ec9"},
             {"64748696426", "n ni ni's ni'si mi'shu ni'shuo ni'shuo'w ni'shuo'wo ni'shuo'wo'h ni'shuo'wo'ha ni'shuo'wo'hao",
-             "c9e8487a5094faad4d8b8b1e38921fb409d6b0d4870405f8e8107d493760910b",
-             "48d2ae001b271b9258e9349dc2a4af02d639ea4d6d21a2c571b27c1288986417"},
+             "290c55233a266faa3ae9dc56cd8689bd8de6156b0baa19777df5a57b6f3f4843",
+             "4a48bc8e5661113728a19fb8dff5fc2429ddea814eaae194295a3ab056505cc0"},
             // At key ten 0.1.30 left the last digit unread after can'kao'zhe.
             {"22652694343", "a ba ban bao'k ban'ka can'kao can'kao'w can'kao'yi can'kao'zhe can'kao'zhe'h' can'kao'zhe'ge",
-             "bfd7743b6ac3f07c2ad570cb2a78660e038298e55bae27c2f2e92da5eb946d44",
-             "af61e5e4603b5f67b32aa9242098d35fdefb7477bbf3af96ab08bc753139e913"}
+             "94fd8e42c02f83577a915ad1e23d58bae0d77715d9d7a3f0204fea62a7f451b2",
+             "60f8a9788ca484b33ef2de70510dc58dd25b371f2a6af7025d2e3458e04ce374"}
         }) {
             c.clear();
             StringBuilder digests = new StringBuilder(), exact = new StringBuilder();
@@ -673,7 +676,7 @@ public final class EngineTest {
                 digests.append(candidateDigest(more.folded(words), more));
             }
             check(sample[2].equals(sha256(exact.toString())) && sample[3].equals(sha256(digests.toString())),
-                    sample[0] + " 每一步的原精确排序及新版全部候选和展开分组");
+                    sample[0] + " 每一步的精确及简拼排序及新版全部候选和展开分组");
         }
         type(c, "64" + "5".repeat(30));
         String longTop = "ni'" + "l'".repeat(30);
@@ -718,8 +721,8 @@ public final class EngineTest {
                     "2e0bde105c82c1bda4bde27d7f7287fccb4866b6594fd2295acf74e47c524125"},
             {"64748696426", "你说我好", "ni'shuo'wo'hao", "57e4a3708a3760fcc042d0a4bc019a0b71a9e9ef5e18f0539bdf81f8030edf41",
                     "8cce980aece1d8caf7e8d6a276f631824654f2b70e4fd567126b9c98aa82ba1e"},
-            {"64", "你", "ni", "261fa216e33b8a2a72e6dc6f9e8a9c0ca56dbfb3a47ec743f598b540d9eae8dc",
-                    "b890a4f068f76f8a5f266b0f30c6ab6abf00446976f29003dc47c44e47a0ee3a"},
+            {"64", "你", "ni", "8c84656e6fb7ac82651ee297195d978d51ab6e62a0a7ca5f85afb51287e3f415",
+                    "ac3c187d549b1332dedad7895a78393206c94d65182ffbd34e30fed0d6d6a68a"},
             {"5555", "基金经理", "j'j'j'l", "fefbf9a49ef80e2dacbcc9a3c6ff2ce50901d63d25dfe5c2a029099eaf9f5a27",
                     "fefbf9a49ef80e2dacbcc9a3c6ff2ce50901d63d25dfe5c2a029099eaf9f5a27"},
             {"776946", "拼音", "q'po'xin", "ec02fb8c0e1b7b74d0034b09f886b689219c68138805a3d2b6b3bbb6bcc88637",
@@ -732,7 +735,7 @@ public final class EngineTest {
             check(!c.inFallback() && sample[1].equals(words[0]) && sample[2].equals(c.display(words, more))
                     && sample[3].equals(exactDigest(c, primary))
                     && sample[4].equals(candidateDigest(more.folded(words), more)),
-                    sample[0] + " 逐字核对顶部，首选、原精确排序与新版完整候选和展开分组");
+                    sample[0] + " 逐字核对顶部，首选、精确及简拼排序与新版完整候选和展开分组");
         }
 
         for (String[] sample : new String[][]{
@@ -864,11 +867,34 @@ public final class EngineTest {
         type(c, "64");
         String[] full = {"你","嗯","米","迷","拟","你好","泥"};
         List<String> mix = Arrays.asList(c.filterCandidates(full));
-        check(mix.subList(0,5).equals(Arrays.asList(full).subList(0,5))
-                && Collections.frequency(mix,"你好")==1 && mix.size()==22 && "那个".equals(mix.get(5))
-                && "泥".equals(mix.get(mix.size()-1)), "保留全拼前五、简拼词频排序、跨来源去重");
+        check(mix.subList(0,5).equals(Arrays.asList("你", "嗯", "那个", "美国", "你好"))
+                && Collections.frequency(mix,"你好")==1 && mix.size()==22 && "那个".equals(mix.get(2))
+                && "泥".equals(mix.get(mix.size()-1)), "完整单音节优先，简拼按词频进入前五、跨来源去重");
         c.clear();
         check(Rime.lookup("").length == 0, "空输入无候选");
+        for (String[] sample : new String[][]{
+                {"6455", "你看看", "ni'k'k"}, {"655", "你看看", "n'k'k"},
+                {"65526", "你看看", "n'k'kan"}, {"645265", "你看看", "ni'kan'k"},
+                {"9655", "我看看", "wo'k'k"}, {"6499", "你想想", "ni'x'x"},
+                {"52455", "来看看", "lai'k'k"}}) {
+            type(c, sample[0]);
+            String[] words = new Composition(c).filterCandidates(Rime.lookup(c.input()));
+            check(sample[1].equals(words[0]) && sample[2].equals(c.display(words))
+                    && Collections.frequency(Arrays.asList(words), sample[1]) == 1
+                    && c.frequencyKey(words[0], null) == null && !c.fullWord(words[0])
+                    && c.consumeCandidate(words[0]).isEmpty() && c.empty(),
+                    sample[0] + " 口语整词简混拼、实际读音、去重、全码消费且不当成全拼学习");
+        }
+        type(c, "6455");
+        check(c.lock("mi") && !Arrays.asList(c.filterCandidates(Rime.lookup(c.decoderInput()))).contains("你看看"),
+                "锁音不串入同键口语混拼");
+        type(c, "64'55");
+        check(c.filterCandidates(Associations.EMPTY).length == 0, "混拼不越过手动分词");
+        check(Abbreviations.score("一点点", 799) == Abbreviations.score("一点儿", 799)
+                && Math.abs(Abbreviations.score("一点点", 800) / Abbreviations.score("一点儿", 800) - 1.08) < 1e-6
+                && Abbreviations.score("哈哈哈", 1000) == Abbreviations.score("哈哈镜", 1000),
+                "末尾叠词达到频次门槛才加八个百分点，连续同字不额外奖励");
+        c.clear();
         stripGrades(c);
         stripChoices(c);
         syllableChoices(c, root);

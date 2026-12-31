@@ -217,7 +217,7 @@ final class ExpandedCandidates {
             result.groups.put(first, new ArrayList<>());
         }
 
-        // Reserve the folded list (up to 40 Rime and 16 initial matches) in within-group order.
+        // Reserve the folded list (up to 40 Rime, 16 initial and 16 mixed matches) in within-group order.
         Set<String> seen = new HashSet<>();
         for (Map.Entry<String, List<String>> group : c.groups(primary).entrySet()) {
             if (result.main.isEmpty() && !group.getKey().isEmpty()) result.main = group.getKey();
