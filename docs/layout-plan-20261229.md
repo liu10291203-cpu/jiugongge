@@ -174,7 +174,7 @@
 2. `Keyboard.java` 的构造函数、`layout()`、`item()`、`halfLetter()` 按模式应用内边和横纵边距。保留 `applyBottomPadding()`。在 `gridLayout()`、`gridColumn()`、`bottomPinyin()`、`SideColumn` 构造与 `rebuild()/update()` 对齐跨行和滚动窗口。
 3. `Keyboard.java` 的 `lettersLayout()`、`letter()`、`bottomLetters()` 设置新权重、锁定文案与读屏描述。`fn()`、`bottomKey()`、`keyFace()`、`hint()`、`spaceFace()` 对照字号与内边距，保留 `fitLabel()`。按 ③ 在 `t9()` 与 `gridLayout()` 或 `bar()` 迁移分词，核对数字 1 的下游处理与无障碍提示。
 4. `Keyboard.java` 的 `tool()`、`bar()`、`candidateArrow()`、`label()` 核对工具、拼音、候选与箭头，施工前确认 CandidateBox 高度及最小宽常量。复用 `Style.java` 的 `text()`、`round()`、`key()` 和主题色访问器。
-5. 对 `bindSpace()`、`erase()`、`setEnterLabel()`、`showPanel()` 做行为回归，覆盖直输框、横竖屏、导航避让、深色、字体放大与连删取消。另测原有数字与符号页、展开候选页。保持离线、零权限、不学习词频、不记录输入。
+5. 对 `bindSpace()`、`erase()`、`setEnterLabel()`、`showPanel()` 做行为回归，覆盖直输框、横竖屏、导航避让、深色、字体放大与连删取消。另测原有数字与符号页、展开候选页。保持离线、仅震动权限、不学习词频、不记录输入。
 
 ## 八、验收断言
 

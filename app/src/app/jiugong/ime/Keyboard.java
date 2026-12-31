@@ -4,8 +4,14 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.util.TypedValue;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
@@ -14,6 +20,7 @@ import java.util.function.Consumer;
 import android.widget.*;
 import java.util.*;
 
+import static android.media.AudioManager.*;
 import static android.view.ViewGroup.LayoutParams.*;
 import static app.jiugong.ime.JiugongService.Mode;
 
@@ -22,6 +29,7 @@ final class Keyboard {
     final LinearLayout view;
     private final Style s;
     private final Listener listener;
+    private final AndroidFeedback feedback;
     private final LinearLayout toolbar, pad;
     private int height, candidateSp, expandedSp;
     private boolean wide;
@@ -30,7 +38,7 @@ final class Keyboard {
     private LinearLayout expandedBody;
     private ScrollView expandedScroll, textScroll;
     private final StripMetrics.Position expandedPosition = new StripMetrics.Position();
-    private ReadingStrip reading, candidates;
+    private ReadingStrip reading, candidates, abbreviationStrip;
     private String[] lastCandidates = {};
     private String barInput;
     private PopupMenu candidateMenu;
@@ -51,6 +59,9 @@ final class Keyboard {
     private Runnable refitHeight;
     private final int systemNavigationBarHeight;
     private final BackspaceRepeat repeat;
+    private boolean deleteSwipe;
+    private DeleteKey activeDelete, expandedDelete;
+    private TextView deleteNotice;
     private final CandidateBox candidateBox;
     private String enterLabel = "回车";
     private boolean composing;
@@ -64,6 +75,7 @@ final class Keyboard {
 
     Keyboard(Context context, Listener listener, CandidateBox candidateBox) {
         this.listener = listener;
+        feedback = new AndroidFeedback(context);
         s = new Style(context);
         this.candidateBox = candidateBox;
         systemNavigationBarHeight = readNavigationBarHeight(context);
@@ -76,6 +88,7 @@ final class Keyboard {
                 String choice = null;
                 if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
                     singleTouch = false;
+                    cancelDelete();
                     closeStrip();
                 } else if (selection != null && action == MotionEvent.ACTION_MOVE) {
                     int old = selection.selected();
@@ -83,6 +96,7 @@ final class Keyboard {
                     if (selection.selected() != old) highlight();
                 } else if (selection != null && action == MotionEvent.ACTION_UP) {
                     choice = selection.finish(fingerX, fingerY);
+                    if (choice != null) feedback.press(FX_KEYPRESS_STANDARD);
                     closeStrip();
                 }
                 boolean handled = super.dispatchTouchEvent(event);
@@ -103,6 +117,7 @@ final class Keyboard {
                 if (!focused) {
                     touching = false;
                     closeStrip();
+                    cancelDelete();
                     repeat.stop();
                     if (pendingBar != null) pendingBar.run();
                 }
@@ -129,6 +144,8 @@ final class Keyboard {
         view.addView(toolbar, MATCH_PARENT, WRAP_CONTENT);
         view.addView(pad, MATCH_PARENT, WRAP_CONTENT);
     }
+
+    boolean themeChanged(int uiMode) { return s.themeChanged(uiMode); }
 
     boolean updateSizes(int portraitDp, int sizeSp) {
         Resources resources = s.context.getResources();
@@ -161,6 +178,8 @@ final class Keyboard {
 
     void stopTouch() {
         if (candidateMenu != null) candidateMenu.dismiss();
+        cancelDelete();
+        dismissDeleteHint();
         touching = false;
         closeStrip();
         pendingBar = null;
@@ -173,7 +192,7 @@ final class Keyboard {
         barInput = null;
         lastCandidates = new String[0];
         readingText = "";
-        reading = candidates = null;
+        reading = candidates = abbreviationStrip = null;
         showPanel(false);
         toolbar.removeAllViews();
     }
@@ -191,10 +210,37 @@ final class Keyboard {
         return r;
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private void bindPress(View target, int effect, View.OnTouchListener gesture) {
+        target.setSoundEffectsEnabled(false);
+        target.setHapticFeedbackEnabled(false);
+        target.setOnTouchListener((button, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && button.isClickable()) feedback.press(effect);
+            return gesture != null && gesture.onTouch(button, event);
+        });
+    }
+
+    private void bindTap(View target) {
+        bindPress(target, FX_KEY_CLICK, null);
+    }
+
+    private static int keyEffect(String action) {
+        switch (action) {
+            case "空格": case "选择/空格": return FX_KEYPRESS_SPACEBAR;
+            case "退格": case "选择/退格": case "行高/删除": return FX_KEYPRESS_DELETE;
+            case "回车": case "选择/回车": return FX_KEYPRESS_RETURN;
+            default: return action.startsWith("选择/") || action.startsWith("行高/") || "候选切换".equals(action)
+                    ? FX_KEY_CLICK : FX_KEYPRESS_STANDARD;
+        }
+    }
+
     private void bindKey(View v, int bg, String action) {
         v.setBackground(s.key(bg, 10));
         v.setElevation(s.dp(1));
         v.setFocusable(true);
+        int effect = keyEffect(action);
+        if ("无动作".equals(action)) v.setSoundEffectsEnabled(false);
+        else if (effect != FX_KEYPRESS_DELETE) bindPress(v, effect, null);
         // Enter uses the platform's single click on release, with no repeat timer.
         v.setOnClickListener(button -> listener.key(action));
     }
@@ -215,20 +261,125 @@ final class Keyboard {
         return eraseKey("退格");
     }
 
-    private ImageView eraseKey(String action) {
-        ImageView back = new ImageView(s.context) {
-            @Override public void onWindowFocusChanged(boolean focused) {
-                super.onWindowFocusChanged(focused);
-                if (!focused) {
-                    cancelLongPress();
-                    repeat.stop();
+    void enableDeleteSwipe(boolean enabled) {
+        if (deleteSwipe == enabled) return;
+        cancelDelete();
+        deleteSwipe = enabled;
+        if (expandedDelete != null) expandedDelete.describe();
+    }
+
+    private void dismissDeleteHint() {
+        if (deleteNotice != null) toolbar.getOverlay().remove(deleteNotice);
+        deleteNotice = null;
+    }
+
+    void deleteHint(String message) {
+        dismissDeleteHint();
+        TextView notice = s.text(message, 15, s.ink());
+        notice.setBackgroundColor(s.surface());
+        notice.setGravity(Gravity.CENTER);
+        notice.measure(View.MeasureSpec.makeMeasureSpec(toolbar.getWidth(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(toolbar.getHeight(), View.MeasureSpec.EXACTLY));
+        notice.layout(0, 0, toolbar.getWidth(), toolbar.getHeight());
+        toolbar.getOverlay().add(notice);
+        deleteNotice = notice;
+        toolbar.postDelayed(() -> { if (deleteNotice == notice) dismissDeleteHint(); }, 1000);
+    }
+
+    private void cancelDelete() {
+        if (activeDelete == null) return;
+        DeleteKey back = activeDelete;
+        activeDelete = null;
+        back.removeCallbacks(back.hold);
+        back.swipe.cancel();
+        back.setPressed(false);
+        back.invalidate();
+        repeat.stop();
+    }
+
+    private final class DeleteKey extends ImageView {
+        final DeleteSwipe swipe = new DeleteSwipe(ViewConfiguration.get(s.context).getScaledTouchSlop(),
+                s.dp(24), s.dp(8));
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Runnable hold = () -> {
+            if (activeDelete == this && singleTouch && isShown() && swipe.longPress()) performLongClick();
+        };
+
+        DeleteKey() {
+            super(s.context);
+            paint.setColor(s.ink());
+            paint.setTextAlign(Paint.Align.CENTER);
+        }
+
+        void describe() {
+            setContentDescription(deleteSwipe ? "退格，长按连续删除，上滑删除光标前内容，下滑撤回最近删除" : "退格，长按连续删除");
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            String face = swipe.face();
+            if (face.isEmpty()) {
+                super.onDraw(canvas);
+                return;
+            }
+            paint.setFakeBoldText(face.length() > 1);
+            paint.setTextSize(Math.min(s.dp(20), Math.min(getHeight() * .7f, getWidth() * .45f)));
+            canvas.drawText(face, getWidth() / 2f, (getHeight() - paint.ascent() - paint.descent()) / 2f, paint);
+        }
+
+        @Override public void onWindowFocusChanged(boolean focused) {
+            super.onWindowFocusChanged(focused);
+            if (!focused) {
+                cancelLongPress();
+                cancelDelete();
+                repeat.stop();
+            }
+        }
+
+        boolean touch(MotionEvent event) {
+            float touchX = event.getX(), touchY = event.getY();
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                cancelDelete();
+                dismissDeleteHint();
+                if (!singleTouch || !swipe.start(touchX, touchY, getWidth(), getHeight())) return true;
+                activeDelete = this;
+                getParent().requestDisallowInterceptTouchEvent(true);
+                repeat.down(this);
+                setPressed(true);
+                postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+            } else if (activeDelete == this) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_MOVE:
+                        if (swipe.repeating()) {
+                            if (!repeat.move(this, touchX, touchY, getWidth(), getHeight())) cancelDelete();
+                        } else {
+                            swipe.move(touchX, touchY);
+                            if (!swipe.face().isEmpty()) removeCallbacks(hold);
+                            invalidate();
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                        String action = swipe.finish(touchX, touchY);
+                        cancelDelete();
+                        if ("退格".equals(action)) performClick();
+                        else if (action != null) listener.key(action);
+                        break;
+                    case MotionEvent.ACTION_POINTER_DOWN:
+                    case MotionEvent.ACTION_CANCEL:
+                        cancelDelete();
+                        break;
                 }
             }
-        };
+            return true;
+        }
+    }
+
+    private DeleteKey eraseKey(String action) {
+        DeleteKey back = new DeleteKey();
         back.setImageResource(R.drawable.erase);
         back.setColorFilter(s.ink());
         back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        back.setContentDescription("退格，长按连续删除");
+        if ("退格".equals(action)) back.describe();
+        else back.setContentDescription("退格，长按连续删除");
         bindRepeat(back, action);
         return back;
     }
@@ -238,6 +389,7 @@ final class Keyboard {
         back.setOnFocusChangeListener((v, focused) -> {
             if (!focused) {
                 v.cancelLongPress();
+                if (v == activeDelete) cancelDelete();
                 repeat.stop();
             }
         });
@@ -245,7 +397,8 @@ final class Keyboard {
             repeat.longPress(v, action);
             return true;
         });
-        back.setOnTouchListener((v, event) -> {
+        bindPress(back, keyEffect(action), (v, event) -> {
+            if (deleteSwipe && "退格".equals(action)) return ((DeleteKey) v).touch(event);
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     repeat.down(v);
@@ -279,7 +432,12 @@ final class Keyboard {
         }
     }
 
-    private void bindStrip(View key, String labels) {
+    private void bindStrip(View key, String labels, String tap) {
+        key.setOnTouchListener(null);
+        key.setOnClickListener(v -> {
+            feedback.press(FX_KEYPRESS_STANDARD);
+            listener.key(tap);
+        });
         key.setOnLongClickListener(v -> {
             if (!touching || !singleTouch || !v.isShown()) return true;
             android.graphics.Rect bounds = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
@@ -333,7 +491,7 @@ final class Keyboard {
         boolean compact = wide;
         keyFace(key, abc, compact ? 14 : 18, Integer.toString(n));
         board.key(key, 1 + (n - 1) % 3, (n - 1) / 3, s.keySurface(), n == 1 ? "分词" : Integer.toString(n));
-        if (n != 1) bindStrip(key, SelectionStrip.nine((char) ('0' + n)));
+        if (n != 1) bindStrip(key, SelectionStrip.nine((char) ('0' + n)), Integer.toString(n));
         else key.setOnLongClickListener(v -> {
             listener.key("长按/1");
             return true;
@@ -399,14 +557,6 @@ final class Keyboard {
             int line = s.dp(1);
             int count = items.size() + (punctuation ? 1 : 0);
             for (int index = 0; index < count; ++index) {
-                if (expanded && index > 0) {
-                    View divider = new View(s.context);
-                    divider.setBackgroundColor(s.muted());
-                    divider.setAlpha(0.25f);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, line);
-                    lp.setMargins(s.dp(8), 0, s.dp(8), 0);
-                    itemsView.addView(divider, lp);
-                }
                 boolean customize = index == items.size();
                 String value = customize ? "自定义" : items.get(index);
                 TextView button = s.text(value, customize ? 14 : punctuation ? 21 : value.length() >= 5 ? 13 : 15,
@@ -416,6 +566,7 @@ final class Keyboard {
                 button.setContentDescription(customize ? "自定义符号" : (punctuation ? "标点 " : "音节 ") + value + (chosen ? "，已选" : ""));
                 button.setBackground(s.key(chosen ? s.accent() : s.alt(), 0));
                 String action = punctuation ? KeyboardGrid.markAction(value) : chosen ? "解锁/" + index : "音/" + value;
+                bindTap(button);
                 button.setOnClickListener(v -> listener.key(action));
                 if (!punctuation && !chosen) bindLetterLock(button, value);
                 String alternate = punctuation ? Punctuation.alternate(value) : null;
@@ -504,7 +655,7 @@ final class Keyboard {
     private void bindSpace(View key) {
         SpaceSwipe swipe = new SpaceSwipe(s.dp(16), listener);
         key.setContentDescription("空格，左右滑动移动光标");
-        key.setOnTouchListener((v, event) -> {
+        bindPress(key, FX_KEYPRESS_SPACEBAR, (v, event) -> {
             float x = event.getX(), y = event.getY();
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -516,8 +667,7 @@ final class Keyboard {
                     break;
                 case MotionEvent.ACTION_UP:
                     v.setPressed(false);
-                    if (swipe.finish(x, y) && event.getEventTime() - event.getDownTime()
-                            < ViewConfiguration.getLongPressTimeout()) v.performClick();
+                    if (swipe.finish(x, y)) v.performClick();
                     break;
                 case MotionEvent.ACTION_POINTER_DOWN:
                 case MotionEvent.ACTION_CANCEL:
@@ -696,7 +846,7 @@ final class Keyboard {
                 FrameLayout key = new FrameLayout(s.context);
                 keyFace(key, text, wide ? 16 : 20, hold);
                 board.key(key, row, row == 2 ? i + 1 : i, s.keySurface(), text);
-                if (!hold.isEmpty()) bindStrip(key, SelectionStrip.english(text, hold));
+                if (!hold.isEmpty()) bindStrip(key, SelectionStrip.english(text, hold), text);
             }
         }
         board.key(eraseKey(), 2, 8, s.englishFunction(), "退格");
@@ -798,6 +948,7 @@ final class Keyboard {
         if (action != null) {
             v.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
             v.setBackground(s.key(0, 9));
+            bindTap(v);
             v.setOnClickListener(button -> listener.key(action));
         }
         r.addView(v, WRAP_CONTENT, MATCH_PARENT);
@@ -855,6 +1006,7 @@ final class Keyboard {
 
         // Keep the delete target attached throughout a long press, including async refreshes.
         ImageView back = eraseKey();
+        expandedDelete = (DeleteKey) back;
         bindKey(back, s.alt(), "退格");
         right.addView(back, eraseParams);
     }
@@ -879,129 +1031,6 @@ final class Keyboard {
         }
     }
 
-    void showSymbolEditor(SymbolColumn.Editor editor) {
-        openTool("自定义");
-        new SymbolPanel(editor).show();
-    }
-
-    private final class SymbolPanel {
-        private static final int COLUMNS = 9;
-        private final SymbolColumn.Editor editor;
-        private final LinearLayout body = toolBody;
-        private final LinearLayout current = column(), library = column();
-        private final ScrollView currentScroll = new ScrollView(s.context), libraryScroll = new ScrollView(s.context);
-        private final int controlHeight = s.dp(34);
-        private final int cellHeight = Math.max(s.dp(31), (2 * height - controlHeight) / 3);
-        private TextView title, up, down, delete, category;
-
-        SymbolPanel(SymbolColumn.Editor editor) { this.editor = editor; }
-
-        void show() {
-            toolbar.removeAllViews();
-            LinearLayout header = row(toolbar, s.dp(CandidateBox.COLLAPSED_HEIGHT_DP));
-            title = fitted(editor.heading(), 17, s.ink());
-            header.addView(title, new LinearLayout.LayoutParams(0, MATCH_PARENT, 2));
-            action(header, "恢复默认", () -> {
-                editor.reset();
-                currentScroll.scrollTo(0, 0);
-                refresh();
-            });
-            action(header, "返回", () -> listener.key("工具返回"));
-            addGrid(currentScroll, current);
-            LinearLayout actions = row(body, controlHeight);
-            up = action(actions, "上移", () -> move(-1));
-            down = action(actions, "下移", () -> move(1));
-            delete = action(actions, "删除", () -> result(editor.delete()));
-            LinearLayout tabs = row(body, controlHeight);
-            tabs.setBackgroundColor(s.surface());
-            label(tabs, "符号库", 14, s.muted(), null, Gravity.CENTER_VERTICAL);
-            LinearLayout categories = strip(tabs);
-            addGrid(libraryScroll, library);
-            for (String name : editor.categories()) {
-                TextView tab = label(categories, name, 14, s.ink(), null, Gravity.CENTER_VERTICAL);
-                tab.setBackground(s.key(0, 6));
-                tab.setOnClickListener(view -> choose(tab, name));
-                if (category == null) choose(tab, name);
-            }
-            refresh();
-        }
-
-        private TextView action(LinearLayout row, String text, Runnable click) {
-            TextView button = fitted(text, 16, s.accent());
-            button.setBackground(s.key(s.surface(), 6));
-            button.setOnClickListener(view -> { if (body == toolBody) click.run(); });
-            row.addView(button, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
-            return button;
-        }
-
-        private void addGrid(ScrollView scroll, LinearLayout grid) {
-            scroll.addView(grid, MATCH_PARENT, WRAP_CONTENT);
-            body.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
-        }
-
-        private void choose(TextView tab, String name) {
-            if (category != null) category.setTextColor(s.ink());
-            category = tab;
-            tab.setTextColor(s.accent());
-            fill(library, editor.grid(name));
-            libraryScroll.scrollTo(0, 0);
-        }
-
-        private void fill(LinearLayout grid, List<String> values) {
-            grid.removeAllViews();
-            for (int start = 0; start < values.size(); start += COLUMNS) {
-                LinearLayout line = row(grid, cellHeight);
-                line.setWeightSum(COLUMNS);
-                for (int index = start; index < Math.min(values.size(), start + COLUMNS); index++) {
-                    int position = index;
-                    String value = values.get(index);
-                    boolean selected = grid == current && position == editor.selected;
-                    TextView button = fitted(value, 16, selected ? s.onAccent() : s.ink());
-                    button.setSelected(selected);
-                    button.setContentDescription((grid == current ? "第" + (position + 1) + "个 " : "添加 ") + value);
-                    button.setBackground(s.key(selected ? s.accent() : s.keySurface(), 6));
-                    button.setOnClickListener(view -> {
-                        if (body != toolBody) return;
-                        if (grid == library) result(editor.add(value));
-                        else {
-                            editor.select(position);
-                            refresh();
-                        }
-                    });
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, MATCH_PARENT, 1);
-                    params.setMargins(1, 1, 1, 1);
-                    line.addView(button, params);
-                }
-            }
-        }
-
-        private void move(int delta) {
-            editor.move(delta);
-            refresh();
-        }
-
-        private void result(String error) {
-            if (error == null) refresh();
-            else feedback(error);
-        }
-
-        private void refresh() {
-            title.setText(editor.heading());
-            up.setEnabled(editor.canMove(-1));
-            down.setEnabled(editor.canMove(1));
-            delete.setEnabled(editor.selected >= 0);
-            up.setTextColor(up.isEnabled() ? s.accent() : s.muted());
-            down.setTextColor(down.isEnabled() ? s.accent() : s.muted());
-            delete.setTextColor(delete.isEnabled() ? s.danger() : s.muted());
-            fill(current, editor.items);
-            if (editor.selected >= 0) {
-                View line = current.getChildAt(editor.selected / COLUMNS);
-                line.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-                        currentScroll.scrollTo(0, Math.max(bottom - currentScroll.getHeight(), Math.min(top, currentScroll.getScrollY()))));
-            }
-        }
-    }
-
     void openTool(String name) {
         stopTouch();
         showPanel(false);
@@ -1017,21 +1046,19 @@ final class Keyboard {
     void showTexts(TextPanel panel, TextPanel.Listener actions) {
         int previous = textScroll == null ? 0 : textScroll.getScrollY();
         toolBody.removeAllViews();
-        LinearLayout header = row(toolBody, Math.min(height, s.dp(48)));
-        if (panel.clipboard) header.addView(new Space(s.context), s.dp(56), MATCH_PARENT);
-        TextView title = s.text(panel.clipboard ? "剪贴板" : "常用语", 17, s.ink());
-        header.addView(title, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
-        if (panel.clipboard) panelButton(header, "清空", panel, actions, TextPanel.Action.CLEAR, -1);
-
         ScrollView scroll = new ScrollView(s.context);
         textScroll = scroll;
+        String paneTitle = panel.clipboard ? "剪贴板" : "常用语";
+        if (android.os.Build.VERSION.SDK_INT >= 28) scroll.setAccessibilityPaneTitle(paneTitle);
+        else scroll.setContentDescription(paneTitle);
         scroll.setFillViewport(true);
         LinearLayout rows = column();
+        rows.setPadding(0, pad.getPaddingTop(), 0, pad.getPaddingBottom());
         rows.setGravity(Gravity.CENTER_VERTICAL);
         scroll.addView(rows, MATCH_PARENT, WRAP_CONTENT);
-        toolBody.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
+        toolBody.addView(scroll, MATCH_PARENT, MATCH_PARENT);
         if (panel.size() == 0) {
-            String hint = panel.clipboard ? "暂无记录，复制文本后在此查看" : "请在引导页添加常用语";
+            String hint = panel.clipboard ? "暂无剪贴板记录，复制文本后在此查看" : "暂无常用语，请在引导页添加";
             rows.addView(s.text(hint, 15, s.muted()), MATCH_PARENT, s.dp(60));
         } else {
             rows.setGravity(Gravity.TOP);
@@ -1048,6 +1075,7 @@ final class Keyboard {
                 // Keep both lines outside the entire corner touch target, including in RTL.
                 text.setPadding(s.dp(12), 0, panel.clipboard ? toggleSize : s.dp(8), 0);
                 text.setBackground(s.key(s.keySurface(), 9));
+                bindTap(text);
                 text.setOnClickListener(v -> actions.click(panel, TextPanel.Action.SELECT, index));
                 line.addView(text, MATCH_PARENT, MATCH_PARENT);
                 if (panel.clipboard) {
@@ -1056,6 +1084,7 @@ final class Keyboard {
                     toggle.setPadding(0, s.dp(6), s.dp(8), 0);
                     toggle.setContentDescription(panel.description(i));
                     toggle.setBackground(s.key(0, 9));
+                    bindTap(toggle);
                     toggle.setOnClickListener(v -> actions.click(panel, TextPanel.Action.TOGGLE, index));
                     line.addView(toggle, new FrameLayout.LayoutParams(toggleSize, toggleSize, Gravity.TOP | Gravity.RIGHT));
                     if (panel.expanded(i)) {
@@ -1087,6 +1116,7 @@ final class Keyboard {
         icon.setColorFilter(color);
         button.addView(icon, s.dp(20), s.dp(20));
         button.addView(fitted(title, 14, color), MATCH_PARENT, s.dp(22));
+        bindTap(button);
         button.setOnClickListener(v -> actions.click(panel, action, index));
         row.addView(button, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
     }
@@ -1115,6 +1145,8 @@ final class Keyboard {
         TextView cancel = label(editor, "取消", 15, s.muted(), null, Gravity.CENTER_VERTICAL);
         editor.addView(field, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
         TextView save = label(editor, "保存", 15, s.accent(), null, Gravity.CENTER_VERTICAL);
+        bindTap(cancel);
+        bindTap(save);
         cancel.setOnClickListener(v -> { if (editor == clipEditor) finish.accept(null); });
         save.setOnClickListener(v -> { if (editor == clipEditor) finish.accept(field.getText().toString()); });
         editor.setPadding(0, s.dp(4), 0, s.dp(4));
@@ -1169,6 +1201,7 @@ final class Keyboard {
         direction(disk, "左", Gravity.LEFT | Gravity.CENTER_VERTICAL, 270);
         selectionToggle = fitted("选择", 15, s.ink());
         selectionToggle.setFocusable(true);
+        bindTap(selectionToggle);
         selectionToggle.setOnClickListener(v -> listener.key("选择/选择模式"));
         disk.addView(selectionToggle, new FrameLayout.LayoutParams(0, 0, Gravity.CENTER));
 
@@ -1307,6 +1340,7 @@ final class Keyboard {
             label = s.text(action, MenuGrid.LABEL_SP, s.ink());
             paint = new android.graphics.Paint(label.getPaint());
             addView(label, MATCH_PARENT, WRAP_CONTENT);
+            bindTap(this);
             setOnClickListener(button -> {
                 if (clear) confirmClear(action);
                 else listener.key(action);
@@ -1338,6 +1372,7 @@ final class Keyboard {
         button.setPadding(s.dp(8), 0, s.dp(8), 0);
         button.setBackground(s.key(s.keySurface(), 12));
         button.setFocusable(true);
+        bindTap(button);
         button.setOnClickListener(view -> listener.key(action));
         LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(0, MATCH_PARENT, weight);
         if (confirm.getChildCount() > 0) slot.setMarginStart(s.dp(8));
@@ -1391,6 +1426,7 @@ final class Keyboard {
         if (action != null) {
             String key = "行高/" + action;
             button.setFocusable(true);
+            bindPress(button, keyEffect(key), null);
             button.setOnClickListener(view -> listener.key(key));
             if (action.equals("加") || action.equals("减")) {
                 button.setContentDescription(action.equals("加") ? "增大键盘行高" : "减小键盘行高");
@@ -1426,14 +1462,6 @@ final class Keyboard {
         toolBody.addView(scroll, MATCH_PARENT, MATCH_PARENT);
     }
 
-    private void panelButton(LinearLayout row, String title, TextPanel panel, TextPanel.Listener actions,
-                             TextPanel.Action action, int index) {
-        TextView button = label(row, title, 15, s.accent(), null, Gravity.CENTER_VERTICAL);
-        button.setMinWidth(s.dp(56));
-        button.setBackground(s.key(0, 9));
-        button.setOnClickListener(v -> actions.click(panel, action, index));
-    }
-
     boolean expanded() { return candidateBox.expanded(); }
 
     private void tintTool(ImageView icon, boolean active) {
@@ -1449,7 +1477,7 @@ final class Keyboard {
         tintTool(icon, false);
         icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         icon.setContentDescription(description);
-        icon.setHapticFeedbackEnabled(false);
+        bindTap(icon);
         icon.setOnLongClickListener(v -> true);
         icon.setFocusable(true);
         icon.setOnClickListener(v -> listener.key(action));
@@ -1459,12 +1487,33 @@ final class Keyboard {
         top.addView(icon, lp);
     }
 
+    private TextView abbreviation(LocalTexts.Phrases.Entry entry, boolean expanded,
+                                  Consumer<LocalTexts.Phrases.Entry> choose) {
+        String preview = expanded ? entry.text : CandidateBox.abbreviationPreview(entry.text);
+        SpannableString title = new SpannableString("缩 " + preview);
+        title.setSpan(new RelativeSizeSpan(0.65f), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        title.setSpan(new ForegroundColorSpan(s.accent()), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView label = s.text("", expanded ? expandedSp : candidateSp, s.ink());
+        label.setText(title);
+        label.setGravity(Gravity.START | (expanded ? Gravity.CENTER_VERTICAL : Gravity.TOP));
+        label.setMaxLines(expanded ? 2 : 1);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
+        label.setPadding(s.dp(8), 0, s.dp(8), 0);
+        label.setBackground(s.key(0, 9));
+        label.setOnClickListener(button -> choose.accept(entry));
+        guardBounds(label);
+        return label;
+    }
+
     void bar(Mode mode, Composition c, String[] words, ExpandedCandidates more,
              boolean loading, boolean failed, String[] suggestions, boolean toolsAllowed, List<String> pins,
-             FrequencyRanking ranking, Calculation calculation) {
+             FrequencyRanking ranking, Calculation calculation, List<LocalTexts.Phrases.Entry> abbreviations,
+             Consumer<LocalTexts.Phrases.Entry> chooseAbbreviation) {
         boolean same = !c.empty() && c.isLiteral() == barLiteral && c.input().equals(barInput);
         if (same && touching) {
-            pendingBar = () -> bar(mode, c, words, more, loading, failed, suggestions, toolsAllowed, pins, ranking, calculation);
+            pendingBar = () -> bar(mode, c, words, more, loading, failed, suggestions, toolsAllowed, pins, ranking,
+                    calculation, abbreviations, chooseAbbreviation);
             return;
         }
         pendingBar = null;
@@ -1489,15 +1538,19 @@ final class Keyboard {
             retype.setTextColor(enabled ? s.ink() : s.muted());
         }
         boolean wasExpanded = candidateBox.expanded();
-        candidateBox.update(!c.empty() && !barLiteral, words.length + (more == null ? 0 : more.extraEnds.size()));
+        candidateBox.update(!c.empty() && !barLiteral, words.length + abbreviations.size() + (more == null ? 0 : more.extraEnds.size()));
         boolean expanded = candidateBox.expanded();
-        if (wasExpanded && !expanded) repeat.stop();
+        if (wasExpanded && !expanded) {
+            cancelDelete();
+            repeat.stop();
+        }
         showPanel(expanded);
         if (mode == Mode.PINYIN) (expanded ? expandedSide : side).update(c);
-        boolean reuse = same && reading != null && expanded == (candidates == null);
+        boolean reuse = same && reading != null && expanded == (candidates == null)
+                && (expanded || (abbreviationStrip == null) == abbreviations.isEmpty());
         if (!reuse) {
             toolbar.removeAllViews();
-            reading = candidates = null;
+            reading = candidates = abbreviationStrip = null;
         }
         int collapsedHeight = s.dp(CandidateBox.COLLAPSED_HEIGHT_DP);
         if (c.empty()) {
@@ -1549,6 +1602,11 @@ final class Keyboard {
                 fitRow(clear, topHeight);
                 LinearLayout lower = row(toolbar, collapsedHeight - topHeight);
                 lower.setBackgroundColor(s.keySurface());
+                if (!abbreviations.isEmpty()) {
+                    abbreviationStrip = new ReadingStrip(s, false);
+                    abbreviationStrip.previews = true;
+                    lower.addView(abbreviationStrip, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+                }
                 candidates = new ReadingStrip(s, false);
                 lower.addView(candidates, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
                 if (!barLiteral) candidateArrow(lower);
@@ -1587,7 +1645,9 @@ final class Keyboard {
             flow.removeAllViews();
             int line = s.dp(CandidateBox.EXPANDED_ROW_DP);
             expandedItems = CandidatePanel.project(c, visibleWords, more, pins);
-            if (expandedItems.isEmpty() && !status.isEmpty())
+            for (LocalTexts.Phrases.Entry entry : abbreviations)
+                flow.add(abbreviation(entry, true, chooseAbbreviation), true, CandidateBox.Kind.PHRASE);
+            if (abbreviations.isEmpty() && expandedItems.isEmpty() && !status.isEmpty())
                 flow.add(fitRow(s.text(status, 15, s.muted()), line), true, CandidateBox.Kind.FLOW);
             CandidatePanel.Item previous = null;
             boolean highlighted = false;
@@ -1611,9 +1671,15 @@ final class Keyboard {
             }
         } else {
             candidates.refill(reuse);
+            if (abbreviationStrip != null) {
+                abbreviationStrip.refill(reuse);
+                for (LocalTexts.Phrases.Entry entry : abbreviations)
+                    abbreviationStrip.items.addView(abbreviation(entry, false, chooseAbbreviation), WRAP_CONTENT, MATCH_PARENT);
+                candidates.setVisibility(visibleWords.length == 0 ? View.GONE : View.VISIBLE);
+            }
             int line = collapsedHeight - topHeight - 2 * s.dp(1);
             LinearLayout list = candidates.items;
-            if (visibleWords.length == 0 && !status.isEmpty())
+            if (abbreviations.isEmpty() && visibleWords.length == 0 && !status.isEmpty())
                 fitRow(label(list, status, 15, s.muted(), null, Gravity.TOP), line);
             for (int i = 0; i < visibleWords.length; i++) {
                 TextView v = label(list, visibleWords[i], candidateSp, i == 0 ? s.accent() : s.ink(),
@@ -1643,9 +1709,9 @@ final class Keyboard {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private static void guardBounds(TextView key) {
+    private void guardBounds(TextView key) {
         // Disallow the normal tap slop across a neighbouring syllable, clear or candidate row.
-        key.setOnTouchListener((v, event) -> {
+        bindPress(key, FX_KEY_CLICK, (v, event) -> {
             int action = event.getActionMasked();
             if ((action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)
                     && (event.getX() < 0 || event.getX() >= v.getWidth()
@@ -1702,6 +1768,7 @@ final class Keyboard {
         arrow.setRotation(candidateBox.expanded() ? 180f : 0f);
         arrow.setContentDescription(candidateBox.expanded() ? "收起候选" : "展开候选");
         arrow.setBackground(s.key(0, 9));
+        bindTap(arrow);
         arrow.setOnClickListener(v -> listener.key("候选切换"));
         row.addView(arrow, s.dp(48), MATCH_PARENT);
     }

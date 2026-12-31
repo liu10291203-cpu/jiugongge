@@ -125,6 +125,24 @@ public final class PolicyTest {
         if (flow.left != 0 || flow.row != 2) throw new AssertionError("group wrap");
         System.out.println("PASS 长短词按实测宽度同行、溢出或换组另起一行");
         count++;
+        for (int width : new int[]{240, 320, 393, 720}) {
+            int viewport = (width - 48) / 2;
+            for (int matches : new int[]{1, 2, 100}) {
+                int limit = CandidateBox.previewWidth(viewport, CandidateBox.MIN_WORD_DP, matches);
+                if (limit < CandidateBox.MIN_WORD_DP || limit > viewport || width - 48 - viewport < CandidateBox.MIN_WORD_DP
+                        || matches > 1 && limit + CandidateBox.MIN_WORD_DP > viewport)
+                    throw new AssertionError("abbreviation viewport");
+            }
+            flow = new CandidateBox.Flow(width);
+            flow.place(1, true, CandidateBox.Kind.PHRASE);
+            if (flow.width != width || flow.left != 0) throw new AssertionError("short abbreviation");
+            flow.place(width * 30, true, CandidateBox.Kind.PHRASE);
+            if (flow.width != width || flow.row != 1) throw new AssertionError("long abbreviation");
+            flow.place(60, true, CandidateBox.Kind.SINGLE);
+            if (flow.left != 0 || flow.row != 2) throw new AssertionError("first regular word");
+        }
+        System.out.println("PASS 缩写横滚限宽保留正常首选，展开短长条目均独占整行且普通候选另起");
+        count++;
         if (CandidateBox.kind("𠀀") != CandidateBox.Kind.SINGLE
                 || CandidateBox.kind("𠀀我你") != CandidateBox.Kind.FLOW
                 || CandidateBox.kind("𠀀我你他") != CandidateBox.Kind.FULL

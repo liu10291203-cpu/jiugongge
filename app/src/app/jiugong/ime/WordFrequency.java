@@ -12,6 +12,7 @@ final class WordFrequency {
     static final int LIMIT = 5000;
     private static final Pattern VALID = Pattern.compile("[一-鿿]{1,6}\\t[a-z]{1,6}( [a-z]{1,6}){0,5}");
     private static final Pattern ENGLISH = Pattern.compile("[a-z]{2,32}");
+    private static final int MAX_WRITE_ATTEMPTS = 3;
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "frequency-writer");
         thread.setDaemon(true);
@@ -23,9 +24,10 @@ final class WordFrequency {
     private final TreeMap<String, Integer> counts = new TreeMap<>();
     private Map<String, List<Entry>> byDigits;
     private int indexedThreshold;
-    private boolean pending;
+    private boolean pending, writing;
     private int version;
     private Runnable onManage;
+    private Runnable onDataBoundary;
 
     static WordFrequency get(File directory) {
         if (shared == null || !shared.file.getBaseFile().getParentFile().equals(directory))
@@ -61,7 +63,7 @@ final class WordFrequency {
         return code.toString();
     }
 
-    private static boolean valid(String key) {
+    static boolean valid(String key) {
         if (key == null) return false;
         if (key.indexOf('\t') < 0) return isEnglish(key);
         if (!VALID.matcher(key).matches()) return false;
@@ -183,6 +185,39 @@ final class WordFrequency {
 
     void onManage(Runnable listener) { onManage = listener; }
 
+    void onDataBoundary(Runnable listener) { onDataBoundary = listener; }
+
+    void refreshAfterImport() {
+        if (onDataBoundary != null) onDataBoundary.run();
+        if (onManage != null) onManage.run();
+    }
+
+    void replaceSync(Map<String, Integer> next) throws IOException {
+        Future<?> job = WRITER.submit(() -> {
+            synchronized (this) {
+                TreeMap<String, Integer> records = new TreeMap<>();
+                for (Map.Entry<String, Integer> entry : next.entrySet()) {
+                    String record = storageKey(entry.getKey());
+                    if (record == null || entry.getValue() <= 0) throw new IOException("词频无效");
+                    records.put(record, entry.getValue());
+                }
+                if (records.size() > LIMIT) throw new IOException("词频超出上限");
+                write(records);
+                pending = false;
+                counts.clear();
+                counts.putAll(records);
+                byDigits = null;
+                version++;
+            }
+            return null;
+        });
+        try { job.get(); }
+        catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IOException(error);
+        } catch (ExecutionException error) { throw new IOException("写入词频失败", error.getCause()); }
+    }
+
     void delete(String key) {
         forget(key);
         if (onManage != null) onManage.run();
@@ -209,42 +244,62 @@ final class WordFrequency {
     private void changed() {
         byDigits = null;
         version++;
-        if (pending) return;
+        if (onDataBoundary != null && counts.size() <= 2) onDataBoundary.run();
         pending = true;
+        if (writing) return;
+        writing = true;
         WRITER.execute(this::flush);
     }
 
     private void flush() {
+        int failures = 0;
         for (;;) {
-            int writing;
+            int revision;
             Map<String, Integer> snapshot;
             synchronized (this) {
-                writing = version;
+                revision = version;
                 snapshot = new TreeMap<>(counts);
             }
             // No monitor held across any file operation, including sync/rename.
-            FileOutputStream stream = null;
+            boolean saved = false;
             try {
-                if (snapshot.isEmpty()) file.delete();
-                else {
-                    stream = file.startWrite();
-                    DataOutputStream data = new DataOutputStream(new BufferedOutputStream(stream));
-                    for (Map.Entry<String, Integer> row : snapshot.entrySet()) {
-                        data.writeUTF(row.getKey());
-                        data.writeInt(row.getValue());
-                    }
-                    data.flush();
-                    file.finishWrite(stream);
-                }
-            } catch (IOException ignored) {
-                if (stream != null) file.failWrite(stream);
-            }
+                write(snapshot);
+                saved = true;
+            } catch (IOException | SecurityException ignored) { }
             synchronized (this) {
-                if (version == writing) {
-                    pending = false;
-                    return;
+                if (version != revision) {
+                    failures = 0;
+                    continue;
                 }
+                pending = !saved;
+                if (pending && ++failures < MAX_WRITE_ATTEMPTS) continue;
+                writing = false;
+                return;
             }
         }
+    }
+
+    private void write(Map<String, Integer> snapshot) throws IOException {
+        FileOutputStream stream = file.startWrite();
+        try {
+            DataOutputStream data = new DataOutputStream(new BufferedOutputStream(stream));
+            for (Map.Entry<String, Integer> row : snapshot.entrySet()) {
+                data.writeUTF(row.getKey());
+                data.writeInt(row.getValue());
+            }
+            data.flush();
+            stream.getFD().sync();
+            file.finishWrite(stream);
+        } catch (IOException | SecurityException error) {
+            file.failWrite(stream);
+            throw error;
+        }
+        try (DataInputStream input = new DataInputStream(new BufferedInputStream(file.openRead()))) {
+            for (Map.Entry<String, Integer> row : snapshot.entrySet()) {
+                if (!row.getKey().equals(input.readUTF()) || row.getValue() != input.readInt()) throw new IOException();
+            }
+            if (input.read() != -1) throw new IOException();
+        }
+        if (snapshot.isEmpty()) file.delete();
     }
 }

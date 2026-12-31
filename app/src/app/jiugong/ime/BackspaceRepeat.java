@@ -5,6 +5,7 @@ import java.util.function.Consumer;
 /** Shared touch timer. Each scheduled deletion is one backspace. */
 final class BackspaceRepeat implements Runnable {
     static final String TICK = "自动退格";
+    static final String FIRST = "连删开始", END = "连删结束";
     interface Schedule { void post(Runnable task, long delayMillis); }
     private final Keyboard.Listener keys;
     private final Schedule schedule;
@@ -44,13 +45,15 @@ final class BackspaceRepeat implements Runnable {
         if (active) return;
         active = true;
         tick = "退格".equals(action) ? TICK : action;
-        send(action);
+        send(TICK.equals(tick) ? FIRST : action);
     }
 
     void stop() {
+        boolean ending = active && TICK.equals(tick);
         touching = null;
         active = false;
         cancel.accept(this);
+        if (ending) keys.key(END);
     }
 
     private void send(String action) {

@@ -26,6 +26,8 @@ for number, line in enumerate(extra.read_text(encoding="utf8").splitlines(), 1):
 shutil.copyfile(dictionary, out / dictionary.name)
 with (out / dictionary.name).open("a", encoding="utf8", newline="\n") as output:
     output.writelines(idioms)
+with (out / "idioms.txt").open("w", encoding="utf8", newline="\n") as output:
+    output.writelines(line.partition("\t")[0] + "\n" for line in idioms)
 shutil.copyfile("engine/default.yaml", out / "default.yaml")
 weights = {}
 for line in dictionary.read_text(encoding="utf8").splitlines():

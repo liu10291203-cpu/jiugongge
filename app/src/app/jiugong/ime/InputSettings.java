@@ -7,7 +7,10 @@ final class InputSettings {
     static final String LIMIT = "learning_limit";
     static final Flag UPPER = new Flag("auto_upper", true);
     static final Flag RESTORE_PINYIN = new Flag(RESTORE, true);
+    static final Flag DELETE_SWIPE = new Flag("delete_swipe", true);
     static final Flag AUTO_CALCULATE = new Flag("auto_calculate", true);
+    static final Flag SOUND = new Flag("key_sound", false);
+    static final Size VIBRATION = new Size("key_vibration", 25, 0, 100);
     static final Flag LEARNING = new Flag(WordFrequency.ENABLED, false);
     static final Size ROW_HEIGHT = new Size("keyboard_row_height", KeyboardGrid.rowDp(false), 50, 78);
     static final Size CANDIDATE_SIZE = new Size("candidate_size", 22, 16, 30);
@@ -15,8 +18,13 @@ final class InputSettings {
     static final Size THRESHOLD = new Size("learning_threshold", 3, 1, 10);
     static final SymbolColumn CHINESE_SYMBOLS = new SymbolColumn("chinese_symbols", "中文符号", Punctuation.items());
     static final SymbolColumn NUMBER_SYMBOLS = new SymbolColumn("number_symbols", "数字符号", KeyboardGrid.numberSide(false));
-    private static final Setting[] ALL = {UPPER, RESTORE_PINYIN, AUTO_CALCULATE, LEARNING, ROW_HEIGHT, CANDIDATE_SIZE,
-            PROMOTIONS, THRESHOLD, CHINESE_SYMBOLS, NUMBER_SYMBOLS};
+    private static final Setting[] ALL = {UPPER, RESTORE_PINYIN, DELETE_SWIPE, AUTO_CALCULATE, LEARNING, ROW_HEIGHT, CANDIDATE_SIZE,
+            VIBRATION, SOUND, PROMOTIONS, THRESHOLD, CHINESE_SYMBOLS, NUMBER_SYMBOLS};
+
+    static Setting find(String key) {
+        for (Setting item : ALL) if (item.key.equals(key)) return item;
+        return null;
+    }
 
     static boolean resetAll(SharedPreferences settings, boolean confirmed) {
         if (!confirmed) return false;
@@ -89,8 +97,12 @@ final class InputSettings {
 
         boolean save(SharedPreferences settings, String input) {
             int value = digits(input, clamp ? max : max + 1);
-            if (value < 0 || (!clamp && (value < min || value > max))) return false;
-            settings.edit().putInt(key, Math.max(min, value)).apply();
+            return value >= 0 && save(settings, value);
+        }
+
+        boolean save(SharedPreferences settings, int value) {
+            if (!clamp && (value < min || value > max)) return false;
+            settings.edit().putInt(key, Math.max(min, Math.min(max, value))).apply();
             return true;
         }
 

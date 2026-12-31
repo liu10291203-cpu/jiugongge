@@ -6,7 +6,7 @@ import java.util.*;
 
 /** Only guide edits and explicit candidate actions write to this store. */
 final class PersonalWords {
-    private static final String WORDS = "words_v1";
+    static final String WORDS = "words_v1";
     static final String HIDDEN = "hidden_v1";
     private final SharedPreferences store;
     private String indexedWords, indexedHidden;
@@ -43,6 +43,7 @@ final class PersonalWords {
 
     List<Entry> words() { return parse(store.getString(WORDS, "")); }
     List<Entry> hidden() { return parse(store.getString(HIDDEN, "")); }
+    void clearHidden() { store.edit().remove(HIDDEN).apply(); }
 
     Runnable delete(int index) {
         return remove(WORDS, words(), index);
@@ -135,6 +136,15 @@ final class PersonalWords {
         return true;
     }
 
+    static boolean validEntry(Readings table, String word, String reading) {
+        if (!validWord(word) || !reading.matches("[a-z]+( [a-z]+)*")) return false;
+        String[] syllables = reading.split(" ");
+        if (syllables.length != word.codePointCount(0, word.length())
+                && word.codePoints().allMatch(Character::isIdeographic)) return false;
+        for (String syllable : syllables) if (!table.syllables.contains(syllable)) return false;
+        return true;
+    }
+
     Result save(Readings table, int index, String text, String spelling) {
         String word = text.trim();
         if (!validWord(word)) return new Result(Status.BAD_WORD, "");
@@ -144,11 +154,9 @@ final class PersonalWords {
             reading = table.generate(word);
             if (reading.isEmpty()) return new Result(Status.NEED_READING, "");
         }
-        String[] syllables = reading.split(" ");
-        if (!preview && syllables.length != word.codePointCount(0, word.length())
-                && word.codePoints().allMatch(Character::isIdeographic))
+        if (!preview && !validEntry(table, word, reading))
             return new Result(Status.BAD_READING, reading);
-        for (String syllable : syllables)
+        if (preview) for (String syllable : reading.split(" "))
             if (!table.syllables.contains(syllable)) return new Result(Status.BAD_READING, reading);
         List<Entry> rows = words();
         for (int i = 0; i < rows.size(); i++) {

@@ -50,6 +50,11 @@ final class CalculationChecks {
                 "(010)-12345678", "(212)-555-0198", "010-12345678-123", "8888-1234", "86-13800138000"})
             check(invalid, invalid.length(), null);
         check("金额：2+2", 6, "2+2=4");
+        check("合计1+1", 5, "1+1=2");
+        check("𠀀1+1", 5, "1+1=2");
+        check("é1+1", 4, null);
+        check("合计Ａ1+1", 6, null);
+        check("合计９1+1", 6, null);
         check("1+1 3+4", 7, "3+4=7");
         check("2+2", 50, null);
         check(" 2+2", 50, "2+2=4");

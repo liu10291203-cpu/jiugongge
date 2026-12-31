@@ -96,7 +96,9 @@ final class Calculation {
         if (start == 0 && end < position) return null;
         if (start > 0) {
             int boundary = Character.codePointBefore(text, start);
-            if (Character.isLetterOrDigit(boundary) || Character.getType(boundary) == Character.SURROGATE) return null;
+            if (Character.getType(boundary) == Character.SURROGATE) return null;
+            if (Character.isLetterOrDigit(boundary)
+                    && Character.UnicodeScript.of(boundary) != Character.UnicodeScript.HAN) return null;
         }
         return text.subSequence(start, end).toString();
     }

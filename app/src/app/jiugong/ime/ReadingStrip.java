@@ -11,6 +11,7 @@ final class ReadingStrip extends HorizontalScrollView {
     final LinearLayout items;
     private final Style style;
     private final boolean pinyin;
+    boolean previews;
     private final Paint paint = new Paint();
     private final StripMetrics.Gesture gesture = new StripMetrics.Gesture();
     private final int slop;
@@ -35,7 +36,13 @@ final class ReadingStrip extends HorizontalScrollView {
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int count = items.getChildCount();
-        if (!pinyin && count > 1) {
+        if (previews) {
+            int limit = CandidateBox.previewWidth(MeasureSpec.getSize(widthSpec), style.dp(CandidateBox.MIN_WORD_DP), count);
+            for (int index = 0; index < count; index++) {
+                TextView label = (TextView) items.getChildAt(index);
+                if (label.getMaxWidth() != limit) label.setMaxWidth(limit);
+            }
+        } else if (!pinyin && count > 1) {
             int[] widths = new int[count], ink = new int[count];
             int glyph = 0;
             for (int i = 0; i < count; ++i) {

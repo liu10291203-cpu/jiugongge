@@ -45,10 +45,19 @@ final class CandidateFlow extends ViewGroup {
             Cell cell = (Cell) child.getLayoutParams();
             if (cell.kind == CandidateBox.Kind.FLOW) child.measure(itemWidth, itemHeight);
             flow.place(child.getMeasuredWidth(), cell.startsGroup, cell.kind);
-            child.measure(MeasureSpec.makeMeasureSpec(flow.width, MeasureSpec.EXACTLY), itemHeight);
+            int exactWidth = MeasureSpec.makeMeasureSpec(flow.width, MeasureSpec.EXACTLY);
             cell.alternate = flow.alternate;
             cell.x = flow.left;
             cell.y = flow.row * lineHeight;
+            if (cell.kind == CandidateBox.Kind.PHRASE) {
+                child.measure(exactWidth, MeasureSpec.makeMeasureSpec(2 * lineHeight, MeasureSpec.AT_MOST));
+                if (child.getMeasuredHeight() > lineHeight) {
+                    flow.row++;
+                    child.measure(exactWidth, MeasureSpec.makeMeasureSpec(2 * lineHeight, MeasureSpec.EXACTLY));
+                    continue;
+                }
+            }
+            child.measure(exactWidth, itemHeight);
         }
         int rows = getChildCount() == 0 ? 0 : flow.row + 1;
         setMeasuredDimension(width, resolveSize(rows * lineHeight + getPaddingBottom(), heightSpec));
@@ -58,7 +67,7 @@ final class CandidateFlow extends ViewGroup {
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
             Cell cell = (Cell) child.getLayoutParams();
-            child.layout(cell.x, cell.y, cell.x + child.getMeasuredWidth(), cell.y + lineHeight);
+            child.layout(cell.x, cell.y, cell.x + child.getMeasuredWidth(), cell.y + child.getMeasuredHeight());
         }
     }
 

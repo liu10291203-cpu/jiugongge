@@ -7,6 +7,13 @@ final class InputPolicy {
 
     static boolean phone(int type) { return (type & TYPE_MASK_CLASS) == TYPE_CLASS_PHONE; }
 
+    static boolean hidden(int type) {
+        int cls = type & TYPE_MASK_CLASS, variant = type & TYPE_MASK_VARIATION;
+        if (cls == TYPE_CLASS_NUMBER) return variant == TYPE_NUMBER_VARIATION_PASSWORD;
+        return cls == TYPE_CLASS_TEXT && (variant == TYPE_TEXT_VARIATION_PASSWORD
+                || variant == TYPE_TEXT_VARIATION_WEB_PASSWORD);
+    }
+
     static boolean compatible(int previous, int next) {
         return (previous & TYPE_MASK_CLASS) == (next & TYPE_MASK_CLASS)
                 && chineseAllowed(previous) == chineseAllowed(next) && address(previous) == address(next);

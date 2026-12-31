@@ -1,6 +1,7 @@
 package app.jiugong.ime;
 
 import android.content.SharedPreferences;
+import android.util.AtomicFile;
 import android.view.inputmethod.EditorInfo;
 import java.io.*;
 import java.nio.file.*;
@@ -69,7 +70,7 @@ final class FrequencyChecks {
         for (String query : List.of("Ni HaO", "NIHAO", "iHa", "nǐ hǎo", "NI'HAO", "ni’hao")) {
             LearnedPage result = new LearnedPage(entries, query, 0);
             check(result.rows.size() == 1 && result.rows.get(0).key.equals(first),
-                    "已存拼音忽略大小写、分隔和声调，支持跨音节子串");
+                    "已存拼音忽略大小写、分隔和声调，支持跨音节子串 " + query);
         }
         LearnedPage reading = new LearnedPage(entries, "XING", 0);
         check(reading.rows.size() == 1 && reading.rows.get(0).reading.equals("xing")
@@ -545,6 +546,30 @@ final class FrequencyChecks {
         drain();
         WordFrequency reloaded = new WordFrequency(directory);
         check(reloaded.size() == 1 && reloaded.count(key) == 1, "异步写与清空交错 200 轮，重载仅保留最后新增");
+        AtomicFile.failWrites = 1;
+        AtomicFile.lostWrites = 1;
+        int before = AtomicFile.attempts;
+        data.add(key);
+        drain();
+        check(AtomicFile.attempts == before + 3 && new WordFrequency(directory).count(key) == 2,
+                "写入异常及静默丢写均自动重试，无需下一次选词");
+        before = AtomicFile.attempts;
+        AtomicFile.failWrites = 10;
+        data.add(key);
+        drain();
+        check(AtomicFile.attempts == before + 3 && new WordFrequency(directory).count(key) == 2,
+                "持续故障只尝试三次，不破坏旧快照");
+        AtomicFile.failWrites = 0;
+        data.add(key);
+        drain();
+        check(new WordFrequency(directory).count(key) == 4, "词频写失败有界重试后下一次变更可恢复持久化");
+        AtomicFile.refuseDelete = true;
+        AtomicFile.lostWrites = 1;
+        data.clear();
+        drain();
+        AtomicFile.refuseDelete = false;
+        check(disk.isFile() && disk.length() == 0 && new WordFrequency(directory).size() == 0,
+                "空快照首次丢写且删除被拒时重试，重启无旧词复活");
     }
 
     private static void time(Composition c) {

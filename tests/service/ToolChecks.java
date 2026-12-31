@@ -1,6 +1,7 @@
 package app.jiugong.ime;
 
 import android.view.KeyEvent;
+import java.util.Arrays;
 import android.view.inputmethod.EditorInfo;
 import static android.text.InputType.TYPE_CLASS_TEXT;
 import static app.jiugong.ime.ServiceTest.*;
@@ -155,9 +156,9 @@ final class ToolChecks {
                     || boundary.startsWith("\r") ? 0 : boundary.length());
             editor(text, begin + 3);
             edit("选择模式","句首");
-            check(ime.focus() == begin && ime.anchor == begin + 3, "句首按句界反选，跳过中文逗号");
+            check(ime.focus() == begin && ime.anchor == begin + 3, "句首按句界反选，跳过中文逗号 " + Arrays.toString(boundary.codePoints().toArray()));
             edit("句尾");
-            check(ime.focus() == end && ime.anchor == begin + 3, "句尾纳入连续标点并停在换行前，跳过英文逗号");
+            check(ime.focus() == end && ime.anchor == begin + 3, "句尾纳入连续标点并停在换行前，跳过英文逗号 " + Arrays.toString(boundary.codePoints().toArray()));
         }
         editor("甲，乙", 1);
         edit("句尾");

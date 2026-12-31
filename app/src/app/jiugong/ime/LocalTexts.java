@@ -7,22 +7,25 @@ import java.util.*;
 final class LocalTexts {
     static final String CLIPS = "clipboard", PHRASES = "phrases";
 
-    private static boolean withinLimit(String text, int limit) {
+    static boolean withinLimit(String text, int limit) {
         return text != null && !text.isEmpty() && text.length() <= 2 * limit
                 && text.codePointCount(0, text.length()) <= limit;
     }
 
-    private static boolean validPhrase(String text) {
+    private static boolean space(char value) {
+        return Character.isWhitespace(value) || Character.isSpaceChar(value);
+    }
+
+    static boolean validPhrase(String text) {
         if (!withinLimit(text, 500)) return false;
         for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c)) return true;
+            if (!space(text.charAt(i))) return true;
         }
         return false;
     }
 
     static final class History {
-        private static final int LIMIT = 100;
+        static final int LIMIT = 100;
         static final int MAX_CHARS = 10_000;
         static final class Entry {
             final String text;
@@ -49,6 +52,11 @@ final class LocalTexts {
 
         History(SharedPreferences store) {
             this.store = store;
+            reload();
+        }
+
+        void reload() {
+            items.clear();
             int n = Math.min(LIMIT, store.getInt("count", 0));
             for (int i = 0; i < n; i++) {
                 String text = store.getString("text" + i, null);
@@ -123,40 +131,133 @@ final class LocalTexts {
 
     static final class Phrases {
         static final int LIMIT = 100;
-        private final SharedPreferences store;
-        private final List<String> items = new ArrayList<>();
+        private static final String[] DEFAULTS = {"谢谢", "好的", "收到"};
+        static final String INVALID = "请输入 2–8 个拼音字母，或留空";
+        static final class Entry {
+            final String text, abbr;
 
-        Phrases(SharedPreferences store) {
-            this.store = store;
-            int n = Math.min(LIMIT, store.getInt("count", -1));
-            if (n < 0) {
-                Collections.addAll(items, "谢谢", "好的", "收到");
-                save();
-            } else {
-                for (int i = 0; i < n; i++) {
-                    String text = store.getString("text" + i, null);
-                    if (validPhrase(text)) items.add(text);
-                }
+            Entry(String text, String abbr) {
+                this.text = text;
+                this.abbr = abbr;
             }
         }
 
+        private final SharedPreferences store;
+        private final List<Entry> items = new ArrayList<>();
+        private final Map<String, List<Entry>> byKeys = new HashMap<>();
+
+        Phrases(SharedPreferences store) {
+            this.store = store;
+            reload();
+        }
+
+        static boolean modified(SharedPreferences store) {
+            int count = store.getInt("count", -1);
+            if (count < 0) return false;
+            if (count != DEFAULTS.length) return true;
+            Map<String, ?> stored = store.getAll();
+            for (int index = 0; index < count; index++) {
+                if (!DEFAULTS[index].equals(stored.get("text" + index))
+                        || !storedAbbreviation(stored.get("abbr" + index)).isEmpty()) return true;
+            }
+            return false;
+        }
+
+        void reload() {
+            items.clear();
+            int n = Math.min(LIMIT, store.getInt("count", -1));
+            if (n < 0) {
+                for (String text : DEFAULTS) items.add(new Entry(text, ""));
+                save();
+            } else {
+                Map<String, ?> stored = store.getAll();
+                for (int i = 0; i < n; i++) {
+                    String text = store.getString("text" + i, null);
+                    if (!validPhrase(text)) continue;
+                    items.add(new Entry(text, storedAbbreviation(stored.get("abbr" + i))));
+                }
+                reindex();
+            }
+        }
+
+        static String storedAbbreviation(Object raw) {
+            String abbreviation = raw instanceof String ? normalize((String) raw) : "";
+            return abbreviation == null ? "" : abbreviation;
+        }
+
+        static String normalize(String raw) {
+            int start = 0, end = raw.length();
+            while (start < end && space(raw.charAt(start))) start++;
+            while (end > start && space(raw.charAt(end - 1))) end--;
+            if (start == end) return "";
+            if (end - start < 2 || end - start > 8) return null;
+            String value = raw.substring(start, end).toLowerCase(Locale.ROOT);
+            for (int index = 0; index < value.length(); index++) {
+                char letter = value.charAt(index);
+                if (letter < 'a' || letter > 'z') return null;
+            }
+            return value;
+        }
+
+        private static String keys(String abbr) {
+            StringBuilder digits = new StringBuilder();
+            for (int index = 0; index < abbr.length(); index++) digits.append(InitialFallback.keyOf(abbr.charAt(index)));
+            return digits.toString();
+        }
+
+        private void reindex() {
+            byKeys.clear();
+            for (Entry item : items) {
+                if (!item.abbr.isEmpty()) byKeys.computeIfAbsent(keys(item.abbr), code -> new ArrayList<>()).add(item);
+            }
+            byKeys.replaceAll((code, entries) -> Collections.unmodifiableList(entries));
+        }
+
+        boolean hasAbbreviations() { return !byKeys.isEmpty(); }
+        List<Entry> matches(String digits) { return byKeys.getOrDefault(digits, Collections.emptyList()); }
+
+        String hint(String raw, int editing) {
+            String abbr = normalize(raw);
+            if (abbr == null) return INVALID;
+            if (abbr.isEmpty()) return "";
+            String digits = keys(abbr);
+            int duplicates = 0;
+            boolean sameKeys = false;
+            for (Entry item : matches(digits)) {
+                if (editing >= 0 && item == items.get(editing)) continue;
+                if (item.abbr.equals(abbr)) duplicates++;
+                else sameKeys = true;
+            }
+            String result = abbr + " · " + digits;
+            if (duplicates > 0) result += "\n已有 " + duplicates + " 条同缩写";
+            if (sameKeys) result += "\n按键相同，打字时会同时出现";
+            return result;
+        }
+
         int size() { return items.size(); }
-        String text(int i) { return items.get(i); }
-        boolean add(String text) {
-            if (size() >= LIMIT || !validPhrase(text)) return false;
-            items.add(text);
+        String text(int index) { return items.get(index).text; }
+        String abbr(int index) { return items.get(index).abbr; }
+        boolean add(String text) { return add(text, ""); }
+        boolean add(String text, String raw) {
+            String abbr = normalize(raw);
+            if (size() >= LIMIT || !validPhrase(text) || abbr == null) return false;
+            items.add(new Entry(text, abbr));
             save();
             return true;
         }
-        boolean edit(int i, String text) {
-            if (i < 0 || i >= items.size() || !validPhrase(text)) return false;
-            items.set(i, text);
+        boolean edit(int index, String text) {
+            return index >= 0 && index < size() && edit(index, text, abbr(index));
+        }
+        boolean edit(int index, String text, String raw) {
+            String abbr = normalize(raw);
+            if (index < 0 || index >= size() || !validPhrase(text) || abbr == null) return false;
+            items.set(index, new Entry(text, abbr));
             save();
             return true;
         }
         Runnable delete(int index) {
             if (index < 0 || index >= items.size()) return null;
-            String removed = items.remove(index);
+            Entry removed = items.remove(index);
             save();
             return () -> {
                 if (size() >= LIMIT) return;
@@ -166,8 +267,12 @@ final class LocalTexts {
         }
 
         private void save() {
+            reindex();
             SharedPreferences.Editor edit = store.edit().clear().putInt("count", size());
-            for (int i = 0; i < size(); i++) edit.putString("text" + i, text(i));
+            for (int index = 0; index < size(); index++) {
+                edit.putString("text" + index, text(index));
+                if (!abbr(index).isEmpty()) edit.putString("abbr" + index, abbr(index));
+            }
             edit.apply();
         }
     }

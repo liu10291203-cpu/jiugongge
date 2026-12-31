@@ -1,0 +1,495 @@
+package app.jiugong.ime;
+
+import android.content.SharedPreferences;
+import java.io.*;
+import java.nio.file.Files;
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.util.concurrent.*;
+import java.util.*;
+
+public final class BackupTest {
+    private static int passed;
+    private static File root, archive;
+    private static PersonalWords.Readings table;
+    private static final long NOW = 1800000000000L;
+    private static final char[] SECRET = "合成口令".toCharArray();
+
+    private static void check(boolean result, String name) {
+        if (!result) throw new AssertionError(name);
+        System.out.println("PASS 备份：" + name);
+        passed++;
+    }
+
+    interface Work { void run() throws Exception; }
+
+    private static void rejects(Work work, String reason, String name) throws Exception {
+        try { work.run(); } catch (IOException error) {
+            check(error.getMessage().contains(reason), name + " / " + error.getMessage());
+            return;
+        }
+        throw new AssertionError(name);
+    }
+
+    private static List<Map.Entry<String, String>> phrases(String... texts) {
+        List<Map.Entry<String, String>> rows = new ArrayList<>();
+        for (String text : texts) rows.add(BackupData.phrase(text, ""));
+        return rows;
+    }
+
+    private static BackupData sample() {
+        BackupData data = new BackupData();
+        data.learned.put("甲\tjia", 12);
+        data.learned.put("demo", 3);
+        data.words.add("甲\tjia");
+        data.hidden.add("乙\t94");
+        data.pins.put(CandidatePins.index("542"), Arrays.asList("甲", "丙"));
+        data.settings.put("auto_upper", false);
+        data.settings.put("keyboard_row_height", 67);
+        data.settings.put("chinese_symbols", Punctuation.items()[0]);
+        data.phrases = phrases("合成短语", "一\n二");
+        data.addClip("置顶样本", true);
+        data.addClip("测试\n😀", false);
+        return data;
+    }
+
+    private static void save(BackupData data, char[] password) throws Exception {
+        try (FileOutputStream output = new FileOutputStream(archive)) {
+            BackupFile.write(output, data, password, NOW, "0.1.56");
+        }
+    }
+
+    private static BackupData load(char[] password) throws Exception {
+        return BackupFile.read(archive, password, table);
+    }
+
+    private static void codec() throws Exception {
+        byte[] published = BackupFile.derive("passwd".toCharArray(), "salt".getBytes("UTF-8"), 1);
+        check(HexFormat.of().formatHex(published).equals("55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"),
+                "RFC 7914 第 11 节首例前 32 字节");
+        byte[] key = BackupFile.derive("password".toCharArray(), "salt".getBytes("UTF-8"), 2);
+        check(HexFormat.of().formatHex(key).equals("ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"),
+                "PBKDF2-HMAC-SHA256 公开向量 c=2 dkLen=32");
+        BackupData data = sample();
+        save(data, null);
+        check(load(null).same(data), "明文全类别往返");
+        save(data, SECRET);
+        BackupFile.Header header = BackupFile.inspect(archive);
+        check(header.locked && header.time == NOW && header.app.equals("0.1.56"), "加锁预览仅头部元信息");
+        check(load(SECRET).same(data), "中文口令解锁往返");
+        rejects(() -> load("wrong".toCharArray()), "口令错误", "错误口令拒绝");
+        byte[] bytes = Files.readAllBytes(archive.toPath());
+        byte[] altered = bytes.clone();
+        ByteBuffer.wrap(altered).putInt(header.encoded.length - 32, Integer.MAX_VALUE);
+        rewrite(altered);
+        rejects(() -> BackupFile.inspect(archive), "损坏", "拒绝过高派生次数");
+        ByteBuffer.wrap(altered).putInt(header.encoded.length - 32, 1);
+        rewrite(altered);
+        rejects(() -> BackupFile.inspect(archive), "损坏", "拒绝过低派生次数");
+        altered = bytes.clone();
+        ByteBuffer.wrap(altered).putLong(9, NOW + 1);
+        rewrite(altered);
+        rejects(() -> load(SECRET), "口令错误", "重算摘要后仍由 GCM 认证完整头");
+        bytes[bytes.length / 2] ^= 1;
+        Files.write(archive.toPath(), bytes);
+        rejects(() -> load(SECRET), "损坏", "损坏优先于口令提示");
+        Files.write(archive.toPath(), Arrays.copyOf(bytes, 16));
+        rejects(() -> load(SECRET), "损坏", "截断拒绝");
+        rejects(() -> BackupFile.copy(new ByteArrayInputStream(new byte[BackupFile.MAX_FILE + 1]), archive), "上限", "流式限额");
+        data.settings.put("restore_pinyin", false);
+        data.settings.put("auto_calculate", false);
+        data.settings.put("learn_frequency", true);
+        data.settings.put("candidate_size", 16);
+        data.settings.put("learning_threshold", 10);
+        data.settings.put("learning_limit", 0);
+        data.settings.put("number_symbols", KeyboardGrid.numberSide(false)[0]);
+        save(data, null);
+        check(load(null).settings.size() == 10 && load(null).same(data), "十项设置含两列符号和区间边界完整往返");
+        data.settings.put("key_vibration", 0);
+        data.settings.put("key_sound", true);
+        save(data, null);
+        check(load(null).same(data), "震动关与声音开可独立备份并恢复");
+        data.settings.put("delete_swipe", false);
+        save(data, null);
+        check(load(null).same(data), "删除键上下滑可关闭并与震动声音设置一起往返");
+        data.clips = null;
+        save(data, null);
+        check(load(null).clips == null, "不勾选时文件内无剪贴板分区");
+        data.addClip("\ud800", false);
+        rejects(() -> save(data, null), "字符", "不导出本机含孤立代理项、无法再次读入的剪贴板");
+        data.clips = null;
+        data.phrases = phrases("合成\udc00");
+        rejects(() -> save(data, SECRET), "字符", "加锁导出同样拒绝不完整字符");
+        save(sample(), null);
+    }
+
+    private static void delivery() throws Exception {
+        SharedPreferences meta = new SharedPreferences();
+        BackupReminder reminder = new BackupReminder(meta);
+        reminder.exported(NOW);
+        rejects(() -> reminder.deliver(archive, new OutputStream() {
+            public void write(int value) throws IOException { throw new IOException("write"); }
+        }), "write", "目标写入失败");
+        rejects(() -> reminder.deliver(archive, new ByteArrayOutputStream() {
+            public void close() throws IOException { throw new IOException("close"); }
+        }), "close", "目标关闭失败");
+        check(meta.getLong("last", 0) == NOW, "写入或关闭失败均不更新时间");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        check(reminder.deliver(archive, bytes) && meta.getLong("last", 0) != NOW
+                && Arrays.equals(Files.readAllBytes(archive.toPath()), bytes.toByteArray()), "成功关闭后更新日期，与后续分享无关");
+    }
+
+    private static void merge() throws Exception {
+        BackupData local = sample(), incoming = sample();
+        incoming.learned.put("demo", 19);
+        incoming.words.add("甲\tyi");
+        incoming.hidden.add("甲\t542");
+        incoming.pins.put(CandidatePins.index("jia").toUpperCase(Locale.ROOT), Arrays.asList("甲"));
+        incoming.settings.put("auto_upper", true);
+        incoming.settings.put("number_symbols", KeyboardGrid.numberSide(false)[0]);
+        incoming.phrases = phrases("一\n二", "新条目");
+        incoming.addClip("测试\n😀", true);
+        incoming.addClip("追加", false);
+        BackupData.Plan plan = BackupData.merge(local, incoming);
+        BackupData result = plan.target;
+        check(result.learned.get("demo") == 19 && !result.learned.containsKey("甲\tjia"), "次数取高且隐藏剔除对应词频");
+        check(result.pins.get(CandidatePins.index("542")).equals(Arrays.asList("丙"))
+                && result.pins.get(CandidatePins.index("jia")).contains("甲"), "隐藏仅移除同哈希同词且统一小写");
+        check(result.words.size() == 2 && result.hidden.size() == 2, "我的词语和隐藏按二元组去重");
+        check(result.phrases.equals(phrases("合成短语", "一\n二", "新条目")), "常用语本机在前去重追加");
+        check(!((Boolean) result.settings.get("auto_upper")) && plan.restored == 1 && plan.kept == 3, "保留已设键且恢复缺失侧栏");
+        check(result.clips.size() == 3 && result.clips.get(1).getValue(), "剪贴板置顶取并集");
+        check(BackupData.merge(new BackupData(), incoming).target.phrases.equals(incoming.phrases), "未初始化不插入默认语");
+        BackupData hidden = new BackupData();
+        hidden.hidden.add("demo\t" + WordFrequency.englishDigits("demo"));
+        hidden.hidden.add("甲\t542'94");
+        local.learned.put("甲\tyi", 3);
+        BackupData filtered = BackupData.merge(local, hidden).target;
+        check(!filtered.learned.containsKey("demo") && !filtered.learned.containsKey("甲\tjia")
+                && filtered.learned.containsKey("甲\tyi"), "英文精确码和单字前缀隐藏不误删另一码读音");
+        check(filtered.clips.equals(local.clips), "未带剪贴板时保留本机历史原序");
+        local.settings.put("auto_upper", true);
+        check(Boolean.TRUE.equals(BackupData.merge(local, sample()).target.settings.get("auto_upper")), "显式写入默认值也算已改");
+        local = new BackupData();
+        incoming = new BackupData();
+        local.phrases = new ArrayList<>();
+        for (int index = 0; index < 100; index++) {
+            local.phrases.add(BackupData.phrase("短语" + index, ""));
+            local.addClip("样本" + index, false);
+        }
+        incoming.phrases = phrases("超额");
+        incoming.addClip("新置顶", true);
+        for (int index = 0; index < 5000; index++) local.learned.put("zz" + letters(index), 1);
+        incoming.learned.put("aaa", 1);
+        incoming.learned.put("bbb", 9);
+        plan = BackupData.merge(local, incoming);
+        check(plan.lostWords == 2 && plan.target.learned.size() == 5000 && plan.target.learned.containsKey("bbb")
+                && !plan.target.learned.containsKey("aaa") && !plan.target.learned.containsKey("zz" + letters(4999)), "五千条同次数本机优先再字典序");
+        check(plan.lostPhrases == 1 && plan.target.phrases.equals(local.phrases), "百条常用语截断计数");
+        check(plan.lostClips == 1 && plan.target.clips.get(0).getKey().equals("新置顶")
+                && plan.target.clips.get(99).getKey().equals("样本98"), "剪贴板优先置顶截断");
+    }
+
+    private static String letters(int index) {
+        return "" + (char) ('a' + index / 676) + (char) ('a' + index / 26 % 26) + (char) ('a' + index % 26);
+    }
+
+    private static void reminder() {
+        long days = 30L * 86400000;
+        check(!BackupReminder.text(NOW, 0, 0).contains("建议"), "无非默认数据不催");
+        check(BackupReminder.text(NOW, 0, NOW - days).contains("建议"), "未导出满三十天提醒");
+        check(!BackupReminder.text(NOW, NOW - days, 0).contains("建议"), "已导出整三十天不催");
+        check(BackupReminder.text(NOW, NOW - days - 1, 0).contains("建议"), "已导出超过三十天提醒");
+        check(BackupReminder.text(NOW, NOW + 1, 0).contains("异常"), "时间回拨提示");
+        SharedPreferences meta = new SharedPreferences();
+        BackupReminder tracker = new BackupReminder(meta);
+        tracker.observe(true, NOW);
+        tracker.observe(true, NOW + 1);
+        check(meta.getLong("since", 0) == NOW, "首次出现非默认数据只记一次");
+        tracker.observe(false, NOW + 2);
+        check(meta.getLong("since", 0) == 0, "无数据时停止计龄");
+        tracker.exported(NOW);
+        meta.failNextCommit = true;
+        check(!tracker.exported(NOW + 1) && meta.getLong("last", 0) == NOW, "元数据提交失败保留原时间");
+    }
+
+    private static void rewrite(byte[] bytes) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        digest.update(bytes, 0, bytes.length - 32);
+        System.arraycopy(digest.digest(), 0, bytes, bytes.length - 32, 32);
+        Files.write(archive.toPath(), bytes);
+    }
+
+    private static void versions() throws Exception {
+        BackupData data = sample();
+        data.settings.put("future", 42);
+        save(data, null);
+        byte[] bytes = Files.readAllBytes(archive.toPath());
+        ByteBuffer header = ByteBuffer.wrap(bytes);
+        header.putShort(4, (short) 1);
+        rewrite(bytes);
+        check(load(null).same(sample()), "旧版本可读并忽略未知设置");
+        header.putShort(4, (short) (BackupFile.VERSION + 1));
+        rewrite(bytes);
+        check(BackupFile.inspect(archive).formatVersion > BackupFile.VERSION && load(null).same(sample()), "高版本可降级读取并识别警告");
+        ByteArrayOutputStream extension = new ByteArrayOutputStream();
+        extension.write(bytes, 0, bytes.length - 34);
+        DataOutputStream more = new DataOutputStream(extension);
+        more.writeUTF("future-section"); more.writeInt(1); more.writeUTF("new"); more.writeByte(2); more.writeInt(3);
+        more.writeUTF(""); more.write(new byte[32]);
+        rewrite(extension.toByteArray());
+        check(load(null).same(sample()), "忽略未知分区与未知字段");
+        header.putShort(6, (short) (BackupFile.VERSION + 1));
+        rewrite(bytes);
+        rejects(() -> load(null), "升级", "最低读取版本过高拒绝");
+        header.putShort(6, (short) 1);
+        header.putInt(0, 0);
+        rewrite(bytes);
+        rejects(() -> load(null), "损坏", "非法魔数");
+        data = sample();
+        data.clips = null;
+        save(data, null);
+        bytes = Files.readAllBytes(archive.toPath());
+        int start = BackupFile.inspect(archive).encoded.length;
+        bytes[start] = 2;
+        rewrite(bytes);
+        rejects(() -> load(null), "布尔", "严格布尔类型");
+        bytes[start] = 0;
+        ByteBuffer.wrap(bytes).putInt(start + 1 + 2 + "learned".length(), Integer.MAX_VALUE);
+        rewrite(bytes);
+        rejects(() -> load(null), "上限", "声明巨量条数不分配");
+        bytes = Arrays.copyOf(bytes, BackupFile.WITHOUT_CLIPS + 1);
+        rewrite(bytes);
+        rejects(() -> load(null), "上限", "无剪贴板独立限额");
+    }
+
+    private static void invalid(BackupData data, String message, String label) throws Exception {
+        save(data, null);
+        rejects(() -> load(null), message, label);
+    }
+
+    private static void validation() throws Exception {
+        BackupData data = sample();
+        data.learned.put("甲\tjia", 0);
+        invalid(data, "次数", "零次数");
+        data = sample(); data.learned.put("a!", 1);
+        invalid(data, "已学词", "非法学习键");
+        data = sample(); data.words.add("甲\txyz");
+        invalid(data, "拼音", "未知音节");
+        data = sample(); data.words.add("甲乙\tjia");
+        invalid(data, "我的词语", "纯汉字音节数不符");
+        data = sample(); data.hidden.add("甲\t5/4");
+        invalid(data, "隐藏", "非法隐藏编码");
+        data = sample(); data.pins.put("bad", Arrays.asList("甲"));
+        invalid(data, "置顶", "非法哈希");
+        data = sample(); data.phrases = phrases("\u3000 ");
+        invalid(data, "常用语", "空白常用语");
+        data = sample(); data.phrases = phrases("甲".repeat(501));
+        invalid(data, "长度", "常用语长度");
+        data = sample(); data.addClip("乙".repeat(10001), false);
+        invalid(data, "长度", "剪贴板长度");
+        data = sample(); data.settings.put("auto_upper", 1);
+        invalid(data, "设置", "禁止整数冒充开关");
+        data = sample(); data.settings.put("learning_threshold", 11);
+        invalid(data, "范围", "拒绝设置越界");
+        data = sample(); data.settings.put("number_symbols", "合成非法符号");
+        invalid(data, "符号", "拒绝非白名单侧栏");
+        data = sample(); data.settings.put("chinese_symbols", String.join("\n", Collections.nCopies(26, "。")));
+        invalid(data, "符号", "拒绝重复侧栏符号");
+        LinkedHashSet<String> unique = new LinkedHashSet<>();
+        for (String category : SymbolLayout.categories()) unique.addAll(SymbolLayout.grid(category));
+        unique.remove("删除");
+        unique.remove("");
+        List<String> symbols = new ArrayList<>(unique);
+        data.settings.put("chinese_symbols", String.join("\n", symbols.subList(0, 40)));
+        save(data, null);
+        check(load(null).same(data), "备份完整读写 40 个不同侧栏符号");
+        data.settings.put("number_symbols", String.join("\n", symbols.subList(1, 41)));
+        save(data, SECRET);
+        check(load(SECRET).same(data), "加锁备份同时保留中数两列各 40 个符号及顺序");
+        data.settings.put("number_symbols", String.join("\n", symbols.subList(0, 41)));
+        invalid(data, "符号", "拒绝数字侧栏第 41 项");
+        data.settings.remove("number_symbols");
+        data.settings.put("chinese_symbols", String.join("\n", symbols.subList(0, 41)));
+        invalid(data, "符号", "拒绝过长侧栏");
+        data = sample(); data.phrases.add(BackupData.phrase("越界", "invalid99"));
+        invalid(data, "缩写", "拒绝非法常用语缩写");
+    }
+
+    private static void prepare(BackupStore store, BackupData before, BackupData target) throws Exception {
+        FutureTask<Void> task = new FutureTask<>(() -> { store.prepare(before, target, table); return null; });
+        new Thread(task).start();
+        try { task.get(); }
+        catch (ExecutionException error) {
+            if (error.getCause() instanceof IOException) throw (IOException) error.getCause();
+            throw error;
+        }
+    }
+
+    private static void recover(BackupStore store) throws Exception {
+        FutureTask<Void> recovery = new FutureTask<>(() -> { store.recover(table); return null; });
+        new Thread(recovery).start();
+        recovery.get();
+    }
+
+    private static void sizeBoundary(BackupStore store) throws Exception {
+        BackupData local = new BackupData(), incoming = new BackupData();
+        String hash = CandidatePins.index("542");
+        String prefix = "甲".repeat(124);
+        for (BackupData part : Arrays.asList(local, incoming)) {
+            List<String> group = new ArrayList<>();
+            part.pins.put(hash, group);
+            for (int index = 0; index < 5000; index++) group.add(prefix + (part == local ? "甲" : "乙") + letters(index));
+            save(part, null);
+            check(load(null).same(part), "大份置顶独立读写 " + (part == local ? "本机" : "备份"));
+        }
+        BackupData target = BackupData.merge(local, incoming).target;
+        check(target.pinCount() == BackupData.MAX_ROWS, "合并后条数恰好合法");
+        rejects(() -> prepare(store, local, target), "上限", "合并体积超限在落盘前拒绝，避免无法撤销");
+        check(!store.needsRecovery() && !store.hasUndo() && store.snapshot(true).same(new BackupData()), "超限不启动事务");
+    }
+
+    private static void transaction() throws Exception {
+        SharedPreferences candidates = new SharedPreferences(), settings = new SharedPreferences();
+        SharedPreferences phrases = new SharedPreferences(), clips = new SharedPreferences();
+        BackupStore store = new BackupStore(root, candidates, settings, phrases, clips, "0.1.56");
+        sizeBoundary(store);
+        check(!LocalTexts.Phrases.modified(phrases) && phrases.getAll().isEmpty(), "备份提醒不初始化常用语");
+        new LocalTexts.Phrases(phrases);
+        phrases.edit().putString("abbr0", "　 ").putString("abbr1", "x!").commit();
+        check(!LocalTexts.Phrases.modified(phrases), "默认常用语的空白和非法缩写不触发备份提醒");
+        phrases.edit().putInt("abbr2", 123).commit();
+        check(!LocalTexts.Phrases.modified(phrases), "非字符串缩写按无绑定处理，不触发备份提醒");
+        phrases.edit().putString("abbr1", " HD ").commit();
+        check(LocalTexts.Phrases.modified(phrases) && store.snapshot(false).phrases.get(1).getValue().equals("hd"),
+                "只修改默认常用语的缩写也触发提醒，与快照规范化一致");
+        phrases.edit().clear().commit();
+        phrases.edit().putInt("count", LocalTexts.Phrases.LIMIT + 1).commit();
+        rejects(() -> store.snapshot(true), "上限", "本机常用语异常条数可报告，不在主线程崩溃");
+        phrases.edit().clear().commit();
+        clips.edit().putInt("count", -2).commit();
+        rejects(() -> store.snapshot(true), "上限", "本机剪贴板负条数不能当成未初始化");
+        clips.edit().putString("count", "坏值").commit();
+        rejects(() -> store.snapshot(true), "类型", "本机键类型异常时停止快照");
+        clips.edit().clear().commit();
+        clips.edit().putLong("time0", 123L).commit();
+        settings.edit().putString("unrelated", "keep").commit();
+        LocalTexts.History live = LocalTexts.History.shared(clips);
+        int[] refresh = {0};
+        store.frequency.onManage(() -> refresh[0]++);
+        BackupData empty = store.snapshot(true), data = sample();
+        phrases.edit().putString("abbr1", "old").commit();
+        data.phrases.add(BackupData.phrase("常用甲", "cy"));
+        data.phrases.add(BackupData.phrase("常用乙", "cy"));
+        data.phrases.add(BackupData.phrase("常用甲", "cj"));
+        save(data, SECRET);
+        check(load(SECRET).same(data), "加锁备份保留同缩写异文及同文异缩写");
+        BackupData union = BackupData.merge(sample(), data).target;
+        check(union.phrases.equals(data.phrases), "常用语按完整条目合并，不按缩写折叠或错位");
+        prepare(store, empty, data);
+        store.commit(empty, data, false);
+        check(!phrases.getAll().containsKey("abbr1") && store.snapshot(true).phrases.equals(data.phrases),
+                "导入无绑定条目不继承原条数范围外的残留缩写");
+        check(store.snapshot(true).same(data) && refresh[0] == 1, "同步写全类并通知运行中输入法");
+        check(store.snapshot(false).clips == null && store.snapshot(true).clips.size() == 2, "默认排除剪贴板仅勾选包含");
+        check(live.size() == 2 && live.pinned(0), "剪贴板活动缓存已刷新");
+        save(store.snapshot(true), null);
+        BackupData previous = store.previous(table);
+        prepare(store, data, previous);
+        store.commit(data, previous, true);
+        check(!phrases.getAll().containsKey("abbr2") && !phrases.getAll().containsKey("abbr4"), "撤销导入不遗留缩写键");
+        check(!store.hasUndo() && store.snapshot(true).same(empty) && live.size() == 0, "撤销还原缺失键及未初始化状态");
+        check(clips.getLong("time0", 0) == 123L && settings.getString("unrelated", "").equals("keep"), "不改动未参与合并的旧键");
+        BackupData restored = BackupData.merge(empty, load(null)).target;
+        prepare(store, empty, restored);
+        store.commit(empty, restored, false);
+        check(store.snapshot(true).same(data), "导出、清空、从文件合并、逐类一致");
+        LocalTexts.Phrases imported = new LocalTexts.Phrases(phrases);
+        check(imported.abbr(2).equals("cy") && imported.abbr(3).equals("cy") && imported.abbr(4).equals("cj")
+                && imported.matches("29").size() == 2 && imported.matches("25").get(0).text.equals("常用甲"),
+                "导入后重建缩写索引，同键同序且一条可单独命中");
+        store.frequency.add("demo");
+        live.add("新增合成内容");
+        BackupData before = store.snapshot(true);
+        check(before.learned.get("demo") == 4 && before.clips.size() == 3, "导入后继续学习与复制不覆盖导入内容");
+        int position = 0;
+        for (SharedPreferences fail : Arrays.asList(candidates, settings, phrases, clips)) {
+            position++;
+            prepare(store, before, empty);
+            fail.failNextCommit = true;
+            rejects(() -> store.commit(before, empty, false), "已回退", "逐存储注入提交失败 " + position);
+            check(store.snapshot(true).same(before) && !store.needsRecovery() && store.previous(table).same(empty)
+                    && new WordFrequency(root).count("demo") == 4, "回滚含词频文件且不破坏上份撤销 " + position);
+        }
+        prepare(store, before, empty);
+        Files.move(new File(root, "import.stage").toPath(), new File(root, "import.pending").toPath());
+        store.frequency.replaceSync(empty.learned);
+        candidates.edit().clear().commit();
+        recover(store);
+        check(!store.needsRecovery() && store.snapshot(true).same(before), "模拟中途杀进程，下次启动回滚");
+        prepare(store, before, empty);
+        store.frequency.add("demo");
+        rejects(() -> store.commit(before, empty, false), "重新预览", "预览后本机变化拒绝旧计划");
+        store.frequency.replaceSync(before.learned);
+        validation();
+        check(store.snapshot(true).same(before), "畸形文件整包拒绝本机不变");
+        live.edit(live.entry(1), live.text(0));
+        BackupData duplicate = store.snapshot(true);
+        check(duplicate.clips.size() == 3 && duplicate.clips.get(0).getValue() && !duplicate.clips.get(1).getValue(),
+                "编辑产生同文条目，快照保留原顺序和逐条置顶态");
+        prepare(store, duplicate, empty);
+        store.commit(duplicate, empty, false);
+        check(store.previous(table).same(duplicate), "撤销快照不提前去重");
+        File reverting = new File(root, "import.reverting");
+        prepare(store, empty, duplicate);
+        Files.move(new File(root, "import.stage").toPath(), reverting.toPath());
+        store.frequency.replaceSync(duplicate.learned);
+        check(store.needsRecovery(), "启动检查能识别待恢复的撤销日志");
+        recover(store);
+        check(store.snapshot(true).same(empty) && new WordFrequency(root).size() == 0
+                        && !reverting.exists() && store.previous(table).same(duplicate),
+                "撤销提交前进程中断，恢复撤销前状态并保留撤销资格");
+        prepare(store, empty, duplicate);
+        clips.failNextCommit = true;
+        rejects(() -> store.commit(empty, duplicate, true), "已回退", "撤销最后一处偏好提交失败可回退");
+        check(!store.needsRecovery() && store.previous(table).same(duplicate) && store.snapshot(true).same(empty),
+                "撤销失败不消耗上次快照");
+        prepare(store, empty, duplicate);
+        store.commit(empty, duplicate, true);
+        save(empty, null);
+        Files.copy(archive.toPath(), reverting.toPath());
+        recover(store);
+        check(store.snapshot(true).same(duplicate) && !reverting.exists() && !store.hasUndo(),
+                "撤销提交后清理前中断，不重复撤销也不回滚已完成的撤销");
+        save(sample(), null);
+        byte[] old = Files.readAllBytes(archive.toPath());
+        ByteBuffer.wrap(old).putShort(4, (short) 2);
+        rewrite(old);
+        BackupData legacy = load(null);
+        prepare(store, duplicate, legacy);
+        store.commit(duplicate, legacy, false);
+        check(store.snapshot(true).same(legacy) && phrases.getAll().keySet().stream().noneMatch(key -> key.startsWith("abbr")),
+                "旧备份无缩写按空导入，不从原有条目串入");
+        prepare(store, legacy, duplicate);
+        store.commit(legacy, duplicate, true);
+        check(store.snapshot(true).same(duplicate), "撤销旧备份恢复完整常用语绑定和顺序");
+    }
+
+    public static void main(String[] args) throws Exception {
+        root = Files.createTempDirectory("backup-synthetic-").toFile();
+        archive = new File(root, "sample");
+        table = new PersonalWords.Readings(new ByteArrayInputStream("542\tjia\n94\tyi\n".getBytes("UTF-8")), new ByteArrayInputStream(new byte[0]));
+        try {
+            codec();
+            delivery();
+            versions();
+            merge();
+            reminder();
+            transaction();
+            System.out.println("BackupTest passed=" + passed + " failed=0 skipped=0");
+        } finally {
+            for (File file : root.listFiles()) file.delete();
+            root.delete();
+        }
+    }
+}

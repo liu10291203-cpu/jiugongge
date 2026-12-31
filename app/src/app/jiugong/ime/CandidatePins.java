@@ -13,7 +13,7 @@ final class CandidatePins {
     CandidatePins(SharedPreferences store) { this.store = store; }
 
     // Index by the exact lookup (including locks and manual breaks), without saving raw keys.
-    private static String index(String code) {
+    static String index(String code) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(code.getBytes("UTF-8"));
             StringBuilder key = new StringBuilder(64);

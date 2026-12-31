@@ -25,8 +25,7 @@ final class Build056Checks {
 
     private static void clipboard() {
         fresh();
-        tap("剪贴板");
-        act(CLEAR, -1);
+        resetClipboardPanel();
         String longText = "甲".repeat(255) + "🙂".repeat(9745);
         ime.clipboard.copy(longText, false);
         ime.clipboard.copy("乙", false);
@@ -126,7 +125,7 @@ final class Build056Checks {
         tap("剪贴板");
         check(Keyboard.local == null && Keyboard.panel.text(0).equals("乙"),
                 "切框丢弃编辑并拒绝过期保存回调");
-        act(CLEAR, -1);
+        tap("菜单", "清除剪贴板历史");
         ime.clipboard.copy(null, false);
         fresh();
     }

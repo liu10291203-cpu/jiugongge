@@ -19,6 +19,7 @@ final class Style {
         night = ThemeColors.isNight(configuration.uiMode);
         colors = ThemeColors.forNight(night);
     }
+    boolean themeChanged(int uiMode) { return night != ThemeColors.isNight(uiMode); }
     int ink() { return colors.ink; }
     int muted() { return colors.muted; }
     int accent() { return colors.accent; }

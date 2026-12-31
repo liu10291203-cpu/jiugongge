@@ -5,7 +5,7 @@ from collections import Counter
 
 SUITES = set("""EngineTest CachedTest PolicyTest ServiceTest AssociationTest LocalTextsTest
                 InitialsTest SymbolLayoutTest StyleTest KeyboardGridTest EnterActionLabelTest Review047Test
-                SummaryTest ApkTest""".split())
+                BackupTest LexiconTest SummaryTest ApkTest""".split())
 STATUS = re.compile(r"(PASS|FAIL|SKIP)(?:\s+|$)(.*)")
 REPORT = re.compile(r"(\w+Test) passed=(\d+)(?: failed=(\d+))?(?: skipped=(\d+))?")
 
@@ -13,7 +13,7 @@ REPORT = re.compile(r"(\w+Test) passed=(\d+)(?: failed=(\d+))?(?: skipped=(\d+))
 def summarize(lines, expected=SUITES, echo=print):
     seen = set()
     total, cases = Counter(), Counter()
-    labels, errors = {}, []
+    labels, errors = set(), []
     for raw in lines:
         line = raw.strip()
         echo(line)
@@ -23,8 +23,12 @@ def summarize(lines, expected=SUITES, echo=print):
             result, name = status.groups()
             total[result] += 1
             cases[result] += 1
-            if not name or labels.setdefault(name, result) != result:
-                errors.append("空用例或同一用例状态矛盾")
+            if not name:
+                errors.append("空用例")
+            elif name in labels:
+                errors.append("同一用例重复：" + name)
+            else:
+                labels.add(name)
         elif report:
             suite, passed, failed, skipped = report.groups()
             if suite in seen or suite not in expected or not cases:

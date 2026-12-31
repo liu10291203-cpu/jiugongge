@@ -30,8 +30,13 @@ final class EditorSelection {
     boolean selected() { return rangeWithoutOffsets || (start >= 0 && end >= 0 && start != end); }
 
     static ExtractedText offsets(InputConnection ic) {
+        return offsets(ic, 1);
+    }
+
+    static ExtractedText offsets(InputConnection ic, int hintMaxChars) {
         ExtractedTextRequest request = new ExtractedTextRequest();
-        request.hintMaxChars = request.hintMaxLines = 1;
+        request.hintMaxChars = hintMaxChars;
+        request.hintMaxLines = 1;
         try {
             ExtractedText t = ic.getExtractedText(request, 0);
             if (t != null && t.startOffset >= 0 && t.selectionStart >= 0 && t.selectionEnd >= 0)

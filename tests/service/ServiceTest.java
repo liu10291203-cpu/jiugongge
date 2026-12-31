@@ -51,9 +51,11 @@ final class EngineWorker {
     }
 }
 
-final class GuideActivity {}
+final class GuideActivity { static final String EXTRA_SYMBOL_TAB = "symbol_tab"; }
 
 final class Keyboard {
+    static boolean night;
+    boolean themeChanged(int uiMode) { return night != ((uiMode & 0x30) == 0x20); }
     interface Listener { void key(String action); }
     static Listener dispatch;
     static BackspaceRepeat repeat;
@@ -63,6 +65,8 @@ final class Keyboard {
     static String[] shown;
     static String[] suggestions = {};
     static Calculation calculation;
+    static List<LocalTexts.Phrases.Entry> abbreviations;
+    static Consumer<LocalTexts.Phrases.Entry> chooseAbbreviation;
     static ExpandedCandidates more;
     static java.util.List<String> expandedWords;
     static java.util.List<CandidatePanel.Item> expandedItems = java.util.Collections.emptyList();
@@ -74,12 +78,7 @@ final class Keyboard {
     static CandidateBox box;
     static boolean tools;
     static String activeTool;
-    static SymbolColumn.Editor symbolEditor;
     static String[] marks;
-    void showSymbolEditor(SymbolColumn.Editor editor) {
-        activeTool = "自定义";
-        symbolEditor = editor;
-    }
     static boolean extending, canCopy;
     static TextPanel panel;
     static TextPanel.Listener actions;
@@ -96,6 +95,10 @@ final class Keyboard {
     void endClipEdit() { local = null; finishEdit = null; }
     void clipKey(int code) { local.sendDownUpKeyEvents(code); }
     void feedback(String message) { feedback = message; }
+    static boolean swipeEnabled;
+    static String deleteHint;
+    void enableDeleteSwipe(boolean enabled) { swipeEnabled = enabled; }
+    void deleteHint(String message) { deleteHint = message; }
     void openTool(String name) {
         if (!tools) throw new AssertionError("tool without toolbar");
         repeat.stop();
@@ -155,7 +158,6 @@ final class Keyboard {
     static java.util.List<String> pins;
     void layout(JiugongService.Mode m, boolean chinese, boolean upper,
                 boolean shiftLocked, String[] sideSymbols, String symbolCategory, java.util.List<String> recentSymbols, boolean telephone) {
-        symbolEditor = null;
         marks = m == JiugongService.Mode.NUMBERS ? KeyboardGrid.numberSide(telephone, sideSymbols) : sideSymbols;
         phone = telephone;
         mode = m;
@@ -168,7 +170,10 @@ final class Keyboard {
     boolean expanded() { return box.expanded(); }
     void bar(JiugongService.Mode m, Composition c, String[] words, ExpandedCandidates expanded,
              boolean loading, boolean failed, String[] next, boolean available, java.util.List<String> marked,
-             FrequencyRanking ranking, Calculation current) {
+             FrequencyRanking ranking, Calculation current, List<LocalTexts.Phrases.Entry> matches,
+             Consumer<LocalTexts.Phrases.Entry> choose) {
+        abbreviations = matches;
+        chooseAbbreviation = choose;
         calculation = current;
         pins = marked;
         if (activeTool != null) repeat.stop();
@@ -184,7 +189,7 @@ final class Keyboard {
         syllables = c.stripOptions();
         locks = c.lockedCount();
         allLocked = c.fullyLocked();
-        box.update(!c.empty() && !c.isLiteral(), words.length + (more == null ? 0 : more.extraEnds.size()));
+        box.update(!c.empty() && !c.isLiteral(), words.length + matches.size() + (more == null ? 0 : more.extraEnds.size()));
         expandedWords = new java.util.ArrayList<>();
         if (box.expanded()) {
             expandedItems = CandidatePanel.project(c, words, more, pins);
@@ -600,6 +605,11 @@ public final class ServiceTest {
         Keyboard.actions.click(Keyboard.panel, action, index);
     }
 
+    static void resetClipboardPanel() {
+        ime.clipboard.copy(null, false);
+        tap("菜单", "清除剪贴板历史", "剪贴板");
+    }
+
     static void testTools() {
         fresh();
         tap("清除剪贴板历史");
@@ -624,7 +634,7 @@ public final class ServiceTest {
         sample.append('!');
         check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals("sample"),
                 "变化监听收录敏感标记并只保留纯文本快照");
-        act(TextPanel.Action.CLEAR, -1);
+        resetClipboardPanel();
         for (String unit : new String[]{"字", "🙂"}) {
             String limit = unit.repeat(10_000);
             ime.clipboard.copy(limit, false);
@@ -633,7 +643,7 @@ public final class ServiceTest {
             ime.clipboard.copy(limit + unit, false);
             check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals(limit),
                     "监听拒绝 10001 码点，单字长度 " + unit.length());
-            act(TextPanel.Action.CLEAR, -1);
+            resetClipboardPanel();
         }
         String prefix = "字".repeat(255);
         String longClip = prefix + "🙂\n第二行";
@@ -648,7 +658,7 @@ public final class ServiceTest {
         act(TextPanel.Action.TOGGLE, 0);
         check(Keyboard.panel.triangle(0).equals("▶") && Keyboard.panel.pinned(0) && longClip.contentEquals(ime.text),
                 "展开后再点同一三角收起，置顶不变且不重复上屏");
-        act(TextPanel.Action.CLEAR, -1);
+        resetClipboardPanel();
         ime.text.setLength(0);
         ime.clipboard.copy("a", false);
         ime.clipboard.copy("b", false);
@@ -681,9 +691,12 @@ public final class ServiceTest {
         check(Keyboard.panel.size()==1 && !Keyboard.panel.pinned(0) && !Keyboard.panel.expanded(1), "取消置顶与逐项删除");
         act(TextPanel.Action.SELECT, 0);
         check(Keyboard.tools && Keyboard.panel.clipboard && "a".contentEquals(ime.text), "剪贴板点选上屏后保持打开");
-        act(TextPanel.Action.CLEAR, -1);
-        check(Keyboard.panel.size()==0 && android.os.Handler.pending == null, "清空历史刷新不立即补回当前内容");
-        tap("剪贴板", "剪贴板");
+        int readsBeforeClear = ime.clipboard.reads;
+        tap("菜单", "清除剪贴板历史");
+        check(Keyboard.panel == null && ime.clipboard.reads == readsBeforeClear && android.os.Handler.pending == null
+                && new LocalTexts.History(ime.getSharedPreferences(LocalTexts.CLIPS, 0)).size() == 0,
+                "工具菜单确认清除后历史为空，不立即补回当前内容");
+        tap("剪贴板");
         check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals("b"), "清空后再次打开补收系统当前文字");
         tap("剪贴板");
         check(Keyboard.tools && Keyboard.panel == null, "再点剪贴板返回");
@@ -1882,9 +1895,12 @@ public final class ServiceTest {
         ime.onDestroy();
         check(ime.clipboard.listener == null && android.os.Handler.pending == null, "销毁服务解绑剪贴板和定时器");
         testAutoUpperOff();
+        DeleteSwipeChecks.run();
         Build066Checks.run();
         GuideChecks.run();
+        FeedbackChecks.run();
         CorrectionServiceChecks.run(args[0]);
+        AbbreviationChecks.run();
         System.out.println("ServiceTest passed=" + count);
     }
 }

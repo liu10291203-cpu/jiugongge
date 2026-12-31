@@ -11,7 +11,7 @@ import sys
 import tempfile
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.56-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.57-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -40,13 +40,13 @@ with tempfile.TemporaryDirectory(dir="build/tmp") as fixture:
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='57' versionName='0.1.56'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='58' versionName='0.1.57'" in badging, "包名和版本")
 check(all(apk.name in Path(name).read_text() for name in ('build/build.sh', 'build/package.py', 'build/README.md'))
-      and '（0.1.56 / 57）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
+      and '（0.1.57 / 58）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
-check("uses-permission" not in manifest and "android.permission.INTERNET" not in manifest, "成品不申请任何权限")
+
 def packaged_tree(tree):
     # Preserve AAPT2 nesting for both manifest attributes and plain rule XML.
     stack = []
@@ -64,6 +64,12 @@ def packaged_tree(tree):
             stack[-1][1].set(attr[1], attr[2].strip('"'))
     return root
 
+manifest_tree = packaged_tree(manifest)
+permissions = [node.get('name') for node in manifest_tree.iter() if node.tag.startswith('uses-permission')]
+check(permissions == ['android.permission.VIBRATE'] and 'android.permission.INTERNET' not in manifest,
+      '成品仅震动权限，无网络权限')
+check(manifest_tree.find('.//uses-feature') is None, '成品不声明马达等硬件要求')
+
 def packaged_service(tree, xml_id):
     root = packaged_tree(tree)
     services = root.findall(".//application/service[@name='.JiugongService']")
@@ -78,6 +84,13 @@ def packaged_service(tree, xml_id):
 
 resources = dump("resources")
 application = packaged_tree(manifest).find("manifest/application")
+backup_activity = application.find("activity[@name='.BackupActivity']")
+backup_provider = application.find("provider[@name='.BackupFileProvider']")
+check(application.get("name") == ".BackupApplication" and backup_activity is not None
+      and backup_activity.get("exported") == "false" and backup_provider is not None
+      and backup_provider.get("authorities") == "app.jiugong.ime.backup"
+      and backup_provider.get("exported") == "false" and backup_provider.get("grantUriPermissions") == "true",
+      "启动恢复已注册，备份页和分享提供方均不对外开放，仅授权 URI")
 domains = {"root", "file", "database", "sharedpref", "external"}
 for attr, name, paths in [
         ("fullBackupContent", "backup_rules", ["full-backup-content"]),
@@ -157,12 +170,24 @@ check('learningPanel = null;' in guide_source and 'case LEARNING: learningPanel 
       and all(re.search(r'data\.' + operation + r';\s*refresh\(\);', learning_panel)
               for operation in (r'delete\(entry.key\)', r'clear\(\)')),
       '操作后只刷新列表，隐藏与恢复监听共用刷新，重新进页重建空搜索框')
-check('search.setPrivateImeOptions(InputPolicy.LEARNED_SEARCH)' in learning_panel
-      and 'search.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO)' in learning_panel
+lexicon_panel = guide_source.split('private final class LexiconPanel {', 1)[1].split('\n    }', 1)[0]
+search_field = guide_source.split('private EditText searchInput(String hint) {', 1)[1].split('\n    }', 1)[0]
+check('EditText search = input(hint);' in search_field and 'EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING' in search_field
+      and 'search.setPrivateImeOptions(InputPolicy.LEARNED_SEARCH)' in search_field
+      and 'search.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO)' in search_field
       and 'InputPolicy.LEARNED_SEARCH.equals(info.privateImeOptions)' in service_source
-      and learning_panel.index('search.setImeOptions(') < learning_panel.index('add(search,')
+      and all(panel.index('search = searchInput(') < panel.index('add(search,') for panel in (learning_panel, lexicon_panel))
       and learning_panel.count('search.getText()') == 1,
-      '搜索框在挂载前设置隐私标记，关闭系统内容捕获，仅将搜索文本传给列表筛选')
+      '已学词与分类词库搜索框在挂载前设置隐私标记，关闭系统内容捕获')
+resume = guide_source.split('public void onResume() {', 1)[1].split('\n    }', 1)[0]
+check('LEXICON("分类词库")' in guide_source and 'case LEXICON: lexiconPanel = new LexiconPanel()' in guide_source
+      and re.search(r'if \(lexiconPanel != null\) lexiconPanel\.refreshCounts\(\);\s*else if \(current != Screen.SYMBOLS \|\| symbolEditor == null\) render\(\);', resume)
+      and resume.count('render();') == 1 and 'lexiconPanel.jobs.close()' in guide_source
+      and all('releaseLexicon();' in guide_source.split('void ' + method + '() {', 1)[1].split('\n    }', 1)[0]
+              for method in ('render', 'onDestroy'))
+      and 'PAGE_SIZE = 100;' in lexicon_panel and 'jobs.search(' in lexicon_panel
+      and 'Lexicon.restoreDefaults(' in lexicon_panel and '.onManage(' not in guide_source,
+      '分类词库后台搜索、固定分页、离屏释放，恢复默认不替换输入法管理回调')
 frequency = Path("app/src/app/jiugong/ime/WordFrequency.java").read_text()
 settings_source = Path("app/src/app/jiugong/ime/InputSettings.java").read_text()
 check(all("WordFrequency.get(getNoBackupFilesDir())" in src and "InputSettings.LEARNING.read(settings)" in src
@@ -183,10 +208,11 @@ check('Settings.Secure.DEFAULT_INPUT_METHOD' in guide_source and 'getEnabledInpu
       and 'onWindowFocusChanged' in guide_source and 'status = readStatus();' in guide_source
       and 'menu(Screen.SETUP, status.label)' in home and 'enableButton();' in guide_source and 'switchButton();' in guide_source,
       "首页整行打开启用页，恢复及选择器返回刷新三档状态")
-check(re.findall(r'menu\(Screen\.(\w+),', home) == ['SETUP', 'INPUT', 'LEARNING', 'PHRASES', 'WORDS', 'ABOUT']
+check(re.findall(r'menu\(Screen\.(\w+),', home) == ['SETUP', 'INPUT', 'LEARNING', 'PHRASES', 'WORDS', 'LEXICON', 'SYMBOLS', 'BACKUP', 'ABOUT']
+      and 'reminder.status()' in home
       and all(line.strip().startswith('menu(Screen.') for line in home.strip().splitlines())
       and not re.search(r'\d|VERSION|\.size\(|reset|toggle\(|\.limit\(', home),
-      "首页只留六行一级入口，无数字、开关、操作按钮、版本与恢复")
+      "首页九行一级入口，含分类词库、侧边栏符号与备份提醒，无硬编码数字、开关、操作按钮、版本与恢复")
 check('case WORDS:' in guide_source and all(item in guide_source.split('case WORDS:')[1].split('break;')[0]
       for item in ('menu(Screen.HIDDEN,', 'menu(Screen.PINS,', 'renderWords();'))
       and 'this == HIDDEN || this == PINS' in guide_source and 'return WORDS;' in guide_source
@@ -225,9 +251,11 @@ for topic, details in {
                   '同次整词优先', '英文词与中文单字和整词共用名额', '默认 5', '可填 0–50', '填 0 暂停靠前和补入，继续计数'),
     '我的词语': ('完整拼音时优先显示', '简拼请展开候选查看', '只保存你主动添加的词', '音节之间用空格隔开',
              'liu a tan', '纯汉字词每字一个音节', '拼音留空时', '点保存可自动填入', '核对或修改读音后再点保存'),
-    '本机隐私': ('离线运行', '不申请任何权限', '默认不记录选词，学习可选、只存本机'),
+    '本机隐私': ('离线运行', '仅震动权限', '默认不记录选词，学习可选、只存本机'),
 }.items():
     check(all(detail in topics.get(topic, '') for detail in details), '迁移内容按主题保留：' + topic)
+check('离线运行，仅震动权限。' in guide_source.split('private void about()', 1)[1].split('\n    }', 1)[0],
+      '关于页同步说明仅震动权限')
 check(all(term in guide_source for term in ('剪贴板历史可能包含敏感内容', '键盘可见',
       'confirm("清除剪贴板历史"', 'confirm("清除最近符号"', 'setNegativeButton("取消", null).setPositiveButton("清除"',
       'clear.run();', 'Toast.makeText')) and all('LocalTexts.History.shared(' in src and 'RecentSymbols.clear(' in src
@@ -313,7 +341,7 @@ hint_view = keyboard_source.split('private void hint(', 1)[1].split('\n    }', 1
 check('String hold = EnglishGrid.hold(row, i)' in english
       and english.count('keyFace(key, text, wide ? 16 : 20, hold)') == 1
       and letter_face.count('hint(key, hint)') == 1 and hint_view.count('key.addView(digit, lp)') == 1
-      and 'bindStrip(key, SelectionStrip.english(text, hold))' in english,
+      and 'bindStrip(key, SelectionStrip.english(text, hold), text)' in english,
       "英文三行每键只绘制一次角标，选择带复用同一映射")
 check('board.key(eraseKey(), 4, 0, s.alt(), "退格")' in pinyin
       and 'retype = fitted("重输", KeyboardGrid.LABEL_SP, s.ink())' in pinyin
@@ -339,8 +367,9 @@ check('TextView button = s.text(value' in side_bind and 'button.setIncludeFontPa
       and 'scroll.setBackground(s.round(s.alt(), 10))' in keyboard_source
       and 'scroll.getLayoutParams().height, items.size(), s.dp(CandidateBox.EXPANDED_ROW_DP)' in side_bind
       and 'expanded ? rows.cellHeight(index) : pinyinGrid.cellHeight(index)' in side_bind
-      and 'rule.setAlpha(64)' in side_bind and side_bind.count('itemsView.addView(') == 2,
-      "展开音节按实际滚动区高度和数量分格，沿用灰底和格内淡线，不额外占高")
+      and 'rule.setAlpha(64)' in side_bind and side_bind.count('itemsView.addView(') == 1
+      and 'View divider' not in side_bind,
+      "展开音节按实际滚动区高度和数量分格，沿用灰底和格内淡线且不额外占高")
 check('board.place(side.scroll, 0, 0)' in pinyin and 'new SideColumn(false)' in pinyin
       and 'pinyinGrid.cellHeight(index)' in side_bind and 'if (index > 0)' in side_bind
       and 'button.setForeground(new InsetDrawable(rule,' in side_bind and 'cellHeight - line' in side_bind
@@ -379,11 +408,41 @@ check('int count = items.size() + (punctuation ? 1 : 0);' in side_bind
       and side_bind.count('itemsView.addView(button, MATCH_PARENT, cellHeight)') == 1
       and 'column == null ? null : column.read(settings)' in service_source,
       "自定义格仅跟在符号末尾，同循环同高度，音节列不增加格子")
-symbol_panel = keyboard_source.split('void showSymbolEditor(', 1)[1].split('void openTool(', 1)[0]
-check(all(part in symbol_panel for part in ('openTool("自定义")', 'editor.select(position)', 'move(-1)', 'move(1)',
-      'editor.delete()', 'editor.categories()', 'editor.grid(name)', 'editor.add(value)', 'editor.reset()',
-      'listener.key("工具返回")', 'feedback(error)')) and 'if (k.equals("工具返回")) drawLayout();' in service_source,
-      "键盘内面板绑定选中、上移、下移、删除、分类加回、提示及单列恢复，返回重建原页")
+check('showSymbolEditor' not in keyboard_source and 'SymbolPanel' not in keyboard_source
+      and 'activeTool = "自定义"' not in service_source and 'showSymbolEditor' not in service_source
+      and 'EXTRA_SYMBOL_TAB' in service_source and 'startActivity(settingsIntent(column))' in service_source
+      and 'new Intent(this, GuideActivity.class)' in service_source and 'FLAG_ACTIVITY_CLEAR_TOP' in service_source
+      and 'FLAG_ACTIVITY_SINGLE_TOP' in service_source,
+      "旧键盘符号编辑面板已撤，侧边栏自定义格跳转设置页并传页签")
+check('SYMBOLS("侧边栏符号")' in guide_source and 'menu(Screen.SYMBOLS, "")' in home
+      and 'class KeyboardPreview' in guide_source and 'class SymbolDrag' in guide_source
+      and 'postDelayed(undoExpiry, 5000)' in guide_source and 'deleteAt(index)' in guide_source
+      and 'showSymbolAddPanel()' in guide_source and 'SymbolColumn.LIMIT' in guide_source,
+      "侧边栏符号设置页含双页签预览、拖动排序、五秒撤销、分类添加和 40 项上限")
+symbol_page = guide_source.split('private void renderSymbols()', 1)[1].split('private void inputSettings()', 1)[0]
+check('return tab == SYMBOL_TAB_NUMBER ? SYMBOL_TAB_NUMBER : SYMBOL_TAB_CHINESE;' in guide_source
+      and guide_source.count('validSymbolTab(') >= 3 and 'onNewIntent(Intent intent)' in guide_source
+      and 'open(Screen.SYMBOLS)' in guide_source and 'setIntent(intent)' in guide_source,
+      '首次和复用入口校验页签，未知参数回退九键')
+check(symbol_page.index('row.addView(remove,') < symbol_page.index('row.addView(label,') < symbol_page.index('row.addView(handle,')
+      and 'symbolEditing ? View.VISIBLE : View.GONE' in symbol_page
+      and 'remove.setMinWidth(s.dp(52))' in symbol_page and 'handle.setMinWidth(s.dp(56))' in symbol_page
+      and 'row.setMinimumHeight(s.dp(56))' in symbol_page and 'performAccessibilityAction' in symbol_page
+      and '"上移"' in symbol_page and '"下移"' in symbol_page,
+      '编辑态左删右拖、足够的触摸范围和无障碍排序动作')
+check('requestDisallowInterceptTouchEvent(true)' in symbol_page and 'MotionEvent.ACTION_CANCEL' in symbol_page
+      and 'postOnAnimation(' in symbol_page and 'removeCallbacks(' in symbol_page
+      and 'symbolRows.removeView(' not in symbol_page and 'setTranslationY(' in symbol_page
+      and 'child.getTop()' in symbol_page and 'child.getBottom()' in symbol_page
+      and 'if (!symbolEditing) return false' not in symbol_page
+      and 'symbolEditor.move(drag.original, drag.target)' in symbol_page
+      and 'cancelSymbolDrag();' in guide_source.split('void onPause()', 1)[1].split('super.onPause()', 1)[0],
+      '拖动保持触摸目标，边缘连续滚动，松手保存，取消和切后台中断')
+check('root.addView(symbolUndoBar' in guide_source and 'symbolEditor.undoDeletes()' in symbol_page
+      and 'GridView.AUTO_FIT' in symbol_page and 'setColumnWidth(s.dp(52))' in symbol_page
+      and 'count >= SymbolColumn.LIMIT' in symbol_page and '请先删' in symbol_page
+      and 'last.requestRectangleOnScreen(' in symbol_page,
+      '撤销条在滚动区外，添加格宽度自适应，满额实时提示并回到末项')
 check('board.key(eraseKey(), col, row, s.alt(), action)' in numbers
       and 'spaceFace(space)' in numbers and 'bindSpace(space)' in numbers
       and 'board.key(space, col, row, s.keySurface(), action)' in numbers
@@ -636,8 +695,13 @@ check(hashlib.sha256((src/"SymbolLayout.java").read_bytes()).hexdigest()
       and symbols.count("symbolKey(") == 1 and 'pad.addView(scroll, MATCH_PARENT, 3 * height)' in symbols,
       "符号页全部分类及删除键与 0.1.31 对齐，每页原位三行十列")
 placements = keyboard_source[keyboard_source.index("    private void t9("):keyboard_source.index("    void layout(Mode")]
+placements = placements.replace('                bindTap(button);\n', '')
+placements = placements.replace('bindPress(key, FX_KEYPRESS_SPACEBAR, (v, event) -> {', 'key.setOnTouchListener((v, event) -> {')
 # Restore non-geometric edits before comparing to the original, frozen digest.
 placements = placements.replace('c.stripOptions()', 'c.options()')
+placements = placements.replace('if (swipe.finish(x, y)) v.performClick();',
+                                'if (swipe.finish(x, y) && event.getEventTime() - event.getDownTime()\n'
+                                '                            < ViewConfiguration.getLongPressTimeout()) v.performClick();')
 placements = placements.replace('''                if (expanded && index > 0) {
                     View divider = new View(s.context);
                     divider.setBackgroundColor(s.muted());
@@ -659,12 +723,12 @@ placements = placements.replace('boolean compact = wide;', 'boolean compact = he
 placements = placements.replace('keyFace(key, text, wide ?', 'keyFace(key, text, height < s.dp(50) ?')
 placements = placements.replace('                if (!punctuation && !chosen) bindLetterLock(button, value);\n', '')
 placements = placements.replace('(n == 1 ? "，长按输入1" : "，长按滑选字母或数字")', '"，长按输入" + n')
-placements = placements.replace("""if (n != 1) bindStrip(key, SelectionStrip.nine((char) ('0' + n)));
+placements = placements.replace("""if (n != 1) bindStrip(key, SelectionStrip.nine((char) ('0' + n)), Integer.toString(n));
         else key.setOnLongClickListener(v -> {
             listener.key("长按/1");""", """key.setOnLongClickListener(v -> {
             listener.key("长按/" + n);""")
 placements = placements.replace('if (c.empty() || c.isLiteral()) showPunctuation();', 'if (c.empty()) showPunctuation();')
-placements = placements.replace('if (!hold.isEmpty()) bindStrip(key, SelectionStrip.english(text, hold));',
+placements = placements.replace('if (!hold.isEmpty()) bindStrip(key, SelectionStrip.english(text, hold), text);',
                                """if (!hold.isEmpty()) key.setOnLongClickListener(v -> {
                     listener.key("英文长按/" + hold);
                     return true;
@@ -697,11 +761,11 @@ check(hashlib.sha256(placements.encode()).hexdigest()
       == "25d60c3644577fd1cc6085d0b745f3c296937647ad92b9fe2c3af10f9ea26cec",
       "四页构造、测量和逐键行列保持原位，滚动列仅展开音节按剩余高度分格")
 space_touch = keyboard_source.split('private void bindSpace(', 1)[1].split('\n    }', 1)[0]
-check('event.getEventTime() - event.getDownTime()' in space_touch
-      and '< ViewConfiguration.getLongPressTimeout()) v.performClick()' in space_touch
+check('getLongPressTimeout' not in space_touch
+      and 'if (swipe.finish(x, y)) v.performClick();' in space_touch and space_touch.count('performClick()') == 1
       and 'swipe.move(x, y)' in space_touch and 'swipe.cancel()' in space_touch
       and not any(token in space_touch for token in ('LongClick', 'postDelayed', 'listener.key(')),
-      "长按空格松手不触发轻点或数字动作，滑移和取消正常接线")
+      "静止长按空格松手只补一次点击，不出数字，滑移和取消正常接线")
 bar = keyboard_source.split('void bar(Mode mode', 1)[1].split('int topHeight =', 1)[0]
 associations_bar = bar.split('if (mode == Mode.PINYIN && suggestions.length > 0)', 1)[1].split('return;', 1)[0]
 calculation_bar = bar.split('if (mode == Mode.NUMBERS && calculation != null)', 1)[1].split('return;', 1)[0]
@@ -746,13 +810,21 @@ check(all(part in erase for part in ('ACTION_DOWN', 'repeat.down(v)', 'ACTION_MO
       'repeat.stop()', 'return eraseKey("退格")', 'bindRepeat(back, action)', 'repeat.longPress(v, action)'))
       and 'keyboard.stopTouch()' in service_source and 'onWindowHidden()' in service_source,
       "删除键真触摸、离开键面、松开、取消、失焦和隐藏均接到连删控制")
+check('toggle("删除键上下滑", InputSettings.DELETE_SWIPE)' in guide_source
+      and 'keyboard.enableDeleteSwipe(deleteSwipeEnabled())' in service_source
+      and re.search(r'bindPress\(back, keyEffect\(action\), \(v, event\) -> \{\s*'
+                    r'if \(deleteSwipe && "退格".equals\(action\)\) return \(\(DeleteKey\) v\).touch\(event\);', erase)
+      and 'swipe.finish(' in erase and 'swipe.longPress()' in erase,
+      "删除手势保留统一按键反馈，只在开启时接管普通退格，选择与方向键仍走原连发")
 check('settings.registerOnSharedPreferenceChangeListener(settingChanged)' in service_source
       and 'settings.unregisterOnSharedPreferenceChangeListener(settingChanged)' in service_source
       and all('readUpperSetting()' in service_source.split('void ' + method + '(', 1)[1].split('\n    }', 1)[0]
               for method in ('onStartInput', 'onStartInputView', 'onWindowShown')),
       "输入开始与键盘显示重读开关，运行时监听并释放")
 check(all(k in keyboard_source and k in service_source for k in ('清除剪贴板历史', '清除最近符号'))
-      and 'menuAction(confirm, "确认" + action' in keyboard_source and 'inputActive && viewActive && windowVisible' in service_source,
+      and 'new MenuCard("清除剪贴板历史", R.drawable.tool_clear_clip, true)' in keyboard_source
+      and 'if (clear) confirmClear(action)' in keyboard_source and 'menuAction(confirm, "确认" + action' in keyboard_source
+      and 'inputActive && viewActive && windowVisible' in service_source,
       "两类本地记录均有独立确认清除入口，监听受可见会话限制")
 check('LinearLayout top = row(toolbar, collapsedHeight)' in bar
       and 'icon.setColorFilter(active ? s.onAccent() : s.muted())' in keyboard_source
@@ -769,15 +841,38 @@ tool_body = keyboard_source.split('void openTool(String name)', 1)[1].split('voi
 check('toolbar.removeAllViews' not in tool_body and 'row(toolbar' not in tool_body
       and 'activeIcon = toolbar.findViewWithTag(name)' in tool_body and 'tintTool(activeIcon, true)' in tool_body
       and 'if (keyboard != null && activeTool == null)' in service_source
-      and 'TextPanel.Action.BACK' not in tool_body and 'TextPanel.Action.CLEAR' in tool_body
-      and 'panel.clipboard ? "剪贴板" : "常用语"' in tool_body,
-      "工具共用原工具栏，高亮当前图标，面板内有标题与清空且无剪贴板返回键")
+      and 'TextPanel.Action.BACK' not in tool_body,
+      "工具共用原工具栏，高亮当前图标且无剪贴板返回键")
 icons = tool_body.split('private void tool(', 1)[1]
-check('tooltip' not in keyboard_source.lower() and 'icon.setHapticFeedbackEnabled(false)' in icons
+check('tooltip' not in keyboard_source.lower() and 'bindTap(icon)' in icons and 'target.setHapticFeedbackEnabled(false)' in keyboard_source
       and 'icon.setOnLongClickListener(v -> true)' in icons
       and 'icon.setContentDescription(description)' in icons and 'icon.setOnClickListener(v -> listener.key(action))' in icons
-      and icons.count('listener.key(') == 1, "工具图标长按静默消费，无提示与震动，保留无障碍名和唯一短按动作")
+      and icons.count('listener.key(') == 1, "工具图标长按不追加系统反馈，保留无障碍名和唯一短按动作")
 clips = tool_body.split('void showTexts(', 1)[1].split('void showSelection(', 1)[0]
+texts = clips.split('private void clipAction(', 1)[0]
+check('row(toolBody' not in texts and 'header' not in texts and '清空' not in texts
+      and 'panelButton(' not in keyboard_source and 'TextPanel.Action.CLEAR' not in keyboard_source + service_source
+      and not re.search(r'\bCLEAR\b', (src / 'TextPanel.java').read_text()),
+      "常用语和剪贴板不再创建标题行、面板内清空按钮或清空动作")
+check(texts.count('rows.addView(') == 2 and 'rows.addView(s.text(hint,' in texts and 'rows.addView(line,' in texts
+      and texts.count('row(rows,') == 1 and 'row(rows, s.dp(54))' in texts,
+      "滚动列表只添加空态提示或条目及展开操作行，不在列表内部另插标题")
+check('view.addView(toolBody, MATCH_PARENT, toolHeight())' in tool_body
+      and 'return 4 * height + pad.getPaddingTop() + pad.getPaddingBottom();' in tool_body
+      and texts.count('toolBody.addView(') == 1 and 'toolBody.addView(scroll, MATCH_PARENT, MATCH_PARENT)' in texts
+      and 'scroll.setFillViewport(true)' in texts and 'scroll.addView(rows, MATCH_PARENT, WRAP_CONTENT)' in texts,
+      "面板仍为四行键高加上下留白，滚动区独占全高，收回原标题的至多 48dp")
+check('rows.setPadding(0, pad.getPaddingTop(), 0, pad.getPaddingBottom())' in texts
+      and 'rows.setGravity(Gravity.TOP)' in texts and 'rows.setGravity(Gravity.CENTER_VERTICAL)' in texts
+      and '暂无剪贴板记录，复制文本后在此查看' in texts and '暂无常用语，请在引导页添加' in texts,
+      "列表上下沿用键盘留白，有条目时靠顶，空态居中并标明面板名")
+check('String paneTitle = panel.clipboard ? "剪贴板" : "常用语"' in texts
+      and re.search(r'if \(android\.os\.Build\.VERSION\.SDK_INT >= 28\)\s*scroll\.setAccessibilityPaneTitle\(paneTitle\);'
+                    r'\s*else\s*scroll\.setContentDescription\(paneTitle\);', texts),
+      "滚动区在 API 28 起设置无障碍窗格名，24–27 用内容描述")
+clip_info = guide_source.split("String CLIPBOARD_INFO =", 1)[1].split(";", 1)[0]
+check('在工具菜单点「清除剪贴板历史」并确认' in clip_info and '删除或清空全部历史' not in clip_info,
+      "剪贴板说明将清空历史指向工具菜单二次确认")
 preview, expanded = clips.split('if (panel.expanded(i))', 1)
 card, corner = preview.split('if (panel.clipboard) {', 1)
 check(all(token in card for token in ('FrameLayout line = new FrameLayout', 'rows.addView(line, MATCH_PARENT, s.dp(58))',
@@ -803,7 +898,7 @@ check('textScroll.getScrollY()' in clips and 'scroll.scrollTo(0, previous)' in c
       "展开时兼顾卡片顶端和下方动作排，收起重绘保留滚动")
 expanded_actions = expanded.split('scroll.post(', 1)[0]
 check('LinearLayout buttons = row(rows, s.dp(54))' in expanded_actions
-      and 'panelButton(line,' not in clips and 'text.setMaxLines(2)' in clips
+      and 'text.setMaxLines(2)' in clips
       and re.findall(r'TextPanel.Action.([A-Z]+), i\)', expanded_actions) == ['PIN', 'EDIT', 'COPY', 'DELETE']
       and expanded_actions.count('clipAction(buttons,') == 4 and 'panel.pinned(i) ? "取消置顶" : "置顶"' in expanded_actions,
       "三角展开在文字下另起一行，仅置顶、编辑、复制、删除，预览两行")
@@ -821,6 +916,28 @@ check(all(token in clips for token in ('new EditText(s.context)', 'TYPE_TEXT_FLA
       and 'AlertDialog' not in clips and 'editing == null ? getCurrentInputConnection() : clipConnection' in service_source,
       "键盘内多行原文、光标末尾、本地输入连接与保存取消，无系统弹窗")
 input_page = guide_source.split('private void inputSettings() {')[1].split('\n    }', 1)[0]
+vibration_row = guide_source.split('private void vibrationRow() {')[1].split('\n    }', 1)[0]
+check('vibrationRow();' in input_page and 'toggle("按键声音", InputSettings.SOUND)' in input_page
+      and all(token in vibration_row for token in ('"按键震动"', '"关", "轻", "中", "强"', 'settingRow(vibration, control,',
+          'slider.setMax(vibration.max / KeyFeedback.STEP)', 'if (!fromUser) return;', 'preview.change(', 'preview.finish(')),
+      '输入设置含震动档位、用户滑动预览及独立声音开关')
+feedback_source = (src / 'AndroidFeedback.java').read_text()
+vibrate = feedback_source.split('static void vibrate(', 1)[1].split('\n    }', 1)[0]
+check(vibrate.index('if (strength <= 0) return;') < vibrate.index('getSystemService(')
+      and all(part in vibrate for part in ('getDefaultVibrator()', 'Context.VIBRATOR_SERVICE', '!vibrator.hasVibrator()',
+          'vibrator.hasAmplitudeControl()', 'VibrationEffect.DEFAULT_AMPLITUDE', 'VibrationEffect.createOneShot(',
+          'VibrationAttributes.USAGE_TOUCH', 'vibrator.vibrate(KeyFeedback.duration(strength, false))')),
+      '关档在查找马达前短路，系统脉冲按版本、硬件与触摸用途降级')
+check(all(part in feedback_source for part in ('InputSettings.SOUND.read(settings)', 'RINGER_MODE_SILENT',
+          'RINGER_MODE_VIBRATE', 'INTERRUPTION_FILTER_NONE', 'playSoundEffect(effect, -1.0f)'))
+      and 'requestAudioFocus' not in feedback_source and 'postDelayed' not in feedback_source,
+      '系统音使用双参数接口，遵守静音、震动和完全勿扰，不抢焦点或排队播放')
+check('MotionEvent.ACTION_DOWN && button.isClickable()' in keyboard_source
+      and 'target.setSoundEffectsEnabled(false)' in keyboard_source
+      and 'bindPress(back, keyEffect(action),' in keyboard_source
+      and 'if (choice != null) feedback.press(FX_KEYPRESS_STANDARD)' in keyboard_source
+      and 'key.setOnTouchListener(null)' in strip_binding,
+      '按下统一反馈，连发不重放，滑选键取消按下反馈并在确认时播放')
 height_dialog = guide_source.split('if (size == InputSettings.ROW_HEIGHT) {', 1)[1].split('AlertDialog.Builder builder', 1)[0]
 check(all(part in height_dialog for part in ('number.addTextChangedListener', 'afterTextChanged(Editable text)',
       'InputSettings.editRowHeight(settings, text.toString(), false)', 'InputSettings.editRowHeight(settings, input, true)',
@@ -829,7 +946,8 @@ check(all(part in height_dialog for part in ('number.addTextChangedListener', 'a
       '设置页行高获焦弹键盘、逐次编辑实时应用，失焦或关闭回填钳制值，服务监听同一设置')
 check('Intent.ACTION_APPLICATION_PREFERENCES.equals(getIntent().getAction())' in guide_source
       and 'Intent.ACTION_APPLICATION_PREFERENCES.equals(intent.getAction())' in guide_source
-      and 'open(Screen.INPUT)' in guide_source and 'new Intent(this, GuideActivity.class)' in service_source
+      and 'open(Screen.INPUT)' in guide_source and 'open(Screen.SYMBOLS)' in guide_source
+      and 'EXTRA_SYMBOL_TAB' in guide_source and 'new Intent(this, GuideActivity.class)' in service_source
       and 'Intent.FLAG_ACTIVITY_NEW_TASK' in service_source, '设置入口新建或复用应用任务都直达输入设置')
 check(keyboard_source.count('pad.addView(board, MATCH_PARENT, height * PinyinGrid.ROWS)') == 3
       and 'pad.addView(scroll, MATCH_PARENT, 3 * height)' in keyboard_source and 'row(pad, height)' in keyboard_source
@@ -856,7 +974,7 @@ check('settingRow(flag, control,' in guide_source and 'settingRow(size, control,
       and re.search(r'item.reset\(settings\);\s*refresh.run\(\);', guide_source)
       and 'setNeutralButton("恢复默认"' not in guide_source and 'reset' not in learning_panel,
       '开关和数字行共用非默认才显示的单项恢复入口，点后只刷新本行')
-check('恢复全部默认设置' in input_page and '只恢复设置，不删除任何数据' in input_page
+check('恢复全部默认设置' in input_page and '包括9键和数字两列侧边栏符号' in input_page
       and 'InputSettings.resetAll(settings, which == DialogInterface.BUTTON_POSITIVE)' in input_page
       and '.setNegativeButton("取消", answer)' in input_page and '.setPositiveButton("恢复默认", answer)' in input_page
       and 'editor.remove(setting.key)' in settings_source and '.clear()' not in settings_source,
@@ -895,6 +1013,11 @@ metrics = (src / "StripMetrics.java").read_bytes()
 scrolling = metrics[metrics.index(b'static int end('):].split(b'static boolean ellipsis(', 1)[0].rstrip() + metrics[metrics.index(b'static final class Gesture'):]
 left_panel = panel[panel.index('        expandedSide = '):panel.index('        expandedBody.addView(right, rightParams)')]
 shell = panel.replace('\n' + left_panel, '')
+delete_reference = '        expandedDelete = (DeleteKey) back;\n'
+check(shell.count(delete_reference) == 1 and 'ImageView back = eraseKey();\n' + delete_reference in shell
+      and 'if (expandedDelete != null) expandedDelete.describe();' in erase,
+      "展开浮键复用手势退格键，开关变化同步更新无障碍提示")
+shell = shell.replace(delete_reference, '', 1)
 check(hashlib.sha256(shell.encode() + scrolling).hexdigest() == "819fdf0a238a62148169850a314c6419a0cd0ea484550ee80cc10e9082d0638c"
       and panel.count('new ScrollView(') == 1 and 'ScrollView(' not in refill,
       "展开外框、滚动保位与浮键保持原样，右侧单一滚动容器")
@@ -990,10 +1113,19 @@ check('for (int i = 0; i < getChildCount(); i++)' in draw and 'if (!child.isClic
       and draw.count('canvas.draw') == 3 and draw.count('for (') == 2,
       "每块候选只沿实测右缘画一条竖线，宽词不在内部划列，跳过状态文字")
 check('cell.x = flow.left' in flow_source and 'cell.y = flow.row * lineHeight' in flow_source
-      and 'child.layout(cell.x, cell.y, cell.x + child.getMeasuredWidth(), cell.y + lineHeight)' in flow_source
+      and 'child.layout(cell.x, cell.y, cell.x + child.getMeasuredWidth(), cell.y + child.getMeasuredHeight())' in flow_source
+      and 'child.measure(exactWidth, itemHeight)' in flow_source
       and 'if (child.getLeft() == 0)' in draw
       and 'canvas.drawRect(0, bottom - dividerWidth, getWidth(), bottom, divider)' in draw,
       "各行首块触发贯穿右区的下边线，换组及末行不满宽也绘制")
+check(keyboard_source.index('lower.addView(abbreviationStrip, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1))')
+      < keyboard_source.index('lower.addView(candidates, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1))')
+      and 'label.setMaxWidth(limit)' in reading_source and 'CandidateBox.previewWidth(' in reading_source
+      and 'label.setMaxLines(expanded ? 2 : 1)' in keyboard_source
+      and 'label.setEllipsize(android.text.TextUtils.TruncateAt.END)' in keyboard_source
+      and refill.index('flow.add(abbreviation(') < refill.index('for (CandidatePanel.Item item : expandedItems)')
+      and 'CandidateBox.Kind.PHRASE' in flow_source and '2 * lineHeight' in flow_source,
+      "缩写独立限宽横滚保留正常首选，展开置顶整行最多两行并省略")
 vector = ET.parse("app/res/drawable/candidate_arrow.xml").getroot()
 android = '{http://schemas.android.com/apk/res/android}'
 path = vector.find("path")
@@ -1046,11 +1178,11 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     check('arrow.setImageResource(R.drawable.direction)' in tool_body
           and all(hashlib.sha256(z.read('res/drawable/' + name + '.xml')).hexdigest() == digest
                   for name, digest in selection_icons.items()), "选择入口、方向盘和退格图标与 0.1.49 成品逐字节一致")
-    check("版本 0.1.56  ·  57".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.57  ·  58".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
     check(all(value.encode() in dex for value in ("算式自动计算", "auto_calculate", "计算/日期/", "计算/替换/", "计算/追加/")),
           "成品包含计算开关及日期、结果和等式动作")
     check(all(value.encode() in dex for value in ('帮助与关于', '满几次生效', 'learning_threshold', '恢复全部默认设置',
-          '只恢复设置，不删除任何数据', '撤销', '已取消置顶', '已恢复')) and not any(value.encode() in dex for value in ('删除这条常用语？', '删除这个词语？')),
+          '包括9键和数字两列侧边栏符号', '撤销', '已取消置顶', '已恢复')) and not any(value.encode() in dex for value in ('删除这条常用语？', '删除这个词语？')),
           '成品包含新菜单、学习阈值、全局确认与撤销，无旧单项确认文案')
     check(settings_text.encode() in dex and '使用技巧'.encode() not in dex
           and 'app.jiugong.ime.learnedSearch'.encode() in dex and b'setPrivateImeOptions' in dex,
@@ -1073,10 +1205,9 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           b"onCreateInputConnection", "已复制".encode(), "内容不能为空".encode(),
           "置顶、编辑、复制、删除".encode(), "单字和整词共用".encode(), "同次整词优先".encode())),
           "成品包含自复制标记、面板编辑、复制反馈、四动作与共享学习名额说明")
-    clip_info = guide_source.split("String CLIPBOARD_INFO =", 1)[1].split(";", 1)[0]
     check("CLIPBOARD_INFO" in overview and all(s in clip_info and s.encode() in dex for s in (
           "纯文本都会收录", "包括标为敏感的内容", "打开键盘或剪贴板面板时", "补收系统剪贴板当前的文字",
-          "每条最多 1 万字", "最多保留 100 条", "不过期", "只存本机", "点卡片右上角的小三角", "删除或清空"))
+          "每条最多 1 万字", "最多保留 100 条", "不过期", "只存本机", "点卡片右上角的小三角", "在工具菜单点「清除剪贴板历史」并确认"))
           and all(s.encode() not in dex for s in ("跳过系统标记为敏感", "最多保留 20 条", "满 24 小时清除", "1 天过期")),
           "使用说明与功能速览共用剪贴板说明，成品无旧敏感过滤、容量或过期文案")
     check(all(part in overview and part.encode() in dex for part in (
@@ -1156,8 +1287,8 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
               (row.split("\t") for row in dictionary.decode().splitlines() if "\t" in row and not row.startswith("#"))),
           "词库每个字对应一个音节，可按字的位置校验锁定读音")
     check({name for name in names if name.startswith("assets/rime/")} ==
-          {"assets/rime/" + name for name in ("default.yaml", "jiugong.schema.yaml", "pinyin_simp.dict.yaml", "spellings.tsv", "common-han.bin")}
-          and not any(name.endswith((".ocd", ".ocd2")) for name in names), "原词库资产仅增加汉字位图，无 OpenCC 数据")
+          {"assets/rime/" + name for name in ("default.yaml", "jiugong.schema.yaml", "pinyin_simp.dict.yaml", "spellings.tsv", "common-han.bin", "idioms.txt")}
+          and not any(name.endswith((".ocd", ".ocd2")) for name in names), "词库资产含汉字位图与成语纯词表，无 OpenCC 数据")
     han = z.read("assets/rime/common-han.bin")
     allowed = {chr(0x4e00+i) for i in range(len(han)*8) if han[i//8] & (1 << (i%8))}
     reference = {bytes([row, col]).decode("gb2312", errors="ignore")
@@ -1194,17 +1325,30 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           and re.search(r'if \(toolsAllowed\) \{\s*tool\(top, R.drawable.tool_clip, "剪贴板".*\s*tool\(top, R.drawable.tool_phrases, "常用语".*\s*tool\(top, R.drawable.tool_select, "选择".*\s*\}', bar)
           and 'void showTexts(' in keyboard_source
           and '4 * height + pad.getPaddingTop() + pad.getPaddingBottom()' in keyboard_source
-          and 'row(toolBody, Math.min(height, s.dp(48)))' in keyboard_source,
+          and 'toolBody.addView(scroll, MATCH_PARENT, MATCH_PARENT)' in texts
+          and 'row(toolBody' not in texts,
           "空闲栏三入口与面板复用原四行键盘区高度")
     check(all(label.encode() in dex for label in ("编辑常用语", "新增常用语", "已删除", "撤销", "取消置顶")),
           "引导页常用语增删改及剪贴板置顶操作已入包")
+    classes = outputs / "classes"
+    charset_users = {path.relative_to(classes).as_posix() for path in classes.rglob("*.class")
+                     if b"java/nio/charset/Charset" in path.read_bytes()}
     check(b"common-han.bin" in dex and not any(token in dex for token in
-          (b"GB2312", b"CharsetEncoder", b"canEncode", b"Ljava/nio/charset/Charset;")),
+          (b"GB2312", b"CharsetEncoder", b"canEncode")),
           "DEX 使用固定字表，无运行时 GB2312 编码判定")
+    lexicon_source = (src / 'Lexicon.java').read_text()
+    check(charset_users == {"app/jiugong/ime/BackupFile.class", "app/jiugong/ime/Lexicon.class"}
+          and b"Ljava/nio/charset/StandardCharsets;" in dex and b"UTF_8" in dex
+          and all(f'new InputStreamReader({stream}, StandardCharsets.UTF_8)' in lexicon_source
+                  for stream in ('dictionary', 'idioms'))
+          and 'StandardCharsets.UTF_8.encode(CharBuffer.wrap(password))' in (src / 'BackupFile.java').read_text(),
+          "仅备份口令编码与分类词库双表读取使用 Charset，均为标准 UTF-8")
     original = Path("engine/data/pinyin_simp.dict.yaml").read_bytes()
     check(hashlib.sha256(original).hexdigest()=="e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b"
           and dictionary.startswith(original), "官方词库哈希与成品前缀原文不变")
     extra = Path("engine/data/idiom-extra.tsv").read_bytes()
+    check(z.read("assets/rime/idioms.txt").decode().splitlines() ==
+          [line.split("\t")[0] for line in extra.decode().splitlines()], "成语纯词表逐行对应补表首列")
     check(hashlib.sha256(extra).hexdigest() == "ce81da64dab78bc882b923460df709a8e425b05fb873fc118d43e0d601985106"
           and dictionary[len(original):].decode() == extra.decode().replace("　", " ").replace("ɡ", "g"),
           "成语补表原件未改，成品逐行追加，仅规范全角空格和字形")

@@ -47,6 +47,7 @@ final class Composition {
     private final InitialFallback initialFallback;
     private Map<String, String> generated = Collections.emptyMap();
     private char firstInitial;
+    private boolean segmented;
     private int digitCount;
     private int longest;
     private static final Set<String> DEPRIORITIZED = new HashSet<>(Arrays.asList(
@@ -93,6 +94,7 @@ final class Composition {
         initials = source.initials;
         initialFallback = source.initialFallback;
         firstInitial = source.firstInitial;
+        segmented = source.segmented;
         longest = source.longest;
         digitCount = source.digitCount;
         raw.append(source.raw);
@@ -247,6 +249,12 @@ final class Composition {
     }
 
     int lockedCount() { return locks.size() + later.size(); }
+
+    String abbreviationKeys() {
+        if (segmented || isLiteral() || lockedCount() != 0 || firstInitial != 0 || raw.length() != digitCount
+                || digitCount < 2 || digitCount > 8) return "";
+        return raw.toString();
+    }
 
     private void promoteLetters() {
         while (!later.isEmpty() && later.firstKey() == tailStart())
@@ -418,7 +426,7 @@ final class Composition {
         if (!trailingBreak()) digitCount--;
         raw.setLength(raw.length() - 1);
         generated = Collections.emptyMap();
-        if (empty()) firstInitial = 0;
+        if (empty()) clear();
         return true;
     }
 
@@ -895,6 +903,7 @@ final class Composition {
             clear();
             return "";
         }
+        segmented = true;
         raw.delete(0, position); // advance() already includes a following manual break.
         int consumed = 0;
         for (Lock lock : locks) {
@@ -981,6 +990,7 @@ final class Composition {
     boolean empty() { return raw.length() == 0; }
 
     void clear() {
+        segmented = false;
         state = State.PINYIN;
         literal.setLength(0);
         Arrays.fill(remembered, (char) 0);

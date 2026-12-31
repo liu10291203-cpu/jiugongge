@@ -4,7 +4,7 @@ import android.content.SharedPreferences;
 import java.util.*;
 
 final class SymbolColumn extends InputSettings.Setting {
-    static final int LIMIT = 25;
+    static final int LIMIT = 40;
     private final String title;
     private final String[] defaults;
     private final Map<String, List<String>> library = new LinkedHashMap<>();
@@ -28,6 +28,12 @@ final class SymbolColumn extends InputSettings.Setting {
         allowed.addAll(symbols);
     }
 
+    boolean valid(String stored) {
+        String[] values = stored.split("\n", -1);
+        Set<String> unique = new HashSet<>(Arrays.asList(values));
+        return values.length <= LIMIT && unique.size() == values.length && allowed.containsAll(unique);
+    }
+
     String[] read(SharedPreferences settings) {
         String stored;
         try {
@@ -49,51 +55,74 @@ final class SymbolColumn extends InputSettings.Setting {
         return result.toArray(new String[0]);
     }
 
+    String title() { return title; }
+
     @Override boolean modified(SharedPreferences settings) {
         return !Arrays.equals(defaults, read(settings));
     }
 
     Editor edit(SharedPreferences settings) { return new Editor(settings); }
 
+    private static final class Deleted {
+        final String value, previous, next;
+
+        Deleted(List<String> items, int index) {
+            value = items.get(index);
+            previous = index > 0 ? items.get(index - 1) : null;
+            next = index + 1 < items.size() ? items.get(index + 1) : null;
+        }
+    }
+
     final class Editor {
         private final SharedPreferences settings;
         private final List<String> values = new ArrayList<>();
+        private final List<Deleted> deleted = new ArrayList<>();
         final List<String> items = Collections.unmodifiableList(values);
-        int selected = -1;
 
         private Editor(SharedPreferences settings) {
             this.settings = settings;
             Collections.addAll(values, read(settings));
         }
 
-        String heading() { return title + " " + values.size() + "/" + LIMIT; }
-
         Set<String> categories() { return Collections.unmodifiableSet(library.keySet()); }
 
         List<String> grid(String category) { return library.get(category); }
 
-        void select(int index) {
-            if (index >= 0 && index < values.size()) selected = index;
-        }
-
-        boolean canMove(int delta) {
-            return selected >= 0 && selected + delta >= 0 && selected + delta < values.size();
-        }
-
-        void move(int delta) {
-            if (!canMove(delta)) return;
-            Collections.swap(values, selected, selected + delta);
-            selected += delta;
+        boolean move(int from, int to) {
+            if (from < 0 || from >= values.size() || to < 0 || to >= values.size() || from == to)
+                return false;
+            String value = values.remove(from);
+            values.add(to, value);
             save();
+            return true;
         }
 
-        String delete() {
-            if (selected < 0) return "请先选择符号";
+        String deleteAt(int index) {
+            if (index < 0 || index >= values.size()) return "请先选择符号";
             if (values.size() == 1) return "至少保留一个符号";
-            values.remove(selected);
-            selected = -1;
+            deleted.add(new Deleted(values, index));
+            values.remove(index);
             save();
             return null;
+        }
+
+        int pendingDeletes() { return deleted.size(); }
+
+        void clearUndo() { deleted.clear(); }
+
+        int undoDeletes() {
+            int restored = 0;
+            for (int index = deleted.size() - 1; index >= 0; index--) {
+                Deleted entry = deleted.get(index);
+                if (!values.remove(entry.value) && values.size() >= LIMIT) continue;
+                int next = values.indexOf(entry.next);
+                int previous = values.indexOf(entry.previous);
+                values.add(next >= 0 ? next : previous >= 0 ? previous + 1 : values.size(), entry.value);
+                restored++;
+            }
+            clearUndo();
+            if (restored > 0) save();
+            return restored;
         }
 
         String add(String symbol) {
@@ -101,7 +130,6 @@ final class SymbolColumn extends InputSettings.Setting {
             if (values.contains(symbol)) return "已有此符号";
             if (values.size() >= LIMIT) return "已满 " + LIMIT + " 个，请先删一个";
             values.add(symbol);
-            selected = values.size() - 1;
             save();
             return null;
         }
@@ -110,7 +138,7 @@ final class SymbolColumn extends InputSettings.Setting {
             SymbolColumn.this.reset(settings);
             values.clear();
             Collections.addAll(values, defaults);
-            selected = -1;
+            clearUndo();
         }
 
         private void save() {

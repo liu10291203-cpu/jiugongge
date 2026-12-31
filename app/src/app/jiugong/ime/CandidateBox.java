@@ -26,6 +26,17 @@ final class CandidateBox {
 
     boolean expanded() { return expanded; }
 
+    static String abbreviationPreview(String text) {
+        String line = text.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
+                .replace('\u2028', ' ').replace('\u2029', ' ');
+        if (line.codePointCount(0, line.length()) <= 32) return line;
+        return line.substring(0, line.offsetByCodePoints(0, 32)) + "…";
+    }
+
+    static int previewWidth(int viewport, int minimum, int count) {
+        return Math.max(minimum, count > 1 ? viewport - minimum : viewport);
+    }
+
     // Use already rounded pixels so different densities cannot cause a one-pixel jump.
     static int expandedBodyHeight(int keyHeight, int padVertical, int collapsed, int header) {
         return 4 * keyHeight + padVertical + collapsed - header;
@@ -68,7 +79,7 @@ final class CandidateBox {
         return word.codePointCount(0, word.length()) == 1 && hanCount(word) == 1;
     }
 
-    enum Kind { SINGLE, FLOW, FULL }
+    enum Kind { SINGLE, FLOW, FULL, PHRASE }
 
     static Kind kind(String word) {
         if (single(word)) return Kind.SINGLE;
@@ -91,7 +102,7 @@ final class CandidateBox {
 
         void place(int measured, boolean startsGroup, Kind kind) {
             boolean single = kind == Kind.SINGLE;
-            boolean full = kind == Kind.FULL || (!single && measured > available / 2);
+            boolean full = kind == Kind.FULL || kind == Kind.PHRASE || (!single && measured > available / 2);
             boolean reset = startsGroup || single != grid;
             if (used > 0 && (reset || (single ? column == COLUMNS : full || used + measured > available))) {
                 row++;

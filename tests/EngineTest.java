@@ -68,8 +68,10 @@ public final class EngineTest {
             } else {
                 check(words.contains(word), keys + " 筛后 " + word + " 排名 " + (words.indexOf(word) + 1));
             }
-            for (String top : new String[]{c.display(), c.display(words.toArray(new String[0])), c.display(new String[]{word})})
-                check(!top.contains("·"), keys + " 顶部恢复真实读音 " + top);
+            String[] states = {"等待", "首选", "指定字"};
+            String[] readings = {c.display(), c.display(words.toArray(new String[0])), c.display(new String[]{word})};
+            for (int index = 0; index < states.length; index++)
+                check(!readings[index].contains("·"), keys + states[index] + " 顶部恢复真实读音 " + readings[index]);
             check(c.separate() && c.options().size() > 0, keys + " 等待、首选、指定字顶部与手动分词保留合音音节");
         }
         for (String[] sample : new String[][]{{"943","zhe","这"}, {"7484","shui","谁"}, {"33","de","得"},
@@ -556,12 +558,12 @@ public final class EngineTest {
                 String pending = c.display(Associations.EMPTY, null);
                 check(!pending.isEmpty() && !pending.contains("·") && pending.equals(c.display())
                         && (!oneKey || tops[i].equals(pending)) && !c.inFallback(),
-                        c.input() + " 返回前显示字母或音节，无占位点且不提前兜底");
+                        sample[0] + "/" + c.input() + " 返回前显示字母或音节，无占位点且不提前兜底");
                 String[] primary = c.filterCandidates(Rime.lookup(c.input()));
                 ExpandedCandidates more = ExpandedCandidates.supplement(c, primary, Rime::lookup);
                 String[] words = c.resolveCandidates(primary, more);
                 check(!c.inFallback() && words.length > 0 && tops[i].equals(c.display(words, more)),
-                        c.input() + " 真实查询后顶部逐字核对 " + tops[i]);
+                        sample[0] + "/" + c.input() + " 真实查询后顶部逐字核对 " + tops[i]);
                 exact.append(exactDigest(c, primary));
                 digests.append(candidateDigest(more.folded(words), more));
             }

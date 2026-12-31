@@ -12,6 +12,7 @@ public final class SharedPreferences {
     public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) { listeners.remove(l); }
     private final Map<String,Object> data = new HashMap<>();
     public int writes;
+    public boolean failNextCommit;
     public Map<String,?> getAll() { return new HashMap<>(data); }
     public int getInt(String key, int def) { return (Integer) data.getOrDefault(key, def); }
     public long getLong(String key, long def) { return (Long) data.getOrDefault(key, def); }
@@ -28,6 +29,12 @@ public final class SharedPreferences {
         public Editor putLong(String k, long v) { changes.put(k,v); return this; }
         public Editor putString(String k, String v) { changes.put(k,v); return this; }
         public Editor putBoolean(String k, boolean v) { changes.put(k,v); return this; }
+        public boolean commit() {
+            apply();
+            boolean success = !failNextCommit;
+            failNextCommit = false;
+            return success;
+        }
         public void apply() {
             writes++;
             if (clear) data.clear();

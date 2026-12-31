@@ -7,6 +7,7 @@ import static app.jiugong.ime.ServiceTest.*;
 
 /** Exercise real strip hit testing, service dispatch and the host editor boundary together. */
 final class SelectionTest {
+    private static String scenario = "初始";
     private static void current(Composition.State state, String text) {
         check(Keyboard.state == state && Keyboard.mode == JiugongService.Mode.PINYIN
                 && text.equals(Keyboard.raw) && text.equals(Keyboard.display)
@@ -14,24 +15,25 @@ final class SelectionTest {
                 && Keyboard.more == null && Keyboard.syllables.isEmpty() && Keyboard.pins.isEmpty()
                 && Keyboard.suggestions.length == 0 && !Keyboard.box.expanded() && !Keyboard.tools
                 && "确认".equals(Keyboard.enterLabel) && EngineWorker.pending == null
-                && ime.text.length() == 0, "仅原文候选，宿主为空 " + state + " " + text);
+                && ime.text.length() == 0, "仅原文候选，宿主为空 " + state + " " + text + " " + scenario);
     }
 
     private static void pinyin5(String host) {
         tap("5");
         check(Keyboard.state == PINYIN && "5".equals(Keyboard.raw) && "5".equals(EngineWorker.input)
                 && "l".equals(Keyboard.display) && EngineWorker.pending != null
-                && host.contentEquals(ime.text), "下一串短按 5 恢复拼音 " + host.length());
+                && host.contentEquals(ime.text), "下一串短按 5 恢复拼音 " + host.length() + " " + scenario);
     }
 
-    private static void six() {
+    private static void six(String name) {
+        scenario = name;
         fresh();
         tap("5","5","5","5","5","5");
         check("555555".equals(EngineWorker.input) && "l'l'l'l'l'l'".equals(Keyboard.display)
-                && Keyboard.shown.length == 0 && ime.text.length() == 0, "六键查询前原码、顶部和宿主");
+                && Keyboard.shown.length == 0 && ime.text.length() == 0, "六键查询前原码、顶部和宿主 " + scenario);
         EngineWorker.finishEmptyLookup();
         check("l'l'l'l'l'l'".equals(Keyboard.display) && Keyboard.shown.length == 3
-                && Keyboard.state == PINYIN, "六键兜底与预览一致");
+                && Keyboard.state == PINYIN, "六键兜底与预览一致 " + scenario);
     }
 
     private static void chooseNine(char key, int index, char expected) {
@@ -42,7 +44,7 @@ final class SelectionTest {
         if (!center) s.move(x, y);
         String action = s.finish(x, y);
         check(s.selected() == index && ("长按/" + expected).equals(action),
-                "九键 " + key + " 松手确认 " + expected);
+                "九键 " + key + " 松手确认 " + expected + " " + scenario);
         tap(action);
     }
 
@@ -54,7 +56,7 @@ final class SelectionTest {
     }
 
     private static void examples() {
-        six();
+        six("选 L");
         int queries = EngineWorker.queries;
         chooseNine('5', 2, 'L');
         current(UPPER, "LLLLLL");
@@ -69,14 +71,14 @@ final class SelectionTest {
         check(queries == EngineWorker.queries, "大写混排不发中文查询");
         commitFirst("LLLLLLLMlL");
 
-        six();
+        six("选 K");
         chooseNine('5', 1, 'K');
         current(UPPER, "KKKKKK");
         tap("5");
         current(UPPER, "KKKKKKK");
         commitFirst("KKKKKKK");
 
-        six();
+        six("选数字");
         chooseNine('5', 3, '5');
         current(DIGITS, "555555");
         tap("6");
@@ -90,17 +92,19 @@ final class SelectionTest {
         commitFirst("5555556n6");
 
         fresh();
+        scenario = "单键直选";
         chooseNine('5', 2, 'L');
         current(UPPER, "L");
         tap("重输");
         check(Keyboard.raw.isEmpty() && Keyboard.state == PINYIN && ime.text.length() == 0,
                 "重输后以空拼音组合开始数字选择");
+        scenario = "单键数字";
         chooseNine('5', 3, '5');
         current(DIGITS, "5");
         tap("长按/5","长按/6","长按/l","6");
         current(DIGITS, "556l6");
 
-        six();
+        six("切换原串");
         tap("长按/L","长按/l","5","6");
         current(UPPER, "LLLLLLlLM");
         tap("长按/N","6");
@@ -145,6 +149,7 @@ final class SelectionTest {
     }
 
     private static void oneKey() {
+        scenario = "单键首查";
         fresh();
         pinyin5("");
         String[] first = {"了", "就", "看", "来", "将", "啦"};
@@ -177,10 +182,12 @@ final class SelectionTest {
         check("l".equals(Keyboard.display) && Keyboard.locks == 0, "点顶部第一段解锁后回到单键预览");
         tap("重输", "5");
         EngineWorker.deliver(first);
+        scenario = "重输后返回";
         chooseNine('5', 2, 'L');
         current(UPPER, "L");
         fresh();
         tap("5");
+        scenario = "单键等待";
         chooseNine('5', 2, 'L');
         current(UPPER, "L");
         fresh();
@@ -213,7 +220,7 @@ final class SelectionTest {
         tap("长按/M");
         current(UPPER, "MILLK");
 
-        six();
+        six("追加小写");
         tap("长按/k");
         check(Keyboard.state == PINYIN && "555555'k".equals(EngineWorker.input)
                 && Keyboard.locks == 1 && Keyboard.display.endsWith("'k")
@@ -224,6 +231,7 @@ final class SelectionTest {
         for (String choice : new String[]{"L", "5"}) {
             String text = choice + "n" + choice;
             for (String action : new String[]{"词/" + text, "空格", "回车", "，", "英文", "符号", "数字", "0", "长按/1"}) {
+                scenario = "提交 " + choice + action;
                 fresh();
                 tap("长按/" + choice, "长按/n", "5");
                 int enters = ime.enters, actions = ime.editorActions;
@@ -250,6 +258,7 @@ final class SelectionTest {
                 check("LJ".equals(Keyboard.display), "提交清除记住的字母 " + action + choice);
             }
             for (String action : new String[]{"词/" + choice, "空格", "回车", "，", "英文"}) {
+                scenario = "拒收 " + choice + action;
                 fresh();
                 tap("长按/" + choice);
                 ime.rejectCommit = true;
@@ -261,6 +270,7 @@ final class SelectionTest {
                         "拒收保留原串，重试成功后普通退格 " + choice + action);
             }
             for (String exit : new String[]{"退格", "重输", "清空", "收起", "隐藏", "换框", "结束视图", "直输"}) {
+                scenario = "退出 " + choice + exit;
                 fresh();
                 tap("长按/L");
                 if (choice.equals("5")) tap("长按/5");
@@ -383,7 +393,7 @@ final class SelectionTest {
             }
         }
 
-        six();
+        six("滑出取消");
         cancelOutside(SelectionStrip.nine('5'));
         fresh();
         tap("长按/L");

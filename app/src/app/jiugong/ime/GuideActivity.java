@@ -3,11 +3,20 @@ package app.jiugong.ime;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
+import android.content.res.ColorStateList;
+import android.graphics.*;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.*;
 import android.widget.*;
 import java.io.IOException;
@@ -17,6 +26,9 @@ import java.util.List;
 import static android.view.ViewGroup.LayoutParams.*;
 
 public final class GuideActivity extends Activity {
+    static final String EXTRA_SYMBOL_TAB = "symbol_tab";
+    private static final int SYMBOL_TAB_CHINESE = 0;
+    private static final int SYMBOL_TAB_NUMBER = 1;
     private static final int TITLE_SP = 20;
     private static final int HEADING_SP = 17;
     private static final int BODY_SP = 16;
@@ -39,13 +51,13 @@ public final class GuideActivity extends Activity {
             + "音节之间用空格隔开，如 liu a tan。纯汉字词每字一个音节。\n"
             + "拼音留空时，点保存可自动填入，核对或修改读音后再点保存。\n\n"
             + "本机隐私\n"
-            + "离线运行，不申请任何权限。默认不记录选词，学习可选、只存本机。";
+            + "离线运行，仅震动权限。默认不记录选词，学习可选、只存本机。";
     private static final String CLIPBOARD_INFO =
             "在普通文本框里，键盘可见时复制的纯文本都会收录，包括标为敏感的内容。"
             + "打开键盘或剪贴板面板时，会补收系统剪贴板当前的文字。\n"
             + "每条最多 1 万字，最多保留 100 条，不过期。满了会移除最后一条未置顶记录，全置顶时不收新条。\n"
             + "历史只存本机。点文字输入全文。点卡片右上角的小三角，在文字下方展开置顶、编辑、复制、删除，再点收起。圆点表示已置顶，可取消置顶。\n"
-            + "在面板里编辑，保存只改原条目，取消放弃改动。复制只写入系统剪贴板，不重复收录。可逐条删除或清空全部历史。";
+            + "在面板里编辑，保存只改原条目，取消放弃改动。复制只写入系统剪贴板，不重复收录。可逐条删除。要清空历史，请在工具菜单点「清除剪贴板历史」并确认。";
     static final String OVERVIEW =
             "打字更快\n"
             + "点 1 分词，长按 1 输入 1 → 分开音节或输入数字。\n"
@@ -103,11 +115,13 @@ public final class GuideActivity extends Activity {
             + "打开「我的词语」 → 「已隐藏的词」 → 逐条恢复。\n"
             + "在「我的词语」 → 「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
             + "移动光标\n"
-            + "没在拼字时左右滑动空格 → 移动光标。";
-    private static final String VERSION = "版本 0.1.56  ·  57";
+            + "没在拼字时左右滑动空格 → 移动光标。\n"
+            + "上滑退格键删除光标前内容，下滑撤回最近删除。切换输入框或关闭键盘后撤回记录清空。";
+    private static final String VERSION = "版本 0.1.57  ·  58";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
-        WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), TIPS("使用说明"), ABOUT("帮助与关于");
+        WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), LEXICON("分类词库"),
+        SYMBOLS("侧边栏符号"), BACKUP("备份"), TIPS("使用说明"), ABOUT("帮助与关于");
         final String title;
         Screen(String title) { this.title = title; }
 
@@ -122,13 +136,25 @@ public final class GuideActivity extends Activity {
     private ScrollView scroll;
     private LinearLayout page, phraseRows, wordRows, hiddenRows, pinRows;
     private LearningPanel learningPanel;
+    private LexiconPanel lexiconPanel;
     private Screen current = Screen.HOME;
+    private int symbolTab = SYMBOL_TAB_CHINESE;
+    private SymbolColumn.Editor symbolEditor;
+    private LinearLayout symbolRows;
+    private LinearLayout symbolUndoBar;
+    private TextView symbolCount;
+    private final Handler symbolHandler = new Handler();
+    private final Runnable undoExpiry = this::clearSymbolUndo;
+    private boolean symbolEditing;
+    private SymbolDrag symbolDrag;
+    private AlertDialog symbolDialog;
     private GuideStatus status;
     private PersonalWords personal;
     private CandidatePins pins;
     private SharedPreferences candidates, settings;
     private final SharedPreferences.OnSharedPreferenceChangeListener hiddenChanged = (prefs, key) -> {
         if (learningPanel != null) learningPanel.refresh();
+        else if (lexiconPanel != null) lexiconPanel.refreshCounts();
         else if (current == Screen.HIDDEN) renderHidden();
         else if (current == Screen.PINS) renderPins();
         else if (current == Screen.WORDS) render();
@@ -141,7 +167,9 @@ public final class GuideActivity extends Activity {
         s = new Style(this);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
@@ -156,24 +184,44 @@ public final class GuideActivity extends Activity {
         page.setGravity(Gravity.CENTER_HORIZONTAL);
         page.setPadding(s.dp(18), s.dp(24), s.dp(18), s.dp(24));
         scroll.addView(page, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        root.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
+        symbolUndoBar = new LinearLayout(this);
+        symbolUndoBar.setGravity(Gravity.CENTER_VERTICAL);
+        symbolUndoBar.setPadding(s.dp(14), 0, s.dp(8), 0);
+        symbolUndoBar.setBackground(s.key(s.guideSecondary(), 12));
+        symbolUndoBar.setVisibility(View.GONE);
+        root.addView(symbolUndoBar, MATCH_PARENT, WRAP_CONTENT);
         candidates = getSharedPreferences("candidate_pins", MODE_PRIVATE);
         settings = getSharedPreferences("settings", MODE_PRIVATE);
         personal = new PersonalWords(candidates);
         pins = new CandidatePins(candidates);
-        phrases = new LocalTexts.Phrases(getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE));
-        if (saved != null) current = Screen.valueOf(saved.getString("screen", Screen.HOME.name()));
-        else if (Intent.ACTION_APPLICATION_PREFERENCES.equals(getIntent().getAction())) current = Screen.INPUT;
-        setContentView(scroll);
+        if (saved != null) {
+            current = Screen.valueOf(saved.getString("screen", Screen.HOME.name()));
+            symbolTab = validSymbolTab(saved.getInt(EXTRA_SYMBOL_TAB, SYMBOL_TAB_CHINESE));
+        } else if (Intent.ACTION_APPLICATION_PREFERENCES.equals(getIntent().getAction())) {
+            if (getIntent().hasExtra(EXTRA_SYMBOL_TAB)) {
+                current = Screen.SYMBOLS;
+                symbolTab = validSymbolTab(getIntent().getIntExtra(EXTRA_SYMBOL_TAB, SYMBOL_TAB_CHINESE));
+            } else current = Screen.INPUT;
+        }
+        setContentView(root);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (Intent.ACTION_APPLICATION_PREFERENCES.equals(intent.getAction())) open(Screen.INPUT);
+        if (Intent.ACTION_APPLICATION_PREFERENCES.equals(intent.getAction())) {
+            if (intent.hasExtra(EXTRA_SYMBOL_TAB)) {
+                symbolTab = validSymbolTab(intent.getIntExtra(EXTRA_SYMBOL_TAB, SYMBOL_TAB_CHINESE));
+                open(Screen.SYMBOLS);
+            } else open(Screen.INPUT);
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
+        cancelSymbolDrag();
         out.putString("screen", current.name());
+        out.putInt(EXTRA_SYMBOL_TAB, symbolTab);
         super.onSaveInstanceState(out);
     }
 
@@ -189,6 +237,14 @@ public final class GuideActivity extends Activity {
     }
 
     private void render() {
+        cancelSymbolDrag();
+        clearSymbolUndo();
+        symbolEditor = null;
+        if (symbolDialog != null) {
+            symbolDialog.dismiss();
+            symbolDialog = null;
+        }
+        releaseLexicon();
         page.removeAllViews();
         learningPanel = null;
         phraseRows = wordRows = hiddenRows = pinRows = null;
@@ -199,13 +255,23 @@ public final class GuideActivity extends Activity {
             TextView title = left(current.title, TITLE_SP, s.ink());
             title.setPadding(s.dp(12), 0, 0, 0);
             bar.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+            if (current == Screen.SYMBOLS) {
+                action(bar, "编辑", s.accent(), view -> {
+                    if (symbolDrag != null) return;
+                    symbolEditing = !symbolEditing;
+                    ((TextView) view).setText(symbolEditing ? "完成" : "编辑");
+                    renderSymbolRows();
+                });
+            }
             add(bar, 0);
         }
         switch (current) {
             case HOME: home(); break;
             case SETUP: setup(); break;
             case INPUT: inputSettings(); break;
-            case PHRASES: phraseRows = section(); renderPhrases(); break;
+            case PHRASES:
+                phrases = new LocalTexts.Phrases(getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE));
+                phraseRows = section(); renderPhrases(); break;
             case WORDS:
                 menu(Screen.HIDDEN, personal.hidden().size() + " 条");
                 menu(Screen.PINS, pins.all().size() + " 条");
@@ -214,7 +280,9 @@ public final class GuideActivity extends Activity {
                 break;
             case HIDDEN: hiddenRows = section(); renderHidden(); break;
             case PINS: pinRows = section(); renderPins(); break;
+            case SYMBOLS: renderSymbols(); break;
             case LEARNING: learningPanel = new LearningPanel(); break;
+            case LEXICON: lexiconPanel = new LexiconPanel(); break;
             case TIPS: tips(); break;
             case ABOUT: about(); break;
         }
@@ -235,8 +303,16 @@ public final class GuideActivity extends Activity {
     private void group(String label) { add(left(label, HEADING_SP, s.accent()), 22); }
 
     private void menu(Screen screen, String detail) {
-        String name = screen.title;
         boolean top = screen == Screen.SETUP;
+        LinearLayout row = menuRow(screen.title, detail, top, screen == Screen.BACKUP);
+        row.setOnClickListener(view -> {
+            if (screen == Screen.BACKUP) startActivity(new Intent(this, BackupActivity.class));
+            else open(screen);
+        });
+        add(row, top ? 0 : 5);
+    }
+
+    private LinearLayout menuRow(String name, String detail, boolean top, boolean stackDetail) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(s.key(s.keySurface(), 14));
@@ -253,7 +329,7 @@ public final class GuideActivity extends Activity {
         row.addView(labels, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         TextView title = left(name, HEADING_SP, s.ink());
         TextView value = text(detail + "  ›", SECONDARY_SP, top ? s.accent() : s.muted());
-        if (!detail.isEmpty() && (getResources().getConfiguration().fontScale > 1.3f
+        if (!detail.isEmpty() && (stackDetail || getResources().getConfiguration().fontScale > 1.3f
                 || getResources().getConfiguration().screenWidthDp < 320)) {
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.addView(title, MATCH_PARENT, WRAP_CONTENT);
@@ -265,8 +341,7 @@ public final class GuideActivity extends Activity {
             value.setMaxWidth(s.dp(128));
             labels.addView(value, WRAP_CONTENT, WRAP_CONTENT);
         }
-        row.setOnClickListener(view -> open(screen));
-        add(row, top ? 0 : 5);
+        return row;
     }
 
     private Runnable settingRow(InputSettings.Setting item, View control, Runnable update) {
@@ -315,14 +390,400 @@ public final class GuideActivity extends Activity {
         menu(Screen.LEARNING, InputSettings.LEARNING.read(settings) ? "已开启" : "已关闭");
         menu(Screen.PHRASES, "");
         menu(Screen.WORDS, "");
+        menu(Screen.LEXICON, "");
+        menu(Screen.SYMBOLS, "");
+        menu(Screen.BACKUP, ((BackupApplication) getApplication()).reminder.status());
         menu(Screen.ABOUT, "");
+    }
+
+    private int validSymbolTab(int tab) {
+        return tab == SYMBOL_TAB_NUMBER ? SYMBOL_TAB_NUMBER : SYMBOL_TAB_CHINESE;
+    }
+
+    private SymbolColumn symbolColumn() {
+        return symbolTab == SYMBOL_TAB_NUMBER ? InputSettings.NUMBER_SYMBOLS : InputSettings.CHINESE_SYMBOLS;
+    }
+
+    private void renderSymbols() {
+        symbolEditor = symbolColumn().edit(settings);
+        symbolEditing = false;
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        tabs.setWeightSum(2);
+        tabs.addView(symbolTab(SYMBOL_TAB_CHINESE, "9键侧边栏"), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        tabs.addView(symbolTab(SYMBOL_TAB_NUMBER, "数字侧边栏"), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        add(tabs, 8);
+
+        symbolCount = left("", HEADING_SP, s.ink());
+        add(symbolCount, 12);
+
+        symbolRows = new LinearLayout(this);
+        symbolRows.setOrientation(LinearLayout.VERTICAL);
+        add(symbolRows, 6);
+        TextView add = button("＋添加符号", s.keySurface(), s.accent());
+        add.setOnClickListener(v -> {
+            if (symbolDrag == null) showSymbolAddPanel();
+        });
+        add(add, 12);
+
+        TextView reset = button("恢复当前列默认设置", s.keySurface(), s.accent());
+        reset.setOnClickListener(v -> {
+            if (symbolDrag != null) return;
+            symbolDialog = show(dialog("只恢复当前“" + (symbolTab == SYMBOL_TAB_NUMBER ? "数字侧边栏" : "9键侧边栏")
+                    + "”，不影响另一列，确定恢复默认吗？")
+                    .setNegativeButton("取消", null).setPositiveButton("恢复默认", (d, which) -> {
+                        symbolEditor.reset();
+                        open(Screen.SYMBOLS);
+                        Toast.makeText(this, "已恢复当前列默认设置", Toast.LENGTH_SHORT).show();
+                    }));
+        });
+        add(reset, 18);
+        renderSymbolRows();
+    }
+
+    private View symbolTab(int tab, String label) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(s.dp(6), s.dp(6), s.dp(6), s.dp(6));
+        card.setBackground(s.key(tab == symbolTab ? s.guideSecondary() : s.keySurface(), 14));
+        KeyboardPreview preview = new KeyboardPreview(tab == SYMBOL_TAB_NUMBER);
+        card.addView(preview, new LinearLayout.LayoutParams(MATCH_PARENT, s.dp(66)));
+        TextView title = text(label, HEADING_SP, tab == symbolTab ? s.accent() : s.ink());
+        title.setMinHeight(s.dp(48));
+        card.addView(title, MATCH_PARENT, WRAP_CONTENT);
+        card.setContentDescription(label + (tab == symbolTab ? "，已选中" : ""));
+        card.setSelected(tab == symbolTab);
+        card.setOnClickListener(v -> {
+            if (symbolDrag != null || tab == symbolTab) return;
+            symbolTab = tab;
+            open(Screen.SYMBOLS);
+        });
+        return card;
+    }
+
+    private void renderSymbolRows() {
+        if (symbolRows == null || symbolEditor == null) return;
+        symbolRows.removeAllViews();
+        symbolCount.setText(symbolColumn().title() + "  " + symbolCapacity());
+        for (int i = 0; i < symbolEditor.items.size(); i++) addSymbolRow(i, symbolEditor.items.get(i));
+    }
+
+    private void addSymbolRow(int index, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(s.dp(14), 0, 0, 0);
+        row.setMinimumHeight(s.dp(56));
+        row.setBackground(s.key(s.keySurface(), 10));
+        TextView remove = text("×", TITLE_SP, s.danger());
+        remove.setContentDescription("删除 " + value);
+        remove.setMinWidth(s.dp(52));
+        remove.setMinHeight(s.dp(48));
+        remove.setVisibility(symbolEditing ? View.VISIBLE : View.GONE);
+        remove.setOnClickListener(v -> deleteSymbol(index));
+        row.addView(remove, WRAP_CONTENT, MATCH_PARENT);
+        TextView label = left(value, BODY_SP, s.ink());
+        label.setContentDescription(value + "，第 " + (index + 1) + " 个符号");
+        label.setMinHeight(s.dp(48));
+        label.setFocusable(true);
+        boolean canMoveDown = index + 1 < symbolEditor.items.size();
+        label.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                if (index > 0) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(android.R.id.button1, "上移"));
+                if (canMoveDown)
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(android.R.id.button2, "下移"));
+            }
+
+            @Override public boolean performAccessibilityAction(View host, int action, Bundle args) {
+                if (action != android.R.id.button1 && action != android.R.id.button2)
+                    return super.performAccessibilityAction(host, action, args);
+                int destination = action == android.R.id.button1 ? index - 1 : index + 1;
+                if (!host.isAttachedToWindow() || symbolDrag != null || !symbolEditor.move(index, destination)) return false;
+                renderSymbolRows();
+                symbolRows.getChildAt(destination).requestFocus();
+                return true;
+            }
+        });
+        row.addView(label, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        TextView handle = text("⋮⋮", BODY_SP, s.muted());
+        handle.setContentDescription("拖动排序 " + value);
+        handle.setMinWidth(s.dp(56));
+        handle.setMinHeight(s.dp(48));
+        handle.setOnTouchListener((v, event) -> symbolHandleTouch(index, row, event));
+        row.addView(handle, WRAP_CONTENT, MATCH_PARENT);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        params.topMargin = s.dp(4);
+        symbolRows.addView(row, params);
+    }
+
+    private void deleteSymbol(int index) {
+        if (!symbolEditing || symbolDrag != null || index < 0 || index >= symbolEditor.items.size()) return;
+        String error = symbolEditor.deleteAt(index);
+        if (error != null) {
+            Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        symbolHandler.removeCallbacks(undoExpiry);
+        symbolHandler.postDelayed(undoExpiry, 5000);
+        renderSymbolRows();
+        showSymbolUndoBar();
+    }
+
+    private void showSymbolUndoBar() {
+        symbolUndoBar.removeAllViews();
+        TextView message = left("已删除 " + symbolEditor.pendingDeletes() + " 个符号", SECONDARY_SP, s.ink());
+        symbolUndoBar.addView(message, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        TextView undo = text("撤销", HEADING_SP, s.accent());
+        undo.setMinHeight(s.dp(48));
+        undo.setPadding(s.dp(16), 0, s.dp(16), 0);
+        undo.setOnClickListener(v -> undoSymbols());
+        symbolUndoBar.addView(undo, WRAP_CONTENT, WRAP_CONTENT);
+        symbolUndoBar.setVisibility(View.VISIBLE);
+    }
+
+    private void undoSymbols() {
+        if (symbolDrag != null || symbolEditor == null || symbolEditor.pendingDeletes() == 0) return;
+        int count = symbolEditor.pendingDeletes();
+        int restored = symbolEditor.undoDeletes();
+        clearSymbolUndo();
+        renderSymbolRows();
+        Toast.makeText(this, restored == count ? "已撤销删除" : "已满，仅恢复 " + restored + " 个符号", Toast.LENGTH_SHORT).show();
+    }
+
+    private void clearSymbolUndo() {
+        symbolHandler.removeCallbacks(undoExpiry);
+        if (symbolEditor != null) symbolEditor.clearUndo();
+        symbolUndoBar.setVisibility(View.GONE);
+    }
+
+    private String symbolCapacity() {
+        int count = symbolEditor.items.size();
+        return count + " / " + SymbolColumn.LIMIT + (count >= SymbolColumn.LIMIT ? "  已满，请先删一个" : "");
+    }
+
+    private void showSymbolAddPanel() {
+        final SymbolColumn.Editor editor = symbolEditor;
+        int initialCount = editor.items.size();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(s.dp(12), s.dp(4), s.dp(12), 0);
+        TextView hint = left(symbolCapacity(), SECONDARY_SP, s.muted());
+        content.addView(hint, MATCH_PARENT, WRAP_CONTENT);
+        HorizontalScrollView categoryScroll = new HorizontalScrollView(this);
+        categoryScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout categories = new LinearLayout(this);
+        categories.setPadding(0, s.dp(6), 0, s.dp(6));
+        categoryScroll.addView(categories, WRAP_CONTENT, WRAP_CONTENT);
+        content.addView(categoryScroll, MATCH_PARENT, WRAP_CONTENT);
+        GridView grid = new GridView(this);
+        grid.setNumColumns(GridView.AUTO_FIT);
+        grid.setColumnWidth(s.dp(52));
+        grid.setHorizontalSpacing(s.dp(4));
+        grid.setVerticalSpacing(s.dp(4));
+        content.addView(grid, new LinearLayout.LayoutParams(MATCH_PARENT, s.dp(300), 1));
+        class Choices extends BaseAdapter {
+            List<String> values;
+            @Override public int getCount() { return values.size(); }
+            @Override public String getItem(int position) { return values.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                String value = getItem(position);
+                boolean exists = editor.items.contains(value);
+                TextView cell = recycled == null ? text("", BODY_SP, s.ink()) : (TextView) recycled;
+                cell.setText(value);
+                cell.setTextColor(exists ? s.muted() : s.ink());
+                cell.setBackground(s.key(exists ? s.guideSecondary() : s.keySurface(), 8));
+                cell.setContentDescription((exists ? "已添加 " : "添加 ") + value);
+                cell.setMinHeight(s.dp(52));
+                return cell;
+            }
+        }
+        Choices choices = new Choices();
+        for (String name : editor.categories()) {
+            TextView tab = text(name, SECONDARY_SP, s.ink());
+            tab.setBackground(s.key(s.keySurface(), 8));
+            tab.setPadding(s.dp(14), 0, s.dp(14), 0);
+            tab.setMinWidth(s.dp(48));
+            tab.setMinHeight(s.dp(48));
+            LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            tabParams.rightMargin = s.dp(6);
+            categories.addView(tab, tabParams);
+            tab.setOnClickListener(v -> {
+                for (int index = 0; index < categories.getChildCount(); index++) {
+                    TextView button = (TextView) categories.getChildAt(index);
+                    button.setSelected(button == tab);
+                    button.setTextColor(button == tab ? s.accent() : s.ink());
+                }
+                choices.values = editor.grid(name);
+                grid.setAdapter(choices);
+            });
+        }
+        categories.getChildAt(0).performClick();
+        grid.setOnItemClickListener((parent, view, position, id) -> {
+            String value = choices.getItem(position);
+            String error = editor.add(value);
+            if (error == null) {
+                hint.setText(symbolCapacity());
+                choices.notifyDataSetChanged();
+                renderSymbolRows();
+                if (editor.items.size() == SymbolColumn.LIMIT) error = symbolCapacity();
+            }
+            if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+        });
+        symbolDialog = show(dialog("添加符号").setView(content).setNegativeButton("完成", null));
+        symbolDialog.setOnDismissListener(closed -> {
+            if (symbolDialog == closed) symbolDialog = null;
+            if (editor == symbolEditor && editor.items.size() > initialCount)
+                symbolRows.post(() -> {
+                    if (editor != symbolEditor) return;
+                    View last = symbolRows.getChildAt(symbolRows.getChildCount() - 1);
+                    Rect bounds = new Rect();
+                    last.getDrawingRect(bounds);
+                    last.requestRectangleOnScreen(bounds, true);
+                });
+        });
+    }
+
+    private boolean symbolHandleTouch(int index, View row, MotionEvent event) {
+        if (symbolDrag != null && symbolDrag.row != row) return true;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (symbolDrag != null || row.getParent() != symbolRows) return false;
+                symbolDrag = new SymbolDrag(index, row, event.getRawY());
+                symbolRows.requestDisallowInterceptTouchEvent(true);
+                row.setElevation(s.dp(5));
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (symbolDrag != null) symbolDrag.update(event.getRawY());
+                return true;
+            case MotionEvent.ACTION_UP:
+                SymbolDrag drag = symbolDrag;
+                if (drag != null) {
+                    drag.update(event.getRawY());
+                    cancelSymbolDrag();
+                    if (symbolEditor.move(drag.original, drag.target)) renderSymbolRows();
+                }
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_CANCEL:
+                cancelSymbolDrag();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void cancelSymbolDrag() {
+        if (symbolDrag == null) return;
+        scroll.removeCallbacks(symbolDrag);
+        symbolDrag.row.setElevation(0);
+        symbolDrag = null;
+        symbolRows.requestDisallowInterceptTouchEvent(false);
+        for (int index = 0; index < symbolRows.getChildCount(); index++)
+            symbolRows.getChildAt(index).setTranslationY(0);
+    }
+
+    private final class SymbolDrag implements Runnable {
+        final int original;
+        int target;
+        final View row;
+        final int[] location = new int[2];
+        final float grabOffset;
+        float fingerY;
+        int step;
+        boolean scheduled;
+
+        SymbolDrag(int original, View row, float startY) {
+            this.original = original;
+            this.target = original;
+            this.row = row;
+            row.getLocationOnScreen(location);
+            grabOffset = startY - location[1];
+        }
+
+        void update(float rawY) {
+            fingerY = rawY;
+            symbolRows.getLocationOnScreen(location);
+            float top = rawY - grabOffset - location[1];
+            int firstTop = symbolRows.getChildAt(0).getTop();
+            int lastTop = symbolRows.getHeight() - row.getHeight();
+            row.setTranslationY(Math.max(firstTop, Math.min(top, lastTop)) - row.getTop());
+            float center = top + row.getHeight() / 2f;
+            target = original;
+            for (int index = 0; index < symbolRows.getChildCount(); index++) {
+                View child = symbolRows.getChildAt(index);
+                if (index < original && center <= child.getBottom()) {
+                    target = index;
+                    break;
+                }
+                if (index > original && center >= child.getTop()) target = index;
+            }
+            int gap = row.getHeight() + ((LinearLayout.LayoutParams) row.getLayoutParams()).topMargin;
+            for (int index = 0; index < symbolRows.getChildCount(); index++) {
+                if (index == original) continue;
+                int shift = index >= target && index < original ? gap : index <= target && index > original ? -gap : 0;
+                symbolRows.getChildAt(index).setTranslationY(shift);
+            }
+            scroll.getLocationOnScreen(location);
+            int edge = Math.min(s.dp(72), scroll.getHeight() / 4);
+            step = rawY < location[1] + edge && top > firstTop ? -s.dp(8)
+                    : rawY > location[1] + scroll.getHeight() - edge && top < lastTop ? s.dp(8) : 0;
+            if (!scheduled && step != 0 && scroll.canScrollVertically(step)) {
+                scheduled = true;
+                scroll.postOnAnimation(this);
+            }
+        }
+
+        @Override public void run() {
+            scheduled = false;
+            if (symbolDrag != this || step == 0) return;
+            scroll.scrollBy(0, step);
+            update(fingerY);
+        }
+    }
+
+    private final class KeyboardPreview extends View {
+        private final boolean number;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        KeyboardPreview(boolean number) {
+            super(GuideActivity.this);
+            this.number = number;
+            setContentDescription(number ? "数字键盘缩略图，左列高亮" : "九键键盘缩略图，左列高亮");
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth(), h = getHeight(), pad = s.dp(4);
+            paint.setColor(s.panel());
+            canvas.drawRoundRect(pad, pad, w - pad, h - pad, s.dp(8), s.dp(8), paint);
+            float left = w * .16f, top = s.dp(10), bottom = h - s.dp(10);
+            float row = (bottom - top) / 4f;
+            paint.setColor(s.accent());
+            for (int i = 0; i < 4; i++)
+                canvas.drawRoundRect(pad * 2, top + i * row, left - pad, top + (i + 1) * row - pad,
+                        s.dp(3), s.dp(3), paint);
+            paint.setColor(s.muted());
+            int columns = number ? 4 : 3;
+            float cell = (w - left - s.dp(14)) / columns;
+            float keyHeight = (bottom - top) / columns;
+            for (int line = 0; line < columns; line++) for (int column = 0; column < columns; column++)
+                canvas.drawRoundRect(left + s.dp(5) + column * cell, top + line * keyHeight,
+                        left + s.dp(5) + (column + 1) * cell - pad, top + (line + 1) * keyHeight - pad,
+                        s.dp(3), s.dp(3), paint);
+        }
     }
 
     private void inputSettings() {
         sizeMenu("键盘行高", InputSettings.ROW_HEIGHT, null);
         sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE, null);
+        vibrationRow();
+        toggle("按键声音", InputSettings.SOUND);
         toggle("句首自动大写", InputSettings.UPPER);
         toggle("删错恢复拼音", InputSettings.RESTORE_PINYIN);
+        toggle("删除键上下滑", InputSettings.DELETE_SWIPE);
         toggle("算式自动计算", InputSettings.AUTO_CALCULATE);
         TextView reset = button("恢复全部默认设置", s.keySurface(), s.accent());
         DialogInterface.OnClickListener answer = (dialog, which) -> {
@@ -331,9 +792,68 @@ public final class GuideActivity extends Activity {
                 Toast.makeText(this, "已恢复默认设置", Toast.LENGTH_SHORT).show();
             }
         };
-        reset.setOnClickListener(view -> show(dialog("只恢复设置，不删除任何数据，确定恢复默认吗？")
+        reset.setOnClickListener(view -> show(dialog("恢复全部默认设置，包括9键和数字两列侧边栏符号，保留词语和剪贴板等数据。确定恢复吗？")
                 .setNegativeButton("取消", answer).setPositiveButton("恢复默认", answer)));
         add(reset, 22);
+    }
+
+    private void vibrationRow() {
+        InputSettings.Size vibration = InputSettings.VIBRATION;
+        LinearLayout control = new LinearLayout(this);
+        control.setOrientation(LinearLayout.VERTICAL);
+        control.setPadding(s.dp(14), s.dp(12), s.dp(14), s.dp(10));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(left("按键震动", HEADING_SP, s.ink()), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        TextView value = text("", SECONDARY_SP, s.muted());
+        header.addView(value, WRAP_CONTENT, WRAP_CONTENT);
+        control.addView(header, MATCH_PARENT, WRAP_CONTENT);
+        SeekBar slider = new SeekBar(this);
+        slider.setContentDescription("按键震动");
+        slider.setMax(vibration.max / KeyFeedback.STEP);
+        slider.setKeyProgressIncrement(1);
+        slider.setHapticFeedbackEnabled(false);
+        slider.setProgressTintList(ColorStateList.valueOf(s.accent()));
+        slider.setThumbTintList(ColorStateList.valueOf(s.accent()));
+        slider.setProgressBackgroundTintList(ColorStateList.valueOf(s.muted()));
+        slider.setMinimumHeight(s.dp(48));
+        control.addView(slider, MATCH_PARENT, WRAP_CONTENT);
+        LinearLayout scale = new LinearLayout(this);
+        for (String label : new String[]{"关", "轻", "中", "强"}) {
+            TextView mark = text(label, SECONDARY_SP, s.muted());
+            mark.setGravity("强".equals(label) ? Gravity.END : Gravity.START);
+            scale.addView(mark, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+        }
+        control.addView(scale, MATCH_PARENT, WRAP_CONTENT);
+        Runnable refresh = settingRow(vibration, control, () -> {
+            int strength = vibration.read(settings);
+            slider.setProgress(strength / KeyFeedback.STEP);
+            value.setText(strength == 0 ? "关" : String.valueOf(strength));
+        });
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            private final KeyFeedback.Preview preview = new KeyFeedback.Preview();
+            private boolean dragging;
+
+            @Override public void onStartTrackingTouch(SeekBar bar) { dragging = true; }
+
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                int strength = progress * KeyFeedback.STEP;
+                if (strength == vibration.read(settings)) return;
+                vibration.save(settings, strength);
+                value.setText(strength == 0 ? "关" : String.valueOf(strength));
+                if (!dragging) refresh.run();
+                else if (preview.change(strength, SystemClock.uptimeMillis()))
+                    AndroidFeedback.vibrate(GuideActivity.this, strength);
+            }
+
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                dragging = false;
+                if (preview.finish(SystemClock.uptimeMillis()))
+                    AndroidFeedback.vibrate(GuideActivity.this, vibration.read(settings));
+                refresh.run();
+            }
+        });
     }
 
     private void sizeMenu(String title, InputSettings.Size size, String message) {
@@ -451,19 +971,24 @@ public final class GuideActivity extends Activity {
         }
     }
 
+    private EditText searchInput(String hint) {
+        EditText search = input(hint);
+        search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        search.setPrivateImeOptions(InputPolicy.LEARNED_SEARCH);
+        if (android.os.Build.VERSION.SDK_INT >= 29)
+            search.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
+        return search;
+    }
+
     private final class LearningPanel {
         private final WordFrequency data = WordFrequency.get(getNoBackupFilesDir());
-        private final EditText search = input("搜索已学词");
+        private final EditText search = searchInput("搜索已学词");
         private final LinearLayout rows;
         private final TextView clear;
         private List<WordFrequency.Entry> entries;
         private int index;
 
         LearningPanel() {
-            search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-            search.setPrivateImeOptions(InputPolicy.LEARNED_SEARCH);
-            if (android.os.Build.VERSION.SDK_INT >= 29)
-                search.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
             add(search, 12);
             toggle("词频学习", InputSettings.LEARNING);
             add(left("关闭后保留已学词。", SECONDARY_SP, s.muted()), 6);
@@ -519,6 +1044,156 @@ public final class GuideActivity extends Activity {
         }
     }
 
+    private final class LexiconPanel {
+        private static final int PAGE_SIZE = 100;
+        private final LexiconJobs jobs = new LexiconJobs(GuideActivity.this::runOnUiThread);
+        private final WordFrequency learned = WordFrequency.get(getNoBackupFilesDir());
+        private final EditText search = searchInput("全库搜索：词、全拼或首字母");
+        private final LinearLayout groups, rows, defaults;
+        private final TextView counts;
+        private Lexicon index;
+
+        LexiconPanel() {
+            search.setEnabled(false);
+            add(search, 12);
+            groups = section();
+            note(groups, "正在加载词库…");
+            rows = section();
+            rows.setVisibility(View.GONE);
+            defaults = section();
+            counts = note(defaults, "");
+            TextView restore = button("恢复默认词库", s.keySurface(), s.danger());
+            restore.setOnClickListener(view -> confirmRestore());
+            defaults.addView(restore, MATCH_PARENT, WRAP_CONTENT);
+            refreshCounts();
+            search.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable text) { filter(text.toString().trim()); }
+            });
+            jobs.load(getAssets()::open, this::loaded);
+        }
+
+        private void loaded(Lexicon data) {
+            groups.removeAllViews();
+            if (data == null || data.size() == 0) {
+                note(groups, "暂无可用词库");
+                return;
+            }
+            index = data;
+            search.setEnabled(true);
+            heading(groups, "按字数浏览 · 共 " + index.size() + " 词", false);
+            for (Lexicon.Group group : Lexicon.Group.values()) {
+                if (group == Lexicon.Group.IDIOMS) note(groups, "以下为四字词子集，不重复计入总数");
+                List<Lexicon.Entry> entries = index.group(group);
+                LinearLayout item = menuRow(group.title, entries.size() + " 词", false, false);
+                item.setOnClickListener(view -> showPage(group, entries, 0));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+                params.topMargin = s.dp(5);
+                groups.addView(item, params);
+            }
+        }
+
+        private void browsing(boolean active) {
+            rows.removeAllViews();
+            rows.setVisibility(active ? View.VISIBLE : View.GONE);
+            groups.setVisibility(active ? View.GONE : View.VISIBLE);
+            defaults.setVisibility(active ? View.GONE : View.VISIBLE);
+            scroll.scrollTo(0, 0);
+        }
+
+        private void filter(String query) {
+            if (index == null) return;
+            if (query.isEmpty()) {
+                jobs.cancel();
+                browsing(false);
+                return;
+            }
+            browsing(true);
+            note(rows, "正在搜索全库…");
+            jobs.search(index, query, entries -> showPage(null, entries, 0));
+        }
+
+        private void showPage(Lexicon.Group group, List<Lexicon.Entry> entries, int pageNumber) {
+            browsing(true);
+            boolean searching = group == null;
+            LinearLayout header = new LinearLayout(GuideActivity.this);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            String title = searching ? "全库搜索" : group.title;
+            header.addView(left(title + " · " + entries.size() + " 词", HEADING_SP, s.ink()),
+                    new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+            if (searching) action(header, "清空搜索", s.accent(), view -> search.setText(""));
+            else action(header, "全部分组", s.accent(), view -> browsing(false));
+            rows.addView(header, MATCH_PARENT, WRAP_CONTENT);
+            if (entries.isEmpty()) {
+                note(rows, searching ? "没有找到匹配的词" : "本组暂无词条");
+                return;
+            }
+            note(rows, "点词展开或收起全部读音和九键编码");
+            navigation(group, entries, pageNumber);
+            int start = pageNumber * PAGE_SIZE;
+            int end = Math.min(start + PAGE_SIZE, entries.size());
+            for (int pos = start; pos < end; pos++) {
+                Lexicon.Entry entry = entries.get(pos);
+                String label = searching ? entry.word + "　·　" + entry.groupLabel() : entry.word;
+                TextView row = left(label, BODY_SP, s.ink());
+                row.setMinHeight(s.dp(48));
+                row.setPadding(s.dp(10), s.dp(8), s.dp(10), s.dp(8));
+                row.setBackground(s.key(pos % 2 == 0 ? s.keySurface() : s.surface(), 10));
+                row.setOnClickListener(view -> {
+                    row.setSelected(!row.isSelected());
+                    StringBuilder content = new StringBuilder(label);
+                    if (row.isSelected()) for (Lexicon.Reading reading : entry.readings)
+                        content.append('\n').append(reading.display());
+                    row.setText(content);
+                });
+                rows.addView(row, MATCH_PARENT, WRAP_CONTENT);
+            }
+            navigation(group, entries, pageNumber);
+        }
+
+        private void navigation(Lexicon.Group group, List<Lexicon.Entry> entries, int pageNumber) {
+            if (entries.size() <= PAGE_SIZE) return;
+            int last = (entries.size() - 1) / PAGE_SIZE;
+            LinearLayout nav = new LinearLayout(GuideActivity.this);
+            nav.setGravity(Gravity.CENTER_VERTICAL);
+            if (pageNumber > 0) action(nav, "上一页", s.accent(), view -> showPage(group, entries, pageNumber - 1));
+            nav.addView(text((pageNumber + 1) + " / " + (last + 1), SECONDARY_SP, s.muted()),
+                    new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
+            if (pageNumber < last) action(nav, "下一页", s.accent(), view -> showPage(group, entries, pageNumber + 1));
+            rows.addView(nav, MATCH_PARENT, WRAP_CONTENT);
+        }
+
+        private void refreshCounts() {
+            counts.setText("当前已学词 " + learned.size() + " 条 · 已隐藏 " + personal.hidden().size() + " 条");
+        }
+
+        private void confirmRestore() {
+            if (learned.size() == 0 && personal.hidden().isEmpty()) {
+                Toast.makeText(GuideActivity.this, "已是默认状态", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            show(dialog("恢复默认词库？")
+                    .setMessage("将清空全部已学词、恢复全部隐藏词，不可撤销。\n\n不影响常用语、我的词语、置顶的词与输入设置。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("确认恢复", (dialog, which) -> {
+                        boolean changed = Lexicon.restoreDefaults(learned, personal);
+                        refreshCounts();
+                        Toast.makeText(GuideActivity.this, changed ? "已恢复默认词库" : "已是默认状态",
+                                Toast.LENGTH_SHORT).show();
+                    }));
+        }
+    }
+
+    private void releaseLexicon() {
+        if (lexiconPanel == null) return;
+        lexiconPanel.jobs.close();
+        lexiconPanel.groups.removeAllViews();
+        lexiconPanel.rows.removeAllViews();
+        lexiconPanel.index = null;
+        lexiconPanel = null;
+    }
+
     private AlertDialog.Builder dialog(String label) {
         TextView title = new TextView(this);
         title.setText(label);
@@ -555,7 +1230,7 @@ public final class GuideActivity extends Activity {
         group("关于");
         add(left(getString(R.string.app_name), BODY_SP, s.ink()), 8);
         add(left(VERSION, SECONDARY_SP, s.muted()), 8);
-        add(left("离线运行，不申请权限。", SECONDARY_SP, s.muted()), 8);
+        add(left("离线运行，仅震动权限。", SECONDARY_SP, s.muted()), 8);
         group("本机数据");
         add(left("剪贴板历史可能包含敏感内容。", SECONDARY_SP, s.muted()), 8);
         confirm("清除剪贴板历史", () -> LocalTexts.History.shared(
@@ -761,7 +1436,15 @@ public final class GuideActivity extends Activity {
         for (int i = 0; i < phrases.size(); i++) {
             int index = i;
             LinearLayout row = textRow(phraseRows, phrases.text(index));
-            row.getChildAt(0).setOnClickListener(v -> editPhrase(index));
+            TextView label = (TextView) row.getChildAt(0);
+            String abbr = phrases.abbr(index);
+            if (!abbr.isEmpty()) {
+                SpannableString titleText = new SpannableString(abbr + "\n" + phrases.text(index));
+                titleText.setSpan(new RelativeSizeSpan((float) SECONDARY_SP / BODY_SP), 0, abbr.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                titleText.setSpan(new ForegroundColorSpan(s.accent()), 0, abbr.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                label.setText(titleText);
+            }
+            label.setOnClickListener(v -> editPhrase(index));
             action(row, "编辑", s.accent(), v -> editPhrase(index));
             action(row, "删除", s.muted(), view -> {
                 int position = phraseRows.indexOfChild(row);
@@ -785,15 +1468,39 @@ public final class GuideActivity extends Activity {
             field.setText(phrases.text(index));
             field.setSelection(field.length());
         }
-        FrameLayout content = new FrameLayout(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(s.dp(20), s.dp(10), s.dp(20), 0);
         content.addView(field, MATCH_PARENT, WRAP_CONTENT);
+        EditText abbr = field(content, "缩写（选填，2–8 个拼音字母）");
+        abbr.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        TextView hint = note(content, "");
+        abbr.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            public void onTextChanged(CharSequence text, int start, int before, int count) {}
+            public void afterTextChanged(Editable text) {
+                abbr.setError(null);
+                String message = phrases.hint(text.toString(), index);
+                hint.setText(message);
+                hint.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+        });
+        abbr.setText(index < 0 ? "" : phrases.abbr(index));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content, MATCH_PARENT, WRAP_CONTENT);
         AlertDialog dialog = show(dialog(index < 0 ? "新增常用语" : "编辑常用语")
-                .setView(content)
+                .setView(scroll)
                 .setNegativeButton("取消", null).setPositiveButton("保存", null));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String text = field.getText().toString();
-            if (index < 0 ? phrases.add(text) : phrases.edit(index, text)) {
+            String value = LocalTexts.Phrases.normalize(abbr.getText().toString());
+            if (value == null) {
+                abbr.requestFocus();
+                abbr.setError(LocalTexts.Phrases.INVALID);
+                return;
+            }
+            if (index < 0 ? phrases.add(text, value) : phrases.edit(index, text, value)) {
                 dialog.dismiss();
                 renderPhrases();
             } else {
@@ -816,8 +1523,17 @@ public final class GuideActivity extends Activity {
     }
 
     @Override public void onPause() {
+        cancelSymbolDrag();
         candidates.unregisterOnSharedPreferenceChangeListener(hiddenChanged);
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        releaseLexicon();
+        symbolHandler.removeCallbacks(undoExpiry);
+        symbolEditor = null;
+        if (symbolDialog != null) symbolDialog.dismiss();
+        super.onDestroy();
     }
 
     @Override public void onResume() {
@@ -825,7 +1541,8 @@ public final class GuideActivity extends Activity {
         // The same IME can hide a candidate while editing a word on this page.
         candidates.registerOnSharedPreferenceChangeListener(hiddenChanged);
         status = readStatus();
-        render();
+        if (lexiconPanel != null) lexiconPanel.refreshCounts();
+        else if (current != Screen.SYMBOLS || symbolEditor == null) render();
     }
 
     private GuideStatus readStatus() {

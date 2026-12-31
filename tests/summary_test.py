@@ -19,6 +19,7 @@ verify("旧式通过小计也不能掩盖失败", "FAIL b|PASS a|DemoTest passed
 verify("显式跳过不记为通过", "SKIP a|PASS b|DemoTest passed=1", True, (1, 0, 1))
 verify("拒绝跳过数矛盾", "SKIP a|PASS b|DemoTest passed=1 skipped=0", False, (1, 0, 1))
 verify("拒绝同用例异状态", "SKIP x|PASS x|DemoTest passed=1", False, (1, 0, 1))
+verify("拒绝同用例同状态重复", "PASS x|PASS x|DemoTest passed=2", False, (2, 0, 0))
 verify("拒绝通过数矛盾", "PASS a|DemoTest passed=2", False, (1, 0, 0))
 verify("拒绝重复套件", "PASS a|DemoTest passed=1|PASS a|DemoTest passed=1", False, (2, 0, 0))
 verify("拒绝尾部孤立状态", "PASS a|DemoTest passed=1|SKIP b", False, (1, 0, 1))

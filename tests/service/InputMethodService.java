@@ -2,6 +2,7 @@ package android.inputmethodservice;
 
 import android.view.KeyEvent;
 import android.content.*;
+import android.content.res.Configuration;
 import android.view.View;
 import android.view.inputmethod.*;
 import java.io.*;
@@ -16,7 +17,11 @@ public class InputMethodService {
     public boolean rejectCommit;
     public boolean rejectDelete;
     public boolean delayDelete;
+    public int prefixLimit = Integer.MAX_VALUE, prefixReads;
+    public boolean disconnected, ignoreDelete;
     public boolean ignoreRange, unsupportedSelection, selectFirstMatch;
+    public boolean deferSelection;
+    public String selectionSnapshot;
     public boolean handlesAction;
     public boolean hidden;
     public Intent launched;
@@ -40,6 +45,9 @@ public class InputMethodService {
     public void onWindowHidden() {}
     public void onUpdateSelection(int oldStart, int oldEnd, int start, int end, int a, int b) {}
     public void onCreate() {}
+    public void onConfigurationChanged(Configuration configuration) {}
+    public int installedViews;
+    public void setInputView(View view) { installedViews++; }
     public void onDestroy() {}
     public void onStartInput(EditorInfo e, boolean restart) {}
     public void onStartInputView(EditorInfo e, boolean restart) {}
@@ -74,31 +82,53 @@ public class InputMethodService {
         if (cls == ClipboardManager.class) return cls.cast(clipboard);
         throw new AssertionError("unexpected system service");
     }
-    public Assets getAssets() { return new Assets(); }
+    private final Assets assets = new Assets();
+    public Assets getAssets() { return assets; }
     public static final class Assets {
+        public final java.util.Map<String, byte[]> fixtures = new java.util.HashMap<>();
         public InputStream open(String name) throws IOException {
+            if (!fixtures.isEmpty()) {
+                byte[] data = fixtures.get(name);
+                if (data == null) throw new FileNotFoundException(name);
+                return new ByteArrayInputStream(data);
+            }
             return new FileInputStream("build/out/assets/" + name);
         }
     }
     private InputConnection connection;
     public void replaceConnection() { connection = null; }
     public InputConnection getCurrentInputConnection() {
+        if (disconnected) return null;
         if (connection == null) connection = createConnection();
         return connection;
     }
     private InputConnection createConnection() {
         return new InputConnection() {
+            private int pendingStart = -1, pendingEnd;
+
             public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
                 if (unknownCursor) return null;
                 ExtractedText result = new ExtractedText();
                 result.startOffset = Math.max(0, low() - request.hintMaxChars);
+                if (selectionSnapshot != null && low() < high()) {
+                    result.startOffset = low();
+                    result.text = selectionSnapshot.substring(0, Math.min(request.hintMaxChars, selectionSnapshot.length()));
+                }
                 result.selectionStart = (anchor < 0 ? focus() : anchor) - result.startOffset;
                 result.selectionEnd = focus() - result.startOffset + selectionLength;
                 return result;
             }
             public boolean beginBatchEdit() { batchDepth++; edits++; return true; }
-            public boolean endBatchEdit() { batchDepth--; return true; }
+            public boolean endBatchEdit() {
+                if (--batchDepth == 0 && pendingStart >= 0) {
+                    setSelection(pendingStart, pendingEnd);
+                    pendingStart = -1;
+                }
+                return true;
+            }
             public CharSequence getTextBeforeCursor(int length, int flags) {
+                prefixReads++;
+                length = Math.min(length, prefixLimit);
                 if (unsupportedContext) throw new UnsupportedOperationException();
                 return noContext ? null : text.substring(Math.max(0, low() - length), low());
             }
@@ -107,11 +137,17 @@ public class InputMethodService {
             }
             public CharSequence getSelectedText(int flags) {
                 if (unsupportedSelection) throw new UnsupportedOperationException();
+                if (selectionSnapshot != null) return null;
                 return low() == high() ? null : text.substring(low(), high());
             }
             public boolean setSelection(int from, int to) {
                 if (rejectRange || Math.min(from, to) < 0 || Math.max(from, to) > text.length()) return false;
                 if (ignoreRange) return true;
+                if (deferSelection && batchDepth > 0) {
+                    pendingStart = from;
+                    pendingEnd = to;
+                    return true;
+                }
                 if (selectFirstMatch && from < to) {
                     to -= from;
                     from = 0;
@@ -138,6 +174,7 @@ public class InputMethodService {
             }
             public boolean deleteSurroundingText(int before, int after) {
                 if (rejectDelete) return false;
+                if (ignoreDelete) return true;
                 int end = text.length() - trailing;
                 text.delete(end - before, end + after);
                 return true;

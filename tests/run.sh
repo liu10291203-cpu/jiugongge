@@ -11,6 +11,8 @@ bash tests/prepare-host.sh
     bash tests/style.sh
     bash tests/enter.sh
     bash tests/review047.sh
+    bash tests/backup.sh
+    bash tests/lexicon.sh
     python3 tests/apk.py
     python3 -B tests/summary_test.py
 } | tee build/test-results.log | python3 -B tests/summary.py

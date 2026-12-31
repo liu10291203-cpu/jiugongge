@@ -19,10 +19,13 @@ public final class KeyboardGridTest {
         // A full em per character, including the slash, bounds ordinary sans CJK labels.
         float fitted = KeyboardGrid.fit(size, size * label.length(), size * 1.3f, width, height);
         check(fitted >= 11 && fitted * label.length() < width, label + " 保守宽度 "
-                + fitted * label.length() + " < " + width);
+                + fitted * label.length() + " < " + width + " 高 " + height + " " + board);
     }
 
+    private static String board;
+
     private static void pinyin() {
+        board = "拼音";
         PinyinGrid grid = new PinyinGrid(KeyboardGrid.rowDp(false), 1);
         grid.setWidth(360 - 2 * KeyboardGrid.PAD_DP);
         float middle = (332 - 2 * 50) / 3f;
@@ -121,6 +124,7 @@ public final class KeyboardGridTest {
     }
 
     private static void numbers() {
+        board = "数字";
         check(PinyinGrid.ROWS == 4 && PinyinGrid.COLUMNS == 5 && KeyboardGrid.SIDE_ROWS == 3,
                 "中数两页沿用四行，左上滚动列占三行、左下单键和右侧十六格");
         check(KeyboardGrid.numberSide(false).length == 25 && KeyboardGrid.numberSide(true).length == 25,
@@ -227,6 +231,7 @@ public final class KeyboardGridTest {
     }
 
     private static void english() {
+        board = "英文";
         String[] baseline = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
         int keys = 0;
         for (int row = 0; row < 4; row++) {

@@ -31,6 +31,38 @@ final class CalculationServiceChecks {
     }
 
     static void run() {
+        for (String snapshot : new String[]{"1+2", "1+", "1+1"}) {
+            fresh();
+            ime.text.append("共：尾");
+            ime.trailing = 1;
+            tap("数字", "1", "+", "1");
+            ime.selectionSnapshot = snapshot;
+            tap(Keyboard.calculation.choices.get(0).action);
+            ime.selectionSnapshot = null;
+            String expected = snapshot.equals("1+1") ? "共：2尾" : "共：1+1尾";
+            check(expected.contentEquals(ime.text) && ime.trailing == 1 && ime.anchor == -1 && idle()
+                    && ime.batchDepth == 0, "宿主仅返回选区快照时须完整匹配原式 " + snapshot);
+        }
+        for (int index : new int[]{1, 0}) {
+            fresh();
+            ime.deferSelection = true;
+            tap("数字", "1", "+", "1");
+            check(showing("1+1=2") && Keyboard.calculation.choices.size() == 2
+                    && "2".equals(Keyboard.calculation.choices.get(0).text)
+                    && "1+1=2".equals(Keyboard.calculation.choices.get(1).text), "1+1 同时展示纯结果和等式，点选项 " + index);
+            tap(Keyboard.calculation.choices.get(index).action);
+            ime.deferSelection = false;
+            String expected = index == 0 ? "2" : "1+1=2";
+            check(expected.contentEquals(ime.text) && ime.focus() == expected.length() && ime.anchor == -1
+                    && idle() && ime.batchDepth == 0, "宿主在批末应用选区时点选 " + expected);
+        }
+        fresh();
+        ime.text.append("金额合计尾");
+        ime.trailing = 1;
+        tap("数字", "1", "+", "1");
+        check(showing("1+1=2"), "中文后无需标点即可显示算式");
+        tap(Keyboard.calculation.choices.get(0).action);
+        check("金额合计2尾".contentEquals(ime.text) && ime.trailing == 1 && idle(), "中文后点纯结果保留前后文");
         example();
         check(showing("2+2=4") && "4".equals(Keyboard.calculation.result), "数字页默认展示结果与等式，不叠联想或工具");
         tap(REPLACE, APPEND);
