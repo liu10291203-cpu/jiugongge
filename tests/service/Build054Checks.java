@@ -107,24 +107,25 @@ final class Build054Checks {
         fresh();
         birthday();
         tap("退格", "退格");
-        check(data.count(key) == 1, "收起关联字及普通删字均不撤销学习");
+        check(data.count(key) == 0, "收起关联字后普通删字丢弃待确认学习");
         fresh();
         birthday();
         tap("重输", "退格");
-        check(data.count(key) == 2, "重输取消关联字不回退计数");
+        check(data.count(key) == 0, "重输取消关联字后删字仍不记");
         data.clear();
         settings.edit().putBoolean(InputSettings.RESTORE, false).apply();
         enter("746946");
         EngineWorker.deliver("拼", "拼音");
         tap("词/拼音", "退格");
-        check(ime.text.length() == 1 && Keyboard.raw.isEmpty() && data.count("拼音\tpin yin") == 1,
-                "恢复开关关时普通删除不回退计数");
+        check(ime.text.length() == 1 && Keyboard.raw.isEmpty() && data.count("拼音\tpin yin") == 0,
+                "恢复开关关时普通删除也不计数");
         settings.edit().putBoolean(InputSettings.RESTORE, true).apply();
         data.clear();
         for (int i = 0; i < 3; i++) {
             enter("746946");
             EngineWorker.deliver("拼", "拼音");
             tap("词/拼音");
+            settle();
             int before = ime.deletes;
             if (i == 0) ime.text.setCharAt(0, '字');
             if (i == 1) ime.onUpdateSelection(2, 2, 0, 0, -1, -1);
@@ -141,8 +142,8 @@ final class Build054Checks {
         tap("词/你");
         EngineWorker.deliver("好", "郝");
         tap("词/郝");
-        check(data.count("你\tni") == 1 && data.count("郝\thao") == 1 && data.count("你郝\tni hao") == 1,
-                "非首选分段保留各自计数并追加整词一次");
+        check(data.count("你\tni") == 1 && data.count("郝\thao") == 0 && data.count("你郝\tni hao") == 0,
+                "分段继续输入确认前段，末段和整词同槽等待");
         tap("退格");
         check("426".equals(Keyboard.raw) && ime.text.length() == 1 && data.size() == 1
                 && data.count("你\tni") == 1, "恢复末段只撤销该段和整词，保留先前计数");
@@ -161,6 +162,7 @@ final class Build054Checks {
     private static void finish(String action) {
         EngineWorker.deliver("按","安");
         tap(action);
+        settle();
     }
 
     private static void segments() {
@@ -188,7 +190,8 @@ final class Build054Checks {
         first("空格"); finish("空格");
         first("词/长"); finish("，");
         enter("24264"); EngineWorker.deliver("长"); tap("词/长","2","6"); finish("词/按");
-        check(data.size() == 0, "全程空格、标点带出、分开两串上屏不记整词");
+        check(data.count(KEY) == 0, "全程空格、标点带出、分开两串上屏不记整词");
+        data.clear();
         first("词/长"); tap("退格","6"); finish("词/按");
         first("词/长"); tap("重输","2","6"); finish("词/按");
         first("词/长"); ime.onUpdateSelection(1,1,0,0,-1,-1); ime.onUpdateSelection(0,0,1,1,-1,-1); finish("词/按");
@@ -209,6 +212,7 @@ final class Build054Checks {
         EngineWorker.deliver("贫民");
         EngineWorker.deliverMore(k -> "746946".equals(k) ? new String[]{"拼音"} : Associations.EMPTY);
         tap("候选切换", "词/拼音");
+        settle();
         check("长拼音".contentEquals(ime.text) && data.count("长拼音\tchang pin yin") == 1
                 && data.count("拼音\tpin yin") == 1 && data.size() == 2, "纠正末段按完整读音拼入整词");
         data.clear();
@@ -218,14 +222,17 @@ final class Build054Checks {
                 EngineWorker.deliver("长");
                 tap("词/长");
             }
+            settle();
             check(ime.text.length() == n && data.size() == (n == 6 ? 1 : 0), "整词六字边界 #" + n);
         }
         data.clear();
         first("词/长"); EngineWorker.deliver("安","按"); tap("置顶/按", "词/按");
+        settle();
         check(data.count(KEY) == 1 && data.size() == 1, "全拼可靠的置顶段参与整词，不另学置顶词");
         personal.edit().clear().apply();
         personal.edit().putString("words_v1", "按\tan").apply();
         first("词/长"); EngineWorker.deliver("安"); tap("词/按");
+        settle();
         check(data.count(KEY) == 2 && data.size() == 1, "自定义全拼段按显式读音参与整词");
         personal.edit().putString("words_v1", "按\tan\n按\tbo").apply();
         first("词/长"); EngineWorker.deliver("安"); tap("词/按");
@@ -247,16 +254,18 @@ final class Build054Checks {
         }
         enter(CODE);
         EngineWorker.deliver("长", "厂", phrases[51]);
-        check(Keyboard.shown.length == 8 && Arrays.asList(Keyboard.shown).subList(1, 6)
-                .equals(Arrays.asList(phrases).subList(0, 5)) && Keyboard.shown[7].equals(phrases[51]),
-                "默认五个按次数降序，超额已有词留在自然顺序，缺席词不补");
+        List<String> expected = new ArrayList<>(Arrays.asList(phrases).subList(0, 5));
+        expected.add(3, "厂");
+        check(Keyboard.shown.length == 8 && Arrays.asList(Keyboard.shown).subList(1, 7)
+                .equals(expected) && Keyboard.shown[7].equals(phrases[51]),
+                "默认五个名额，前三学习位后留原生次选，余两位从第六开始");
         tap("候选切换");
-        check(Keyboard.expandedWords.size() == 8 && Keyboard.expandedWords.subList(1, 6)
-                .equals(Arrays.asList(phrases).subList(0, 5)), "展开不再分配第二份五词额度");
+        check(Keyboard.expandedWords.size() == 8 && Keyboard.expandedWords.subList(1, 7)
+                .equals(expected), "展开不再分配第二份五词额度");
         InputSettings.saveLimit(settings, "50");
         check(Keyboard.shown.length == 53 && Keyboard.expandedWords.size() == 53
                 && !Keyboard.expandedWords.contains(phrases[50])
-                && Arrays.asList(Keyboard.shown).subList(1,51).equals(Arrays.asList(phrases).subList(0,50)),
+                && Arrays.asList(Keyboard.shown).subList(5,52).equals(Arrays.asList(phrases).subList(3,50)),
                 "同一组合改为五十立即重排，两视图均截断第五十一项");
         InputSettings.saveLimit(settings, "0");
         check(Keyboard.shown.length == 3 && Keyboard.expandedWords.size() == 3 && data.size() == 52,

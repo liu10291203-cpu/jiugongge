@@ -60,6 +60,7 @@ final class Build059Checks {
             lookup("86536");
             spell();
             tap("回车");
+            settle();
             lookup("86536");
             check(data.count("token") == count && bar().indexOf("token") == (count == 1 || count == 10 ? 1 : -1),
                     "英文实际确认按一至十次门槛判断 #" + count);
@@ -87,6 +88,7 @@ final class Build059Checks {
             else lookup("86536");
             spell();
             tap("回车");
+            settle();
             check((n == 2 ? "这是token" : "token").contentEquals(ime.text)
                     && data.size() == 1 && data.count("token") == n,
                     "完整与部分选字后回车只学 token 一次 #" + n);
@@ -128,6 +130,7 @@ final class Build059Checks {
         for (int n = 0; n < 3; n++) {
             lookup("64426");
             tap("回车");
+            settle();
         }
         lookup("64426");
         check("你好".equals(Keyboard.shown[0]) && bar().indexOf("nihao") == 1 && data.count("nihao") == 3,
@@ -148,6 +151,7 @@ final class Build059Checks {
         enable(false);
         check(!bar().contains("nihao"), "关闭学习立即移除英文候选");
         tap("回车");
+        settle();
         enable(true);
         lookup("64426");
         check(data.count("nihao") == 3 && bar().contains("nihao"), "关闭不记，重开保留并显示英文");
@@ -162,6 +166,7 @@ final class Build059Checks {
             if (Keyboard.mode == JiugongService.Mode.PINYIN) finishLookup();
             boolean blocked = !bar().contains("nihao");
             tap("回车");
+            settle();
             check(blocked && data.count("nihao") == 3 && data.size() == 2, "受限会话不记不补英文 #" + type);
         }
         fresh();
@@ -172,6 +177,7 @@ final class Build059Checks {
         finishLookup();
         boolean hidden = !bar().contains("nihao");
         tap("回车");
+        settle();
         check(hidden && Keyboard.local.text.toString().endsWith("nihao") && data.count("nihao") == 3,
                 "本地剪贴板编辑不应用英文学习");
         Keyboard.finishEdit.accept(null);
@@ -185,6 +191,7 @@ final class Build059Checks {
         lookup("86536");
         spell();
         tap("回车");
+        settle();
         WordFrequency.Entry entry = data.entries().get(1);
         check("token".equals(entry.word) && entry.count == 1 && entry.reading.isEmpty(),
                 "管理列表显示未满三次的英文词与次数");
@@ -195,6 +202,7 @@ final class Build059Checks {
             if (bar().contains("token")) throw new AssertionError("单删后提前注入");
             spell();
             tap("回车");
+            settle();
         }
         lookup("86536");
         check(bar().indexOf("token") == 1, "单删后重新学习满三次才靠前");
@@ -205,6 +213,7 @@ final class Build059Checks {
             lookup("86536");
             spell();
             tap("回车");
+            settle();
         }
         lookup("86536");
         check(data.count("token") == 0 && !bar().contains("token")
@@ -213,14 +222,17 @@ final class Build059Checks {
         words.restore(words.hidden().get(0));
         spell();
         tap("回车");
+        settle();
         check(data.count("token") == 1, "手动恢复隐藏后从一次重新计数");
         lookup("64426");
         tap("音/ni", "音/hao", "回车");
+        settle();
         check(data.count("nihao") == 4, "补查前按栏内字母计次");
         lookup("64426");
         tap("隐藏/nihao");
         enter("64'426");
         tap("音/ni", "音/hao", "回车");
+        settle();
         check(data.count("nihao") == 0, "折叠隐藏后带分词和锁音的即时回车也不计数");
         data.add("米\tmi");
         data.clear();
@@ -236,13 +248,16 @@ final class Build059Checks {
         spell();
         ime.rejectCommit = true;
         tap("回车");
+        settle();
         ime.rejectCommit = false;
         check(data.size() == 0 && "t'o'ken".equals(Keyboard.raw), "取消和拒收回车均不计数");
         tap("回车");
+        settle();
         check(data.size() == 1 && data.count("token") == 1, "拒收重试只记成功一次");
         data.clear();
         fresh();
         tap("长按/a", "回车", "长按/A", "长按/b", "回车", "长按/2", "长按/a", "回车");
+        settle();
         check(data.size() == 0 && "aAb2a".contentEquals(ime.text), "单字母、大小写混排、带数字回车均不学");
         for (String invalid : new String[]{"", "a", "abc1", "a-b", "a.b", "a b", "Ab", "a\tb", "éa", "a".repeat(33)})
             if (data.add(invalid) != null) throw new AssertionError("误收 " + invalid);
@@ -251,6 +266,7 @@ final class Build059Checks {
             fresh();
             for (int i = 0; i < n; i++) tap("长按/a");
             tap("回车");
+            settle();
             check("a".repeat(n).contentEquals(ime.text) && data.count("a".repeat(n)) == (n <= 32 ? 1 : 0),
                     "真实回车英文长度边界 #" + n);
         }
@@ -275,7 +291,7 @@ final class Build059Checks {
         learn("米\tmi", 4);
         enter("64426");
         EngineWorker.deliver("你好", "吗");
-        check(bar().equals(Arrays.asList("你好", "米好", "nihao", "你", "mihao", "nihan", "吗")),
+        check(bar().equals(Arrays.asList("你好", "米好", "nihao", "你", "吗", "mihao", "nihan")),
                 "默认五名额中英文整词与单字混排，第六项不注入");
         tap("候选切换");
         check(Keyboard.expandedWords.subList(0, 6).equals(bar().subList(0, 6))
@@ -287,6 +303,7 @@ final class Build059Checks {
         check(bar().equals(Arrays.asList("你好", "吗")) && !Keyboard.expandedWords.contains("nihao"),
                 "零名额两栏均不补英文或中文");
         tap("回车");
+        settle();
         check(data.count("nihao") == 9, "零名额回车仍计英文");
         learn("nihao", 1);
         InputSettings.saveLimit(settings, "1");

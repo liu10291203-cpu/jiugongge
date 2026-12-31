@@ -179,16 +179,17 @@ final class Build056Checks {
         CandidatePanel.Item item = Keyboard.expandedItems.get(1);
         check("字".equals(item.word) && item.end == 2, "展开学习字携带 zi 的两键消费跨度");
         tap(item.action());
-        check("字".contentEquals(ime.text) && "64".equals(Keyboard.raw) && data.count(ZI) == 11,
-                "展开选字只计一次，剩余 64 继续组合");
+        check("字".contentEquals(ime.text) && "64".equals(Keyboard.raw) && data.count(ZI) == 10,
+                "展开选字先待确认，剩余 64 继续组合");
         tap("退格");
         check("9464".equals(Keyboard.raw) && ime.text.length() == 0 && data.count(ZI) == 10,
                 "退格恢复原组合并回退该次学习");
         show("94'64");
         tap("词/字");
-        check("64".equals(Keyboard.raw) && data.count(ZI) == 11, "折叠点选同时消费分词符");
+        check("64".equals(Keyboard.raw) && data.count(ZI) == 10, "折叠点选同时消费分词符");
         EngineWorker.deliver("你");
         tap("空格");
+        settle();
         check("字你".contentEquals(ime.text) && data.count("字你\tzi ni") == 1
                 && data.count("你\tni") == 0 && data.count(ZI) == 11, "剩余组合完成，整词按 zi ni 记，首选段不拆学");
         data.clear();
@@ -229,10 +230,12 @@ final class Build056Checks {
         learn("行\thang", 3);
         show("9464");
         tap("词/行");
+        settle();
         check(data.count("行\txing") == 5 && data.count("行\thang") == 3 && Keyboard.raw.isEmpty(),
                 "多音字注入按当前完整读音独立计数");
         show("4264");
         tap("词/行");
+        settle();
         check(data.count("行\txing") == 5 && data.count("行\thang") == 4, "另一读音的点击不混记");
         data.clear();
         settings.edit().remove(WordFrequency.ENABLED).remove(InputSettings.LIMIT).apply();

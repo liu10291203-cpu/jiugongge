@@ -127,11 +127,13 @@ final class GuideChecks {
         InputSettings.UPPER.save(settings, false);
         InputSettings.RESTORE_PINYIN.save(settings, false);
         InputSettings.AUTO_CALCULATE.save(settings, false);
-        InputSettings.LEARNING.save(settings, true);
+        InputSettings.LEARNING.save(settings, false);
         InputSettings.ROW_HEIGHT.save(settings, "70");
         InputSettings.CANDIDATE_SIZE.save(settings, "19");
         InputSettings.PROMOTIONS.save(settings, "0");
         threshold.save(settings, "7");
+        settings.edit().putString(InputSettings.LAYOUT + "pinyin", "draft")
+                .putString(InputSettings.LAYOUT + "symbols", "custom").apply();
         Map<String, ?> changed = settings.getAll();
         int writes = settings.writes;
         InputSettings.resetAll(settings, false);
@@ -161,13 +163,15 @@ final class GuideChecks {
                 "全局恢复前两列自定义与原七项设置共存");
         writes = settings.writes;
         InputSettings.resetAll(settings, true);
+        check(settings.getAll().keySet().stream().noneMatch(key -> key.startsWith(InputSettings.LAYOUT)),
+                "全局恢复同步清除多页自定义布局");
         check(settings.writes == writes + 1 && settings.getAll().equals(Collections.singletonMap("unrelated", "keep")),
                 "全局恢复用一次写入移除全部设置键，保留未知键");
         check(Arrays.equals(InputSettings.CHINESE_SYMBOLS.read(settings), Punctuation.items())
                 && Arrays.equals(InputSettings.NUMBER_SYMBOLS.read(settings), KeyboardGrid.numberSide(false)),
                 "同一次全局恢复后两列读回完整出厂顺序");
         check(InputSettings.UPPER.read(settings) && InputSettings.RESTORE_PINYIN.read(settings) && InputSettings.AUTO_CALCULATE.read(settings)
-                && !InputSettings.LEARNING.read(settings) && InputSettings.ROW_HEIGHT.read(settings) == 62
+                && InputSettings.LEARNING.read(settings) && InputSettings.ROW_HEIGHT.read(settings) == 62
                 && InputSettings.CANDIDATE_SIZE.read(settings) == 22 && InputSettings.limit(settings) == 5
                 && threshold.read(settings) == 3, "全局恢复后全部读数与出厂默认一致");
         for (int index = 0; index < stores.size(); index++)

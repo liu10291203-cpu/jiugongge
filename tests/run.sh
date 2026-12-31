@@ -10,6 +10,7 @@ bash tests/prepare-host.sh
     bash tests/service.sh
     bash tests/style.sh
     bash tests/enter.sh
+    bash tests/layout-editor.sh
     bash tests/review047.sh
     bash tests/backup.sh
     bash tests/lexicon.sh

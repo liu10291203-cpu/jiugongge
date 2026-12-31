@@ -349,6 +349,78 @@ public final class BackupTest {
         check(!store.needsRecovery() && !store.hasUndo() && store.snapshot(true).same(new BackupData()), "超限不启动事务");
     }
 
+    private static void evolution() throws Exception {
+        File directory = Files.createTempDirectory(root.toPath(), "evolve-").toFile();
+        long day = 86_400_000L;
+        long[] now = {20000 * day};
+        WordFrequency data = WordFrequency.get(directory, () -> now[0]);
+        SharedPreferences settings = new SharedPreferences();
+        BackupStore store = new BackupStore(directory, new SharedPreferences(), settings,
+                new SharedPreferences(), new SharedPreferences(), "0.1.56");
+        try {
+            settings.edit().putInt(InputSettings.LIMIT, 4).putBoolean(WordFrequency.ENABLED, true).commit();
+            data.add("冷\tleng");
+            now[0] += 125 * day;
+            String auto = "长按\tchang an";
+            for (int index = 0; index < 3; index++) {
+                data.learn(null, auto, 2, true, "你好", "市", 3);
+                now[0] += 601_000;
+            }
+            data.add("时\tshi");
+            data.correct("744", "是", true);
+            data.learn(null, "草稿\tcao gao", 2, true, "不", "带", 3);
+            BackupData original = store.snapshot(false);
+            original.validate(table);
+            save(original, SECRET);
+            BackupData incoming = load(SECRET);
+            check(incoming.evolution.records.size() == 4 && incoming.learned.size() == 2
+                    && !incoming.learned.containsKey("冷\tleng") && incoming.evolution.config.limit == 4,
+                    "加锁导出正式造词、词频、搭配和降权，不泄漏草稿和休眠记录");
+            data.clear();
+            settings.edit().clear().commit();
+            now[0] += day * 100;
+            data.learn(null, "本地\tben di", 2, true, "已有", "草稿", 3);
+            BackupData before = store.snapshot(true);
+            BackupData target = BackupData.merge(before, incoming).target;
+            prepare(store, before, target);
+            store.commit(before, target, false);
+            check(InputSettings.limit(settings) == 4 && data.count(auto) == 3 && data.count("时\tshi") == 1
+                    && data.tier("744", "是") == 1 && data.associations("你好").containsKey("市"),
+                    "跨百天导入恢复配置、词频、降权和搭配，未按在途时间衰减");
+            WordFrequency disk = new WordFrequency(directory, () -> now[0]);
+            Composition query = new Composition(new ByteArrayInputStream("24264\tchang\n26\tan\n744\tshi\n".getBytes("UTF-8")),
+                    null, new ByteArrayInputStream(new byte[(0xa000 - 0x4e00) / 8]));
+            for (char digit : "2426426".toCharArray()) query.push(digit);
+            check(disk.matches(query, 3).stream().anyMatch(entry -> entry.key.equals(auto) && entry.day == disk.day()
+                    && entry.kind == WordFrequency.Kind.AUTO && entry.weight == 1.5), "重启后自动造词按原权重和已平移活跃日召回");
+            Composition shi = new Composition(new ByteArrayInputStream("744\tshi\n".getBytes("UTF-8")),
+                    new ByteArrayInputStream("是\tshi\n时\tshi\n事\tshi\n市\tshi\n".getBytes("UTF-8")),
+                    new ByteArrayInputStream(new byte[(0xa000 - 0x4e00) / 8]));
+            for (char digit : "744".toCharArray()) shi.push(digit);
+            FrequencyRanking rank = new FrequencyRanking(disk, shi, null, List.of(), new String[]{"是", "时", "事", "市"},
+                    Set.of(), 4, 3, "你好");
+            check(Arrays.equals(rank.folded(), new String[]{"时", "是", "市", "事"}),
+                    "重载后降权一档的原首选在第二位，完整读音搭配优先于其他余项");
+            BackupData installed = store.snapshot(true);
+            check(BackupData.merge(installed, incoming).target.same(installed), "重复导入不翻倍且不丢本机两类草稿");
+            BackupData undo = store.previous(table);
+            prepare(store, installed, undo);
+            store.commit(installed, undo, true);
+            check(store.snapshot(true).same(before) && data.size() == 2 && data.entries().stream().allMatch(WordFrequency.Entry::draft),
+                    "撤销自动进化导入完整恢复原两类草稿");
+            save(sample(), null);
+            BackupData legacy = load(null);
+            check(legacy.evolution == null && legacy.learned.size() == 2, "旧备份缺少自动进化字段，按空扩展兼容原词频");
+            prepare(store, before, legacy);
+            store.commit(before, legacy, false);
+            check(data.count("demo") == 3 && data.entries().stream().allMatch(entry -> entry.kind == WordFrequency.Kind.TERM)
+                    && data.associations("你好").isEmpty() && data.penalties("744").isEmpty(), "导入旧词频不虚构搭配、造词或降权");
+        } finally {
+            for (File file : directory.listFiles()) file.delete();
+            directory.delete();
+        }
+    }
+
     private static void transaction() throws Exception {
         SharedPreferences candidates = new SharedPreferences(), settings = new SharedPreferences();
         SharedPreferences phrases = new SharedPreferences(), clips = new SharedPreferences();
@@ -394,6 +466,9 @@ public final class BackupTest {
         check(store.snapshot(false).clips == null && store.snapshot(true).clips.size() == 2, "默认排除剪贴板仅勾选包含");
         check(live.size() == 2 && live.pinned(0), "剪贴板活动缓存已刷新");
         save(store.snapshot(true), null);
+        String exported = new String(Files.readAllBytes(archive.toPath()), java.nio.charset.StandardCharsets.ISO_8859_1);
+        check(Arrays.asList("schema_version", "exported_day", "config", "terms", "bigrams").stream().allMatch(exported::contains),
+                "备份文件包含自动进化协议五字段");
         BackupData previous = store.previous(table);
         prepare(store, data, previous);
         store.commit(data, previous, true);
@@ -486,6 +561,7 @@ public final class BackupTest {
             merge();
             reminder();
             transaction();
+            evolution();
             System.out.println("BackupTest passed=" + passed + " failed=0 skipped=0");
         } finally {
             for (File file : root.listFiles()) file.delete();

@@ -31,6 +31,7 @@ final class Style {
     // The regular night alt is lighter than key. English function keys stay darker.
     int englishFunction() { return night ? colors.surface : colors.alt; }
     int keySurface() { return colors.key; }
+    int pressed(int background) { return colors.pressed(background); }
     int candidateStripe() { return colors.candidateStripe; }
     int candidateDivider() { return colors.candidateDivider; }
     int guideSecondary() { return colors.secondary; }

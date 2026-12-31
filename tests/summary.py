@@ -5,7 +5,7 @@ from collections import Counter
 
 SUITES = set("""EngineTest CachedTest PolicyTest ServiceTest AssociationTest LocalTextsTest
                 InitialsTest SymbolLayoutTest StyleTest KeyboardGridTest EnterActionLabelTest Review047Test
-                BackupTest LexiconTest SummaryTest ApkTest""".split())
+                BackupTest LexiconTest LayoutEditorTest AutoEvolveTest SummaryTest ApkTest""".split())
 STATUS = re.compile(r"(PASS|FAIL|SKIP)(?:\s+|$)(.*)")
 REPORT = re.compile(r"(\w+Test) passed=(\d+)(?: failed=(\d+))?(?: skipped=(\d+))?")
 

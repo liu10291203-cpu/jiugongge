@@ -56,6 +56,7 @@ final class GuideActivity { static final String EXTRA_SYMBOL_TAB = "symbol_tab";
 final class Keyboard {
     static boolean night;
     boolean themeChanged(int uiMode) { return night != ((uiMode & 0x30) == 0x20); }
+    void loadLayouts(android.content.SharedPreferences settings) {}
     interface Listener { void key(String action); }
     static Listener dispatch;
     static BackspaceRepeat repeat;
@@ -201,6 +202,11 @@ final class Keyboard {
 public final class ServiceTest {
     static int count;
     static JiugongService ime;
+    static long learningOffset;
+    static void settle() {
+        learningOffset += 601_000;
+        if (android.os.Handler.pending != null) android.os.Handler.pending.run();
+    }
     static void check(boolean ok, String name) {
         if (!ok) throw new AssertionError(name + " (DEL count=" + ime.deletes + ")");
         count++;
@@ -1892,6 +1898,10 @@ public final class ServiceTest {
         testPinnedAndDeferred();
         testPageAndLabels();
         testLiveUpper();
+        start(TYPE_CLASS_TEXT);
+        ime.text.setLength(0);
+        tap("直输/2", "直输/8");
+        check("28".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "布局编辑 中文页独立数字键不进入拼音组合");
         ime.onDestroy();
         check(ime.clipboard.listener == null && android.os.Handler.pending == null, "销毁服务解绑剪贴板和定时器");
         testAutoUpperOff();

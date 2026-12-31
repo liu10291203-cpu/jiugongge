@@ -3,6 +3,7 @@ package app.jiugong.ime;
 import android.content.SharedPreferences;
 
 final class InputSettings {
+    static final String LAYOUT = "keyboard_layout.";
     static final String RESTORE = "restore_pinyin";
     static final String LIMIT = "learning_limit";
     static final Flag UPPER = new Flag("auto_upper", true);
@@ -11,7 +12,7 @@ final class InputSettings {
     static final Flag AUTO_CALCULATE = new Flag("auto_calculate", true);
     static final Flag SOUND = new Flag("key_sound", false);
     static final Size VIBRATION = new Size("key_vibration", 25, 0, 100);
-    static final Flag LEARNING = new Flag(WordFrequency.ENABLED, false);
+    static final Flag LEARNING = new Flag(WordFrequency.ENABLED, true);
     static final Size ROW_HEIGHT = new Size("keyboard_row_height", KeyboardGrid.rowDp(false), 50, 78);
     static final Size CANDIDATE_SIZE = new Size("candidate_size", 22, 16, 30);
     static final Size PROMOTIONS = new Size(LIMIT, 5, 0, 50, false);
@@ -30,6 +31,7 @@ final class InputSettings {
         if (!confirmed) return false;
         SharedPreferences.Editor editor = settings.edit();
         for (Setting setting : ALL) editor.remove(setting.key);
+        for (String name : settings.getAll().keySet()) if (name.startsWith(LAYOUT)) editor.remove(name);
         editor.apply();
         return true;
     }

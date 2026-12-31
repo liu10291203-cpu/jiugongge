@@ -37,21 +37,23 @@ public final class GuideActivity extends Activity {
             "启用与切换\n"
             + "在系统设置中打开「九宫格输入法」，再返回这里切换。\n\n"
             + "词频学习\n"
-            + "默认关闭。仅在本机保存词和次数，中文另存完整拼音和对应的九键数字串。不存句子和上下文。\n"
+            + "默认开启，只存本机。保存词、读音、聚合权重、活跃日和相邻两词的搭配，不保存输入流水。上屏 4 秒未回删或继续输入下一词才计次。\n"
+            + "分段造词 10 分钟内只计一次，草稿 14 天过期。快速删光、重敲同码改选才降权；手动选回可恢复。久不用的学习记录逐渐淡出。\n"
             + "全拼点选非首选词，或将一串全拼分段选完，可学习最多 6 字的词。分段时至少点选一次，末段可用空格，标点带出的末段不算。\n"
             + "在拼音栏按「确认」成功输入 2–32 个小写英文字母就记一次，包括 nihao 和选字后的剩余字母。点选英文词不计次。\n"
             + "直输框和禁止学习的输入框不记录、不显示学习词。关闭后暂停记录和排序，保留已学词。删除后可重新学习。\n"
-            + "在「词频学习」里输入词或拼音查找，清空搜索框可查看全部已学词。\n\n"
+            + "在「学到了什么」按词或拼音查找，删除词也会删除相关搭配。可一键清空全部已学词。\n\n"
             + "学习词靠前数量\n"
             + "中英文默认满 3 次生效，可在「词频学习」里改为 1–10 次，已学词也按新次数判断。\n"
-            + "中文按九键数字串匹配，分词不同也能命中。英文按完整键位匹配，首选不变。按次数从多到少，同次整词优先。\n"
+            + "中文按九键数字串匹配，分词不同也能命中。英文按完整键位匹配。搭配、造词和词频依次竞争前五中的最多三席，按有效权重排序，同次整词优先。\n"
+            + "置顶优先。除误选降权外，只有无原生整词时主动选过 5 次的造词能成为首选。\n"
             + "英文词与中文单字和整词共用名额，默认 5，可填 0–50。填 0 暂停靠前和补入，继续计数。\n\n"
             + "我的词语\n"
             + "输入完整拼音时优先显示，简拼请展开候选查看。只保存你主动添加的词。\n"
             + "音节之间用空格隔开，如 liu a tan。纯汉字词每字一个音节。\n"
             + "拼音留空时，点保存可自动填入，核对或修改读音后再点保存。\n\n"
             + "本机隐私\n"
-            + "离线运行，仅震动权限。默认不记录选词，学习可选、只存本机。";
+            + "离线运行，仅震动权限。学习默认开启，可关闭，只存本机，不保存输入流水。";
     private static final String CLIPBOARD_INFO =
             "在普通文本框里，键盘可见时复制的纯文本都会收录，包括标为敏感的内容。"
             + "打开键盘或剪贴板面板时，会补收系统剪贴板当前的文字。\n"
@@ -73,7 +75,7 @@ public final class GuideActivity extends Activity {
             + "无关联字时，「删错恢复拼音」默认开启。选词后在同一输入框原位置立即按退格恢复拼音，关掉则直接删字。\n"
             + "移动光标、改变选区或无法确认位置 → 无关联字时只做普通退格。\n"
             + "开启词频学习后，一串全拼分段选完也能学整词。至少点选一段，最后可按空格。\n"
-            + "单字和整词达到生效次数后，按相同数字串可靠前，首选不变。例如打 94 显示 yi 时，学过的「字」也可靠前。可在「词频学习」调整生效次数和靠前数量。\n"
+            + "单字和整词达到生效次数后，按相同数字串可靠前。例如打 94 显示 yi 时，学过的「字」也可靠前。可在「词频学习」调整生效次数和靠前数量。\n"
             + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。工具栏图标长按无动作。\n"
             + "打开选择工具 → 点圆盘中心「选择」，用方向键或句首、句尾选字，再点中心保留选区。\n"
             + "打开工具菜单 → 分别清除剪贴板历史和最近符号。\n"
@@ -117,7 +119,7 @@ public final class GuideActivity extends Activity {
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。\n"
             + "上滑退格键删除光标前内容，下滑撤回最近删除。切换输入框或关闭键盘后撤回记录清空。";
-    private static final String VERSION = "版本 0.1.57  ·  58";
+    private static final String VERSION = "版本 0.1.58  ·  59";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), LEXICON("分类词库"),
@@ -781,6 +783,9 @@ public final class GuideActivity extends Activity {
         sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE, null);
         vibrationRow();
         toggle("按键声音", InputSettings.SOUND);
+        TextView layout = button("布局编辑", s.keySurface(), s.accent());
+        layout.setOnClickListener(view -> startActivity(new Intent(this, LayoutEditorActivity.class)));
+        add(layout, 10);
         toggle("句首自动大写", InputSettings.UPPER);
         toggle("删错恢复拼音", InputSettings.RESTORE_PINYIN);
         toggle("删除键上下滑", InputSettings.DELETE_SWIPE);
@@ -792,7 +797,7 @@ public final class GuideActivity extends Activity {
                 Toast.makeText(this, "已恢复默认设置", Toast.LENGTH_SHORT).show();
             }
         };
-        reset.setOnClickListener(view -> show(dialog("恢复全部默认设置，包括9键和数字两列侧边栏符号，保留词语和剪贴板等数据。确定恢复吗？")
+        reset.setOnClickListener(view -> show(dialog("恢复全部默认设置，包括9键和数字两列侧边栏符号及四页键盘布局，保留词语和剪贴板等数据。确定恢复吗？")
                 .setNegativeButton("取消", answer).setPositiveButton("恢复默认", answer)));
         add(reset, 22);
     }
@@ -989,11 +994,12 @@ public final class GuideActivity extends Activity {
         private int index;
 
         LearningPanel() {
-            add(search, 12);
-            toggle("词频学习", InputSettings.LEARNING);
-            add(left("关闭后保留已学词。", SECONDARY_SP, s.muted()), 6);
+            toggle("自动学习总开关", InputSettings.LEARNING);
+            add(left("关闭后不记录、不应用，仍可删除已学内容。", SECONDARY_SP, s.muted()), 6);
             sizeMenu("学习词靠前数量", InputSettings.PROMOTIONS, "填 0 时只计数。");
             sizeMenu("满几次生效", InputSettings.THRESHOLD, null);
+            group("学到了什么");
+            add(search, 12);
             rows = section();
             clear = confirm("清空全部已学词", () -> {
                 data.clear();
@@ -1008,6 +1014,7 @@ public final class GuideActivity extends Activity {
         }
 
         private void refresh() {
+            data.maintain(InputSettings.THRESHOLD.read(settings));
             entries = data.entries();
             showPage(index);
         }
@@ -1015,7 +1022,7 @@ public final class GuideActivity extends Activity {
         private void showPage(int requestedPage) {
             LearnedPage result = new LearnedPage(entries, search.getText().toString(), requestedPage);
             index = result.index;
-            clear.setVisibility(result.rows.isEmpty() ? View.GONE : View.VISIBLE);
+            clear.setVisibility(entries.isEmpty() ? View.GONE : View.VISIBLE);
             if (result.emptyMessage != null) {
                 rows.removeAllViews();
                 note(rows, result.emptyMessage);
@@ -1032,13 +1039,12 @@ public final class GuideActivity extends Activity {
                 rows.addView(nav, MATCH_PARENT, WRAP_CONTENT);
             }
             for (WordFrequency.Entry entry : result.rows) {
-                LinearLayout row = textRow(rows, entry.word + "  ·  " + entry.count + " 次"
-                        + (entry.english() ? "" : "\n" + entry.reading));
+                LinearLayout row = textRow(rows, entry.title(data.day()));
                 action(row, "删除", s.muted(), view -> {
                     int position = rows.indexOfChild(row);
-                    data.delete(entry.key);
+                    List<WordFrequency.Entry> removed = data.delete(entry.key);
                     refresh();
-                    offerUndo(rows, position, "已删除", () -> data.restore(entry), this::refresh);
+                    offerUndo(rows, position, "已删除", () -> data.restore(removed), this::refresh);
                 });
             }
         }

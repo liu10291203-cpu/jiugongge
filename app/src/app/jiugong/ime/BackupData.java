@@ -8,6 +8,7 @@ final class BackupData {
     static final int MAX_ROWS = 10000;
     static final Pattern HASH = Pattern.compile("[a-fA-F0-9]{64}");
     final Map<String, Integer> learned = new TreeMap<>();
+    WordFrequency.Snapshot evolution;
     final Map<String, Object> settings = new TreeMap<>();
     final Map<String, List<String>> pins = new TreeMap<>();
     final List<String> words = new ArrayList<>(), hidden = new ArrayList<>();
@@ -24,9 +25,23 @@ final class BackupData {
     }
 
     boolean same(BackupData other) {
-        return learned.equals(other.learned) && pins.equals(other.pins) && words.equals(other.words)
+        return learned.equals(other.learned) && sameLearning(other) && pins.equals(other.pins) && words.equals(other.words)
                 && hidden.equals(other.hidden) && settings.equals(other.settings) && Objects.equals(phrases, other.phrases)
                 && Objects.equals(clips, other.clips);
+    }
+
+    private boolean sameLearning(BackupData other) {
+        if (evolution == null && other.evolution == null) return true;
+        if (evolution == null) return other.sameLearning(this);
+        WordFrequency.Snapshot expected = other.evolution;
+        if (expected == null) {
+            expected = new WordFrequency.Snapshot(evolution.day, evolution.config);
+            expected.addLegacy(other.learned);
+        }
+        if (expected.day != evolution.day || expected.records.size() != evolution.records.size()) return false;
+        for (WordFrequency.Entry entry : evolution.records.values())
+            if (!entry.same(expected.records.get(entry.key))) return false;
+        return true;
     }
 
     int pinCount() {
@@ -36,7 +51,7 @@ final class BackupData {
     }
 
     String summary() {
-        return "已学词 " + learned.size() + "　常用语 " + (phrases == null ? 0 : phrases.size())
+        return "已学词 " + (evolution == null ? learned.size() : evolution.portable().records.size()) + "　常用语 " + (phrases == null ? 0 : phrases.size())
                 + "\n我的词语 " + words.size() + "　置顶 " + pinCount() + "　隐藏 " + hidden.size()
                 + "\n设置 " + settings.size() + "　剪贴板 " + (clips == null ? "未包含" : clips.size());
     }
@@ -50,6 +65,13 @@ final class BackupData {
     }
 
     void validate(PersonalWords.Readings table) throws IOException {
+        if (evolution != null) {
+            require(evolution.counts().equals(learned), "学习条目与次数");
+            WordFrequency.Config config = evolution.config;
+            require(Objects.equals(settings.getOrDefault(WordFrequency.ENABLED, true), config.enabled)
+                    && Objects.equals(settings.getOrDefault(InputSettings.LIMIT, InputSettings.PROMOTIONS.fallback), config.limit)
+                    && Objects.equals(settings.getOrDefault(InputSettings.THRESHOLD.key, InputSettings.THRESHOLD.fallback), config.minimum), "学习配置");
+        }
         bound(learned.size(), WordFrequency.LIMIT);
         for (Map.Entry<String, Integer> entry : learned.entrySet())
             require(WordFrequency.valid(entry.getKey()) && entry.getValue() > 0, "已学词或次数");
@@ -156,6 +178,31 @@ final class BackupData {
         result.settings.putAll(local.settings);
         plan.kept = local.settings.size();
         incoming.settings.forEach(result.settings::putIfAbsent);
+        if (local.evolution != null || incoming.evolution != null) {
+            int today = local.evolution != null ? local.evolution.day : incoming.evolution.day;
+            WordFrequency.Config config = new WordFrequency.Config((boolean) result.settings.getOrDefault(WordFrequency.ENABLED, true),
+                    (int) result.settings.getOrDefault(InputSettings.LIMIT, InputSettings.PROMOTIONS.fallback),
+                    (int) result.settings.getOrDefault(InputSettings.THRESHOLD.key, InputSettings.THRESHOLD.fallback));
+            result.evolution = new WordFrequency.Snapshot(today, config);
+            Set<String> hiddenWords = new HashSet<>();
+            for (String row : result.hidden) hiddenWords.add(row.substring(0, row.indexOf('\t')));
+            for (BackupData source : Arrays.asList(local, incoming)) {
+                if (source.evolution == null) continue;
+                for (WordFrequency.Entry entry : source.evolution.at(today)) {
+                    if (entry.counted()) {
+                        if (!Objects.equals(result.learned.get(entry.key), entry.count)) continue;
+                    } else if (hiddenWords.contains(entry.word) || hiddenWords.contains(entry.before)
+                            || result.learned.containsKey(entry.key)) continue;
+                    result.evolution.records.merge(entry.key, entry, (first, second) -> {
+                        if (first.draft() != second.draft()) return first.draft() ? second : first;
+                        return first.effective(today) >= second.effective(today) ? first : second;
+                    });
+                }
+            }
+            result.evolution.addLegacy(result.learned);
+            plan.lostWords += result.evolution.trimMerged();
+            result.learned.keySet().retainAll(result.evolution.records.keySet());
+        }
         plan.restored = result.settings.size() - plan.kept;
         if (local.phrases != null || incoming.phrases != null) {
             List<Map.Entry<String, String>> merged = new ArrayList<>(union(local.phrases, incoming.phrases));

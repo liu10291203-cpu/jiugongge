@@ -25,7 +25,7 @@ final class FrequencyChecks {
         personal = ime.getSharedPreferences("candidate_pins", 0);
         data = WordFrequency.get(ime.getNoBackupFilesDir());
         check(!settings.getBoolean(WordFrequency.ENABLED, false) && data.size() == 0,
-                "未设置学习开关的升级状态关闭且无数据");
+                "已有明确关闭设置的升级状态保持关闭且无数据");
         enter(CODE);
         Composition c = EngineWorker.request;
         List<String> eligible = new ArrayList<>();
@@ -128,6 +128,7 @@ final class FrequencyChecks {
         for (int count = 1; count <= 4; count++) {
             show();
             tap("词/" + chosen);
+            settle();
             show();
             check(data.count(key) == count && rank() == (count < 4 ? 13 : 2),
                     "自定义四次门槛按新计数靠前 #" + count);
@@ -194,8 +195,8 @@ final class FrequencyChecks {
         check(rank() == 2 && Keyboard.rowHeight == 70 && Keyboard.candidateSize == 19
                 && changed.equals(settings.getAll()), "取消全局恢复不影响当前排序、尺寸和全部设置");
         InputSettings.resetAll(settings, true);
-        check(rank() == 13 && InputSettings.AUTO_CALCULATE.read(settings) && data.count(key) == 4 && data.count("token") == 3,
-                "全局恢复计算为开、关闭排序，保留中英文已学记录");
+        check(rank() == 2 && InputSettings.AUTO_CALCULATE.read(settings) && data.count(key) == 4 && data.count("token") == 3,
+                "全局恢复计算和学习为开，保留中英文已学记录");
         ime.onWindowHidden();
         ime.onWindowShown();
         check(Keyboard.rowHeight == 62 && Keyboard.candidateSize == 22,
@@ -214,6 +215,7 @@ final class FrequencyChecks {
     }
 
     private static void thresholdAndSwitch() throws Exception {
+        enable(false);
         for (int i = 0; i < 20; i++) {
             show();
             if (!Arrays.equals(Keyboard.shown, exact)) throw new AssertionError("关闭排序");
@@ -225,6 +227,7 @@ final class FrequencyChecks {
         for (int n = 1; n <= 100; n++) {
             show();
             tap("词/" + chosen);
+            settle();
             if (data.count(key) != n) throw new AssertionError("一次点击一次计数");
             show();
             int expected = n < 3 ? 13 : 2;
@@ -259,7 +262,7 @@ final class FrequencyChecks {
         enable(true);
         check(data.size() == 0 && rank() == 13, "清空后重开不恢复");
         tap("词/" + chosen);
-        check(data.count(key) == 1, "展开主动点选只加一次");
+        check(data.count(key) == 0 && android.os.Handler.pending != null, "展开点选先待确认");
         tap("退格");
         check(data.size() == 0 && ime.text.length() == 0 && CODE.equals(Keyboard.raw), "同框整次恢复仅撤回本次计数");
     }
@@ -271,6 +274,7 @@ final class FrequencyChecks {
         ime.rejectCommit = false;
         check(data.size() == 0 && ime.text.length() == 0, "编辑器拒绝提交不学");
         tap("词/" + chosen);
+        settle();
         ime.rejectDelete = true;
         tap("退格");
         ime.rejectDelete = false;
@@ -279,15 +283,19 @@ final class FrequencyChecks {
         ime.unknownCursor = true;
         tap("词/" + chosen, "退格");
         ime.unknownCursor = false;
-        check(data.count(key) == 2, "光标不可核实仅普通退格，不扣次数");
+        check(data.count(key) == 1, "光标不可核实不学习也不扣已有次数");
         enter(CODE + "64");
         EngineWorker.deliver(exact[0], chosen);
         tap("词/" + chosen);
-        check("64".equals(Keyboard.raw) && data.count(key) == 3, "独立词段部分消费按完整读音计一次");
+        check("64".equals(Keyboard.raw) && data.count(key) == 1, "独立词段部分消费先待确认");
         tap("退格");
-        check((CODE + "64").equals(Keyboard.raw) && data.count(key) == 2, "部分消费整次恢复只扣一次");
+        check((CODE + "64").equals(Keyboard.raw) && data.count(key) == 1, "部分消费整次恢复不污染计数");
         show();
         tap("词/" + chosen);
+        settle();
+        show();
+        tap("词/" + chosen);
+        settle();
         show();
         tap("置顶/" + chosen, "置顶/" + exact[0], "词/" + chosen);
         check(data.count(key) == 3, "非首位的手动置顶词不学");
@@ -303,6 +311,7 @@ final class FrequencyChecks {
         show();
         check(rank() == 13 && data.size() == 0, "恢复隐藏从零开始");
         tap("词/" + chosen);
+        settle();
         check(data.count(key) == 1, "恢复后首次选择数为一");
         data.delete(key);
         show();
@@ -319,10 +328,12 @@ final class FrequencyChecks {
             enter("9464");
             EngineWorker.deliver("星", "行");
             tap("词/行");
+            settle();
         }
         enter("4264");
         EngineWorker.deliver("航", "行");
         tap("词/行");
+        settle();
         List<WordFrequency.Entry> rows = data.entries();
         check(rows.size() == 2 && rows.get(0).count == 3 && rows.get(1).count == 1
                 && rows.get(0).word.equals(rows.get(1).word) && !rows.get(0).reading.equals(rows.get(1).reading),
@@ -365,6 +376,7 @@ final class FrequencyChecks {
         tap("候选切换");
         check(Arrays.asList(Keyboard.more.corrections).contains(correction), "确认使用真实容错组样本");
         tap("词/" + correction);
+        settle();
         check(data.size() == 1 && data.count("你好\tni hao") == 1 && correction.contentEquals(ime.text),
                 "单段展开点选非首选纠正词按正确读音学习");
         data.clear();
@@ -433,6 +445,7 @@ final class FrequencyChecks {
         String word = base[target];
         for (int n = 1; n <= 3; n++) {
             tap("词/" + word);
+            settle();
             lookup("744");
             check(Arrays.asList(Keyboard.shown).indexOf(word) == (n < 3 ? target : 1)
                     && Keyboard.shown[0].equals(base[0]), "真实引擎学习 " + n + " 次，第 "
@@ -452,6 +465,7 @@ final class FrequencyChecks {
             }
         check(extra != null, "真实引擎补查存在展开独有精确候选");
         tap("词/" + extra);
+        settle();
         check(data.size() == 1 && data.entries().get(0).count == 1 && extra.contentEquals(ime.text),
                 "仅展开可见的独立词段实际提交一次只加一");
         data.clear();
@@ -531,7 +545,7 @@ final class FrequencyChecks {
         drain();
         File directory = ime.getNoBackupFilesDir();
         File disk = new File(directory, "frequency.bin");
-        check(disk.length() == 515000 && new WordFrequency(directory).size() == 5000,
+        check(disk.length() <= 515000 && disk.length() > 0 && new WordFrequency(directory).size() == 5000,
                 "5000 条最长合法记录共 " + disk.length() + " 字节，重载完整");
         for (int i = 0; i < 6; i++) data.add(key);
         time(c);

@@ -55,6 +55,7 @@ final class Build064Checks {
                     .anyMatch(hit -> hit.word.equals("了没") && hit.first.equals("le") && hit.end == 5),
                     "真实同码展开补查 ke'mei → le mei #" + count);
             choose("了没");
+            settle();
             check("完成了没".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.count(WHOLE) == count
                     && data.count(TAIL) == count && data.count("完成了没\twan cheng ke mei") == 0
                     && data.count("了没\tke mei") == 0, "录屏分段后只按 le mei 学习末段和整词 #" + count);
@@ -70,6 +71,7 @@ final class Build064Checks {
         EngineWorker.deliver("完成可没", "完成");
         check("完成了没".equals(Keyboard.shown[1]), "录屏整词按同一数字串跨切分靠前");
         choose("完成了没");
+        settle();
         check("完成了没".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.count(WHOLE) == 4,
                 "跨切分点选消费整串并沿用原正确读音");
         lookup("92624'36453634");
@@ -84,6 +86,7 @@ final class Build064Checks {
             check(Arrays.asList(Keyboard.more.corrections).contains("你好") && !"你好".equals(Keyboard.shown[0]),
                     "真实整串一处错键，展开末段为非首选纠正词 #" + count);
             choose("你好");
+            settle();
             check("完成你好".contentEquals(ime.text) && data.count("完成你好\twan cheng ni hao") == count
                     && data.count("你好\tni hao") == count && data.size() == 3,
                     "真实错键分段按纠正后的完整读音计数 #" + count);
@@ -110,8 +113,8 @@ final class Build064Checks {
         expand();
         check(Arrays.asList(Keyboard.more.corrections).contains("了没"), "受控试码 52634 → 53634 命中纠正组「了没」");
         choose("了没");
-        check("完成了没".contentEquals(ime.text) && data.count(WHOLE) == 1 && data.count(TAIL) == 1
-                && data.size() == 2, "纠正组合读音与整词同时写入，不另记错拼");
+        check("完成了没".contentEquals(ime.text) && data.size() == 0 && android.os.Handler.pending != null,
+                "纠正组合读音与整词同时待确认，不另记错拼");
         tap("退格");
         check(data.size() == 0 && "完成".contentEquals(ime.text), "退格恢复同时撤销纠正末段和整词");
         enter("6446");
@@ -123,15 +126,15 @@ final class Build064Checks {
 
     private static void digitKeys() {
         String first = "长按\tchang an", second = "长安\tchang an";
-        for (int count = 0; count < 3; count++) data.add(first, second);
+        for (int count = 0; count < 3; count++) { data.add(first); data.add(second); }
         data.add(second);
         enter("2426'426'");
         EngineWorker.deliver("常", "厂");
         check(Arrays.asList(Keyboard.shown).equals(Arrays.asList("常", "长安", "长按", "厂")),
                 "同串两词分别按次数靠前，不覆盖、不抢首选");
         choose("长按");
-        check(data.count(first) == 4 && data.count(second) == 4 && Keyboard.raw.isEmpty(),
-                "带内部分词和尾分词的同串词只增加所点的一条");
+        check(data.count(first) == 3 && data.count(second) == 4 && Keyboard.raw.isEmpty()
+                && android.os.Handler.pending != null, "跨切分选词先待确认");
         tap("退格");
         check("2426'426'".equals(Keyboard.raw) && data.count(first) == 3 && data.count(second) == 4,
                 "跨切分撤销还原物理按键及分词，只回退所选词");
@@ -153,6 +156,7 @@ final class Build064Checks {
         enter("9'4'64");
         EngineWorker.deliver("一", "以");
         choose("字");
+        settle();
         check("字".contentEquals(ime.text) && "64".equals(Keyboard.raw) && data.count("字\tzi") == 4,
                 "单字数字前缀越过内部和紧随的分词符，不多吃余码");
         enter("9464");
@@ -182,14 +186,10 @@ final class Build064Checks {
                 "旧拼音文件未重写就能按异切分数字串命中两个同码词");
         legacy.add(WHOLE);
         FrequencyChecks.drain();
-        Map<String, Integer> stored = new HashMap<>();
-        try (DataInputStream stream = new DataInputStream(Files.newInputStream(file))) {
-            while (stream.available() > 0) stored.put(stream.readUTF(), stream.readInt());
-        }
-        check(stored.size() == 3 && Integer.valueOf(10).equals(stored.get(WHOLE + "\t9262436453634"))
-                && Integer.valueOf(4).equals(stored.get(other + "\t9262436453634")) && stored.get("token") == 7,
-                "首次正常写回持久化词、正确拼音和数字串，旧次数累加且英文格式不变");
         WordFrequency reopened = new WordFrequency(directory.toFile());
+        check(reopened.size() == 3 && reopened.count(WHOLE) == 10 && reopened.count(other) == 4
+                && reopened.count("token") == 7 && reopened.entries().stream().filter(entry -> entry.digits.equals("9262436453634")).count() == 2,
+                "新版按词音恢复九键码，保留旧计数和英文词");
         FrequencyRanking restored = new FrequencyRanking(reopened, EngineWorker.request, null,
                 Collections.emptyList(), base, Collections.emptySet(), 1);
         check(Arrays.equals(restored.folded(), new String[]{"完成", "完成了没", "万"}),

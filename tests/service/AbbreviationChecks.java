@@ -113,6 +113,8 @@ final class AbbreviationChecks {
                 && Keyboard.suggestions.length == 0, "点选不写词频或使用记录，清空前文且无联想");
         fresh("3", "6");
         Keyboard.chooseAbbreviation.accept(Keyboard.abbreviations.get(0));
+        check(android.os.Handler.pending == null, "缩写上屏不创建自动进化延迟确认");
+        settle();
         check("sample".contentEquals(ime.text) && learned.count("sample") == 0,
                 "开启学习时，符合英文学习规则的缩写正文也不写词频");
         fresh("3", "9", "长按/9");

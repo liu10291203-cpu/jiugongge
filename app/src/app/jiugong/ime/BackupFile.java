@@ -11,7 +11,8 @@ import javax.crypto.spec.*;
 import static app.jiugong.ime.BackupData.*;
 
 final class BackupFile {
-    static final int VERSION = 3, MAX_FILE = 10 * 1024 * 1024, WITHOUT_CLIPS = 4 * 1024 * 1024;
+    static final int VERSION = 4, MAX_FILE = 10 * 1024 * 1024, WITHOUT_CLIPS = 4 * 1024 * 1024;
+    private static final int MAX_LEARNING = 1024 * 1024;
     private static final int MAGIC = 0x4a47424b, ROUNDS = 210000, SHA_SIZE = 32;
     private static final int STRING = 1, INTEGER = 2, BOOLEAN = 3;
     private static final String BROKEN = "文件已损坏或不完整";
@@ -44,9 +45,9 @@ final class BackupFile {
             file.readFully(encoded);
         }
 
-        Header(boolean lock, long timestamp, String version, boolean abbreviations) throws IOException {
+        Header(boolean lock, long timestamp, String version, boolean abbreviations, boolean evolution) throws IOException {
             formatVersion = VERSION;
-            minReaderVersion = abbreviations ? 3 : 1;
+            minReaderVersion = evolution ? 4 : abbreviations ? 3 : 1;
             time = timestamp;
             locked = lock;
             app = version;
@@ -146,12 +147,22 @@ final class BackupFile {
         write(new OutputStream() {
             @Override public void write(int value) { }
             @Override public void write(byte[] bytes, int start, int length) { }
-        }, data, null, 1L, version);
+        }, data, null, 1L, version, true);
     }
 
     static void write(OutputStream destination, BackupData data, char[] password, long time, String version) throws IOException {
+        write(destination, data, password, time, version, false);
+    }
+
+    static void writeJournal(OutputStream destination, BackupData data, String version) throws IOException {
+        write(destination, data, null, System.currentTimeMillis(), version, true);
+    }
+
+    private static void write(OutputStream destination, BackupData data, char[] password, long time, String version, boolean journal) throws IOException {
         boolean abbreviations = data.phrases != null && data.phrases.stream().anyMatch(item -> !item.getValue().isEmpty());
-        Header header = new Header(password != null && password.length > 0, time, version, abbreviations);
+        WordFrequency.Snapshot learning = data.evolution;
+        if (learning != null && !journal) learning = learning.portable();
+        Header header = new Header(password != null && password.length > 0, time, version, abbreviations, learning != null);
         MessageDigest digest = sha();
         DigestOutputStream checked = new DigestOutputStream(destination, digest);
         checked.write(header.encoded);
@@ -172,7 +183,14 @@ final class BackupFile {
             };
             DataOutputStream body = new DataOutputStream(new BufferedOutputStream(sink));
             body.writeBoolean(data.clips != null);
-            section(body, "learned", data.learned);
+            section(body, "learned", learning == null ? data.learned : learning.counts());
+            if (learning != null) {
+                byte[] bytes = learning.encode();
+                bound(bytes.length, MAX_LEARNING);
+                body.writeUTF("evolution");
+                body.writeInt(bytes.length);
+                body.write(bytes);
+            }
             section(body, "settings", data.settings);
             rows(body, "words", data.words);
             rows(body, "hidden", data.hidden);
@@ -218,12 +236,20 @@ final class BackupFile {
     }
 
     static BackupData read(File source, char[] password, PersonalWords.Readings table) throws IOException {
+        return read(source, password, table, false);
+    }
+
+    static BackupData readJournal(File source, PersonalWords.Readings table) throws IOException {
+        return read(source, null, table, true);
+    }
+
+    private static BackupData read(File source, char[] password, PersonalWords.Readings table, boolean journal) throws IOException {
         Header header = inspect(source);
         long length = source.length() - header.encoded.length - SHA_SIZE;
         File plain = null;
         try (FileInputStream stream = new FileInputStream(source)) {
             stream.getChannel().position(header.encoded.length);
-            if (!header.locked) return parse(stream, length, source.length(), table);
+            if (!header.locked) return parse(stream, length, source.length(), table, journal);
             Cipher cipher = header.cipher(Cipher.DECRYPT_MODE, password);
             plain = File.createTempFile("unlock-", ".tmp", source.getParentFile());
             try (FileOutputStream output = new FileOutputStream(plain); FileInputStream input = new FileInputStream(plain)) {
@@ -237,7 +263,7 @@ final class BackupFile {
                     length -= size;
                 }
                 output.write(cipher.doFinal());
-                return parse(input, output.getChannel().size(), source.length(), table);
+                return parse(input, output.getChannel().size(), source.length(), table, journal);
             }
         } catch (BadPaddingException wrong) { throw new IOException("口令错误请重试"); }
         catch (GeneralSecurityException error) { throw new IOException("无法解锁", error); }
@@ -265,7 +291,7 @@ final class BackupFile {
         return value;
     }
 
-    private static BackupData parse(InputStream stream, long length, long fileSize, PersonalWords.Readings table) throws IOException {
+    private static BackupData parse(InputStream stream, long length, long fileSize, PersonalWords.Readings table, boolean journal) throws IOException {
         DataInputStream input = new DataInputStream(new BufferedInputStream(stream));
         long trailing = input.available() - length;
         boolean withClips = flag(input);
@@ -279,6 +305,14 @@ final class BackupFile {
             require(seen.add(section), "重复分区");
             bound(seen.size(), 64);
             int count = input.readInt();
+            if (section.equals("evolution")) {
+                bound(count, MAX_LEARNING);
+                byte[] bytes = new byte[count];
+                input.readFully(bytes);
+                try { data.evolution = WordFrequency.Snapshot.decode(bytes, journal); }
+                catch (IOException invalid) { throw new IOException("学习数据无效", invalid); }
+                continue;
+            }
             bound(count, MAX_ROWS);
             switch (section) {
                 case "learned": bound(count, WordFrequency.LIMIT); break;
@@ -322,6 +356,12 @@ final class BackupFile {
         }
         require(input.available() == trailing && (data.clips != null) == withClips && seen.contains("learned")
                 && seen.contains("words") && seen.contains("hidden") && seen.contains("pins") && seen.contains("settings"), "备份结构");
+        if (data.evolution != null) {
+            WordFrequency.Config config = data.evolution.config;
+            if (!config.enabled) data.settings.putIfAbsent(WordFrequency.ENABLED, false);
+            if (config.limit != InputSettings.PROMOTIONS.fallback) data.settings.putIfAbsent(InputSettings.LIMIT, config.limit);
+            if (config.minimum != InputSettings.THRESHOLD.fallback) data.settings.putIfAbsent(InputSettings.THRESHOLD.key, config.minimum);
+        }
         data.validate(table);
         return data;
     }

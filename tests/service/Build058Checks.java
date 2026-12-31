@@ -36,6 +36,7 @@ final class Build058Checks {
     private static void confirm(String expected, String name) {
         int actions = ime.editorActions, enters = ime.enters, queries = EngineWorker.queries;
         tap("回车");
+        settle();
         check(expected.contentEquals(ime.text) && ime.editorActions == actions && ime.enters == enters
                 && queries == EngineWorker.queries && EngineWorker.pending == null
                 && Keyboard.raw.isEmpty() && Keyboard.display.isEmpty() && Keyboard.locks == 0
@@ -121,7 +122,7 @@ final class Build058Checks {
     private static void remaining(WordFrequency data) {
         lookup("64426");
         tap("词/米");
-        check("426".equals(Keyboard.raw) && data.count("米\tmi") == 1, "点选非首选米按原规则记一次");
+        check("426".equals(Keyboard.raw) && data.count("米\tmi") == 0, "点选非首选米先待确认");
         tap("退格");
         check(ime.text.length() == 0 && "64426".equals(Keyboard.raw) && data.size() == 0,
                 "选字后退格还原整串及原词频");
@@ -129,6 +130,7 @@ final class Build058Checks {
         tap("词/米", "退格", "退格", "6");
         finishLookup();
         tap("词/米");
+        settle();
         finishLookup();
         confirm("米hao", "退格重输再选汉字，回车只取未消费的 hao");
         tap("退格");

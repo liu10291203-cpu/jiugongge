@@ -30,11 +30,7 @@ final class CorrectionServiceChecks {
         }
     }
 
-    static void run(String root) throws Exception {
-        ime = new JiugongService();
-        ime.onCreate();
-        ime.onCreateInputView();
-        if (!Rime.open(root, true)) throw new AssertionError("真实服务测试引擎启动失败");
+    private static void frozenCandidates(String mode) throws Exception {
         int cases = 0;
         List<String> frozen = Files.readAllLines(Path.of("tests/candidates-0.1.50.sha256"));
         java.security.MessageDigest baseline = java.security.MessageDigest.getInstance("SHA-256");
@@ -54,7 +50,7 @@ final class CorrectionServiceChecks {
                     && Keyboard.expandedWords.get(0).equals(Keyboard.shown[0])
                     && Keyboard.expandedItems.stream().map(CandidatePanel.Item::action).distinct().count()
                     == Keyboard.expandedItems.size(),
-                    "关闭学习逐条对照 0.1.50 折叠和原分组，展开首选、限量与消费去重 #" + (cases + 1));
+                    mode + "逐条对照 0.1.50 折叠和原分组，展开首选、限量与消费去重 #" + (cases + 1));
             baseline.update((folded + "\n" + Keyboard.more.groups + "\n")
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8));
             tap("候选切换");
@@ -62,10 +58,20 @@ final class CorrectionServiceChecks {
             if (!fields[1].contentEquals(ime.text)) throw new AssertionError(fields[0]);
             cases++;
         }
-        check(cases == 254, "全 254 条打对样本真实候选与空格上屏逐条符合 0.1.34 首选");
+        check(cases == 254, mode + "全 254 条打对样本真实候选与空格上屏逐条符合 0.1.34 首选");
         check(HexFormat.of().formatHex(baseline.digest())
                 .equals("3e5847e6c030caccf0d0552d004dca8a2e7333c966e170c1de68ea3cdd473f44"),
-                "全 254 条短串折叠及展开各组完整候选与 0.1.50 成语词库顺序一致");
+                mode + "全 254 条短串折叠及展开各组完整候选与 0.1.50 成语词库顺序一致");
+    }
+
+    static void run(String root) throws Exception {
+        ime = new JiugongService(() -> System.currentTimeMillis() + learningOffset);
+        ime.onCreate();
+        ime.onCreateInputView();
+        if (!Rime.open(root, true)) throw new AssertionError("真实服务测试引擎启动失败");
+        frozenCandidates("默认开启空学习库");
+        InputSettings.LEARNING.save(ime.getSharedPreferences("settings", 0), false);
+        frozenCandidates("关闭学习");
 
         for (String row : new String[]{
                 "746946 拼音 拼音", "64426 你好 你好", "9426924 现在 现在",
@@ -138,6 +144,8 @@ final class CorrectionServiceChecks {
         Build056Checks.run();
         PersonalWordChecks.run();
         LongInputChecks.run();
+        ime.onDestroy();
+        check(android.os.Handler.pending == null, "切换服务实例前销毁旧实例并取消待确认学习");
         Build061Checks.run();
         Rime.closeSession();
         ime.onDestroy();

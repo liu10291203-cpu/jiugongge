@@ -41,7 +41,9 @@ final class BackupStore {
 
     private BackupData readSnapshot(boolean includeClips) throws IOException {
         BackupData data = new BackupData();
-        for (WordFrequency.Entry row : frequency.entries()) data.learned.put(row.key, row.count);
+        data.evolution = frequency.snapshot(InputSettings.LEARNING.read(settings), InputSettings.limit(settings),
+                InputSettings.THRESHOLD.read(settings));
+        data.learned.putAll(data.evolution.counts());
         candidates.getAll().forEach((key, value) -> {
             if (PersonalWords.WORDS.equals(key)) data.words.addAll(lines(value));
             else if (PersonalWords.HIDDEN.equals(key)) data.hidden.addAll(lines(value));
@@ -68,7 +70,7 @@ final class BackupStore {
 
     boolean hasUndo() { return undo.isFile(); }
     boolean needsRecovery() { return journal.isFile() || undoJournal.isFile(); }
-    BackupData previous(PersonalWords.Readings table) throws IOException { return BackupFile.read(undo, null, table); }
+    BackupData previous(PersonalWords.Readings table) throws IOException { return BackupFile.readJournal(undo, table); }
 
     void validateTarget(BackupData target, PersonalWords.Readings table) throws IOException {
         target.validate(table);
@@ -82,14 +84,14 @@ final class BackupStore {
         stage.delete();
         FileOutputStream stream = stage.startWrite();
         try {
-            BackupFile.write(stream, before, null, System.currentTimeMillis(), version);
+            BackupFile.writeJournal(stream, before, version);
             stream.getFD().sync();
             stage.finishWrite(stream);
         } catch (IOException | RuntimeException error) {
             stage.failWrite(stream);
             throw error;
         }
-        if (!BackupFile.read(stage.getBaseFile(), null, table).same(before)) throw new IOException("导入前快照校验失败");
+        if (!BackupFile.readJournal(stage.getBaseFile(), table).same(before)) throw new IOException("导入前快照校验失败");
     }
 
     void commit(BackupData before, BackupData target, boolean reverting) throws IOException {
@@ -116,9 +118,9 @@ final class BackupStore {
 
     void recover(PersonalWords.Readings table) throws IOException {
         stage.delete();
-        if (journal.isFile()) rollback(BackupFile.read(journal, null, table), journal);
+        if (journal.isFile()) rollback(BackupFile.readJournal(journal, table), journal);
         if (undoJournal.isFile()) {
-            if (hasUndo()) rollback(BackupFile.read(undoJournal, null, table), undoJournal);
+            if (hasUndo()) rollback(BackupFile.readJournal(undoJournal, table), undoJournal);
             else if (!undoJournal.delete()) throw new IOException("无法清除撤销日志");
         }
     }
@@ -130,7 +132,8 @@ final class BackupStore {
     }
 
     private void install(BackupData data) throws IOException {
-        frequency.replaceSync(data.learned);
+        if (data.evolution == null) frequency.replaceSync(data.learned);
+        else frequency.replaceSync(data.evolution);
         SharedPreferences.Editor pins = candidates.edit();
         for (String key : candidates.getAll().keySet())
             if (BackupData.HASH.matcher(key).matches() || key.equals(PersonalWords.WORDS) || key.equals(PersonalWords.HIDDEN)) pins.remove(key);

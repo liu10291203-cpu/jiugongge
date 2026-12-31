@@ -2,6 +2,7 @@ package app.jiugong.ime;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Canvas;
@@ -72,6 +73,10 @@ final class Keyboard {
     private String symbolCategory = "默认";
     private String[] sideSymbols;
     private List<String> recentSymbols = Collections.emptyList();
+    private KeyLayout layouts;
+    private final Map<TextView, Runnable> editedEnter = new LinkedHashMap<>();
+    private final Map<TextView, View> editedRetype = new LinkedHashMap<>();
+    private boolean directStrip;
 
     Keyboard(Context context, Listener listener, CandidateBox candidateBox) {
         this.listener = listener;
@@ -97,6 +102,8 @@ final class Keyboard {
                 } else if (selection != null && action == MotionEvent.ACTION_UP) {
                     choice = selection.finish(fingerX, fingerY);
                     if (choice != null) feedback.press(FX_KEYPRESS_STANDARD);
+                    if (directStrip && choice != null && choice.startsWith("英文长按/"))
+                        choice = "直输/" + choice.substring(5);
                     closeStrip();
                 }
                 boolean handled = super.dispatchTouchEvent(event);
@@ -292,17 +299,18 @@ final class Keyboard {
         activeDelete = null;
         back.removeCallbacks(back.hold);
         back.swipe.cancel();
-        back.setPressed(false);
+        back.target.setPressed(false);
         back.invalidate();
         repeat.stop();
     }
 
     private final class DeleteKey extends ImageView {
+        private View target = this;
         final DeleteSwipe swipe = new DeleteSwipe(ViewConfiguration.get(s.context).getScaledTouchSlop(),
                 s.dp(24), s.dp(8));
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Runnable hold = () -> {
-            if (activeDelete == this && singleTouch && isShown() && swipe.longPress()) performLongClick();
+            if (activeDelete == this && singleTouch && isShown() && swipe.longPress()) target.performLongClick();
         };
 
         DeleteKey() {
@@ -335,22 +343,24 @@ final class Keyboard {
             }
         }
 
-        boolean touch(MotionEvent event) {
+        boolean touch(View button, MotionEvent event) {
             float touchX = event.getX(), touchY = event.getY();
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 cancelDelete();
                 dismissDeleteHint();
-                if (!singleTouch || !swipe.start(touchX, touchY, getWidth(), getHeight())) return true;
+                target = button;
+                if (!singleTouch || !swipe.start(touchX, touchY, target.getWidth(), target.getHeight(),
+                        LayoutBoard.bindDeleteArea(target, swipe))) return true;
                 activeDelete = this;
-                getParent().requestDisallowInterceptTouchEvent(true);
-                repeat.down(this);
-                setPressed(true);
+                target.getParent().requestDisallowInterceptTouchEvent(true);
+                repeat.down(target);
+                target.setPressed(true);
                 postDelayed(hold, ViewConfiguration.getLongPressTimeout());
             } else if (activeDelete == this) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_MOVE:
                         if (swipe.repeating()) {
-                            if (!repeat.move(this, touchX, touchY, getWidth(), getHeight())) cancelDelete();
+                            if (!repeat.move(target, touchX, touchY, target.getWidth(), target.getHeight())) cancelDelete();
                         } else {
                             swipe.move(touchX, touchY);
                             if (!swipe.face().isEmpty()) removeCallbacks(hold);
@@ -360,7 +370,7 @@ final class Keyboard {
                     case MotionEvent.ACTION_UP:
                         String action = swipe.finish(touchX, touchY);
                         cancelDelete();
-                        if ("退格".equals(action)) performClick();
+                        if ("退格".equals(action)) target.performClick();
                         else if (action != null) listener.key(action);
                         break;
                     case MotionEvent.ACTION_POINTER_DOWN:
@@ -389,7 +399,7 @@ final class Keyboard {
         back.setOnFocusChangeListener((v, focused) -> {
             if (!focused) {
                 v.cancelLongPress();
-                if (v == activeDelete) cancelDelete();
+                if (LayoutBoard.anchor(v) == activeDelete) cancelDelete();
                 repeat.stop();
             }
         });
@@ -398,7 +408,7 @@ final class Keyboard {
             return true;
         });
         bindPress(back, keyEffect(action), (v, event) -> {
-            if (deleteSwipe && "退格".equals(action)) return ((DeleteKey) v).touch(event);
+            if (deleteSwipe && "退格".equals(action)) return ((DeleteKey) LayoutBoard.anchor(v)).touch(v, event);
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     repeat.down(v);
@@ -440,6 +450,7 @@ final class Keyboard {
         });
         key.setOnLongClickListener(v -> {
             if (!touching || !singleTouch || !v.isShown()) return true;
+            v = LayoutBoard.anchor(v);
             android.graphics.Rect bounds = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
             view.offsetDescendantRectToMyCoords(v, bounds);
             int bottom = bounds.top - s.dp(2);
@@ -915,6 +926,18 @@ final class Keyboard {
         retype = null;
         pinyinEnter = null;
         refitEnter = null;
+        editedEnter.clear();
+        editedRetype.clear();
+        directStrip = false;
+        if (layouts != null) {
+            String id = mode == Mode.PINYIN ? LayoutGrid.ZH : mode == Mode.LETTERS ? LayoutGrid.EN
+                    : mode == Mode.NUMBERS ? LayoutGrid.NUM : LayoutGrid.SYM;
+            KeyLayout.Page custom = layouts.custom(id);
+            if (custom != null) {
+                customLayout(custom, chinese, upper, shiftLocked, phone);
+                return;
+            }
+        }
         if (mode == Mode.PINYIN) pinyinLayout();
         else if (mode == Mode.NUMBERS) numbersLayout(phone);
         else if (mode == Mode.LETTERS) lettersLayout(chinese, upper, shiftLocked);
@@ -923,10 +946,155 @@ final class Keyboard {
 
     void setEnterLabel(String label) {
         enterLabel = label == null || label.isEmpty() ? "回车" : label;
+        for (Map.Entry<TextView, Runnable> item : editedEnter.entrySet()) {
+            if (enterLabel.contentEquals(item.getKey().getText())) continue;
+            item.getKey().setText(enterLabel);
+            item.getValue().run();
+        }
         if (pinyinEnter != null && !enterLabel.contentEquals(pinyinEnter.getText())) {
             pinyinEnter.setText(enterLabel);
             if (refitEnter != null) refitEnter.run();
         }
+    }
+
+    void loadLayouts(SharedPreferences settings) { layouts = LayoutStore.read(settings); }
+
+    void preview(KeyLayout draft, String id, SharedPreferences settings) {
+        layouts = draft;
+        view.setOnApplyWindowInsetsListener(null);
+        view.setPadding(0, 0, 0, 0);
+        updateSizes(InputSettings.ROW_HEIGHT.read(settings), InputSettings.CANDIDATE_SIZE.read(settings));
+        Mode mode = LayoutGrid.ZH.equals(id) ? Mode.PINYIN : LayoutGrid.EN.equals(id) ? Mode.LETTERS
+                : LayoutGrid.NUM.equals(id) ? Mode.NUMBERS : Mode.SYMBOLS;
+        SymbolColumn column = mode == Mode.NUMBERS ? InputSettings.NUMBER_SYMBOLS : InputSettings.CHINESE_SYMBOLS;
+        layout(mode, true, false, false, column.read(settings), "默认", Collections.emptyList(), false);
+        if (mode == Mode.PINYIN) side.showPunctuation();
+        if (retype != null) retype.setTextColor(s.muted());
+        updateRetype(false);
+    }
+
+    LayoutGeometry previewGeometry(String id) {
+        return new LayoutGeometry(id, pad.getWidth() - pad.getPaddingLeft() - pad.getPaddingRight(), height,
+                s.context.getResources().getDisplayMetrics().density);
+    }
+
+    private void updateRetype(boolean enabled) {
+        for (Map.Entry<TextView, View> entry : editedRetype.entrySet()) {
+            entry.getKey().setTextColor(enabled ? s.ink() : s.muted());
+            entry.getValue().setEnabled(enabled);
+            entry.getValue().setClickable(enabled);
+        }
+    }
+
+    private void customLayout(KeyLayout.Page page, boolean chinese, boolean upper, boolean locked, boolean phone) {
+        boolean symbols = LayoutGrid.SYM.equals(page.id);
+        directStrip = !LayoutGrid.EN.equals(page.id);
+        if (symbols && !"默认".equals(symbolCategory)) {
+            symbolsLayout();
+            LinearLayout categories = (LinearLayout) pad.getChildAt(1);
+            HorizontalScrollView scroll = (HorizontalScrollView) categories.getChildAt(0);
+            LinearLayout strip = (LinearLayout) scroll.getChildAt(0);
+            TextView home = label(strip, "默认", 13, s.ink(), "符号分类/默认", Gravity.CENTER_VERTICAL);
+            strip.removeView(home);
+            strip.addView(home, 1);
+            return;
+        }
+        LayoutBoard board = new LayoutBoard(s, page, height);
+        pad.addView(board, MATCH_PARENT, height * (symbols ? 3 : 4));
+        if (LayoutGrid.ZH.equals(page.id) || LayoutGrid.NUM.equals(page.id)) {
+            SideColumn column = new SideColumn(false);
+            board.place(0, column.scroll, s.alt());
+            if (LayoutGrid.ZH.equals(page.id)) side = column;
+            else column.showNumbers(phone);
+        }
+        for (int cell = 0; cell < page.keys.length; cell++) {
+            if (LayoutGrid.locked(page.id, cell) || page.group(cell).get(0) != cell) continue;
+            customKey(board, page, cell, chinese, upper, locked);
+        }
+        if (symbols) {
+            LinearLayout categories = strip(row(pad, height));
+            for (String category : SymbolLayout.categories())
+                label(categories, category, 13, s.ink(), "返回".equals(category) ? "符号返回" : "符号分类/" + category,
+                        Gravity.CENTER_VERTICAL);
+        }
+    }
+
+    private void customKey(LayoutBoard board, KeyLayout.Page page, int cell, boolean chinese, boolean upper, boolean locked) {
+        String key = page.keys[cell], text = LayoutGrid.label(key), action = key, choices = null;
+        boolean english = LayoutGrid.EN.equals(page.id), pinyin = LayoutGrid.ZH.equals(page.id);
+        int function = english ? s.englishFunction() : s.alt();
+        int color = s.keySurface();
+        View face;
+        if ("退格".equals(key)) {
+            face = eraseKey();
+            color = function;
+        } else if ("大写".equals(key)) {
+            face = shiftKey(upper, locked);
+            color = function;
+        } else if ("空格".equals(key)) {
+            face = fitted("空格", KeyboardGrid.LABEL_SP, s.ink());
+        } else if ("分词".equals(key) || key.startsWith("组:")) {
+            int digit = Arrays.asList(LayoutGrid.NINE).indexOf(key) + 1;
+            FrameLayout nine = new FrameLayout(s.context);
+            keyFace(nine, text, wide ? 14 : 18, Integer.toString(digit));
+            nine.setContentDescription(digit + " " + text);
+            if (digit != 1) {
+                action = Integer.toString(digit);
+                choices = SelectionStrip.nine((char) ('0' + digit));
+            }
+            face = nine;
+        } else if (key.startsWith("字母:")) {
+            FrameLayout letter = new FrameLayout(s.context);
+            if (english && upper) text = text.toUpperCase(Locale.ROOT);
+            String hint = LayoutGrid.HOLDS.get(key);
+            keyFace(letter, text, wide ? 16 : 20, hint);
+            choices = SelectionStrip.english(text, hint);
+            action = english ? text : "直输/" + text;
+            face = letter;
+        } else if (key.startsWith("数:") || key.startsWith("标点:")) {
+            if (key.startsWith("数:")) action = pinyin ? "直输/" + text : text;
+            else action = LayoutGrid.SYM.equals(page.id) ? "符号/" + text : KeyboardGrid.markAction(text);
+            face = fitted(text, text.length() > 2 ? 14 : 21, s.ink());
+        } else if ((pinyin && key.equals("英文")) || (english && key.equals("中文"))) {
+            face = customLanguage(pinyin, chinese);
+            if (english) color = function;
+            if (!chinese && key.equals("中文")) action = "英文";
+        } else if ("回车".equals(key)) {
+            TextView enter = s.text(enterLabel, KeyboardGrid.LABEL_SP, s.ink());
+            editedEnter.put(enter, fitLabel(enter, 1f));
+            face = enter;
+            color = function;
+        } else {
+            if (key.equals("数字")) text = "123";
+            else color = function;
+            if (!chinese && key.equals("中文")) action = text = "英文";
+            face = fitted(text, KeyboardGrid.LABEL_SP, s.ink());
+        }
+        View target = board.place(cell, face, color);
+        bindKey(target, color, action);
+        if (target != face) {
+            target.setBackground(null);
+            target.setElevation(0);
+            target.setWillNotDraw(false);
+            if (key.equals("退格")) bindRepeat(target, action);
+        }
+        if (choices != null) bindStrip(target, choices, action);
+        if (key.equals("分词")) target.setOnLongClickListener(button -> { listener.key("长按/1"); return true; });
+        if (key.equals("空格")) bindSpace(target);
+        if (key.equals("重输")) editedRetype.put((TextView) face, target);
+    }
+
+    private View customLanguage(boolean pinyin, boolean chinese) {
+        FrameLayout language = new FrameLayout(s.context);
+        language.setContentDescription(pinyin ? "中/英，切换到英文" : chinese ? "中/英，切换到中文" : "中/英");
+        int inset = s.dp(6), room = pinyinGrid.keyHeight() - 2 * inset;
+        int upper = Math.round(room * (pinyin ? 16f : 13f) / 29);
+        TextView first = s.text("中", pinyin ? 16 : 13, pinyin ? s.ink() : s.muted());
+        fitLabel(first, pinyin ? 1f : 13f / 16);
+        languageLabel(language, first, Gravity.TOP | Gravity.START, upper, inset);
+        languageLabel(language, "英", pinyin ? 13 : 16, pinyin ? s.muted() : s.ink(), Gravity.BOTTOM | Gravity.END,
+                room - upper, inset);
+        return language;
     }
 
     private LinearLayout strip(LinearLayout parent) {
@@ -1537,6 +1705,7 @@ final class Keyboard {
             retype.setClickable(enabled);
             retype.setTextColor(enabled ? s.ink() : s.muted());
         }
+        updateRetype(composing || suggestions.length > 0);
         boolean wasExpanded = candidateBox.expanded();
         candidateBox.update(!c.empty() && !barLiteral, words.length + abbreviations.size() + (more == null ? 0 : more.extraEnds.size()));
         boolean expanded = candidateBox.expanded();

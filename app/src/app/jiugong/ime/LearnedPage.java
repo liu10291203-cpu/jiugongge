@@ -19,7 +19,7 @@ final class LearnedPage {
                     .replace("u\u0308", "v").replaceAll("[\\p{M}\\s'’]", "");
             matches = new ArrayList<>();
             for (WordFrequency.Entry entry : entries) {
-                if (entry.word.contains(term) || (!spelling.isEmpty()
+                if (entry.word.contains(term) || entry.before != null && entry.before.contains(term) || (!spelling.isEmpty()
                         && entry.reading.replace(" ", "").contains(spelling))) {
                     matches.add(entry);
                 }
