@@ -78,6 +78,9 @@ final class CorrectionServiceChecks {
 
     static void run(String root) throws Exception {
         ime = new JiugongService(() -> System.currentTimeMillis() + learningOffset);
+        // The frozen word lists and the learned-only English tests predate english.tsv.
+        // EnglishChecks below creates a separate service with the full asset set.
+        ime.getAssets().withoutEnglishDictionary = true;
         ime.onCreate();
         ime.onCreateInputView();
         if (!Rime.open(root, true)) throw new AssertionError("真实服务测试引擎启动失败");
@@ -159,7 +162,8 @@ final class CorrectionServiceChecks {
         ime.onDestroy();
         check(android.os.Handler.pending == null, "切换服务实例前销毁旧实例并取消待确认学习");
         Build061Checks.run();
-        Rime.closeSession();
         ime.onDestroy();
+        EnglishChecks.run();
+        Rime.closeSession();
     }
 }

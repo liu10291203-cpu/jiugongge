@@ -191,12 +191,12 @@ final class LocalTexts {
             while (end > start && space(raw.charAt(end - 1))) end--;
             if (start == end) return "";
             if (end - start < 2 || end - start > 8) return null;
-            String value = raw.substring(start, end).toLowerCase(Locale.ROOT);
-            for (int index = 0; index < value.length(); index++) {
-                char letter = value.charAt(index);
-                if (letter < 'a' || letter > 'z') return null;
+            // Check before lowercasing: the Kelvin sign (U+212A) also becomes 'k'.
+            for (int index = start; index < end; index++) {
+                char letter = raw.charAt(index);
+                if ((letter < 'a' || letter > 'z') && (letter < 'A' || letter > 'Z')) return null;
             }
-            return value;
+            return raw.substring(start, end).toLowerCase(Locale.ROOT);
         }
 
         private static String keys(String abbr) {

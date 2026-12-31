@@ -301,6 +301,8 @@ final class AutoEvolveTest {
         ime.onCreateInputView();
         fresh();
         settings = ime.getSharedPreferences("settings", 0);
+        // Replay the original Chinese learning sequences with fixed candidate positions.
+        InputSettings.ENGLISH.save(settings, false);
         data = WordFrequency.get(ime.getNoBackupFilesDir());
         check(InputSettings.LEARNING.read(settings), "自动进化默认开启");
         type("744", "是", "时", "事");

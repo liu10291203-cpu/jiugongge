@@ -8,14 +8,16 @@ final class DeleteEdits {
     private final DeleteHistory history = new DeleteHistory();
     private InputConnection owner;
     private String before, after;
-    private int original;
-    private boolean holding;
+    private int original, pendingFrom, pendingTo, pendingRangeStart = -1;
+    private boolean holding, pendingWhole;
 
     void clear() {
         history.clear();
         owner = null;
         before = after = null;
-        holding = false;
+        pendingFrom = pendingTo = 0;
+        pendingRangeStart = -1;
+        holding = pendingWhole = false;
     }
 
     void connected(InputConnection editor) {
@@ -28,12 +30,43 @@ final class DeleteEdits {
         if (step != null && (step.whole ? 0 : step.position) != position) history.clear();
     }
 
-    void selection(InputConnection editor, int start, int end) {
+    private boolean pendingSelection(InputConnection editor, int from, int to) {
+        DeleteHistory.Step step = history.peek();
+        if (step == null) return false;
+        // 退格通知尚未到齐时可能已经撤回。退格终点与当前栈顶不一定相同。
+        boolean deleting = pendingFrom >= from && from > to && to >= pendingTo;
+        if (step.whole) return deleting && cursor(editor) == 0;
+        // 上滑只会从退格终点直接归零，也可能与之前的退格合并通知。
+        boolean clearing = pendingWhole && to == 0 && from >= pendingTo && from <= pendingFrom;
+        boolean undoing = pendingTo <= from && from < to && to < step.position;
+        return (deleting || clearing || undoing) && (to == step.position || cursor(editor) == step.position);
+    }
+
+    void selection(InputConnection editor, int oldStart, int oldEnd, int start, int end) {
         connected(editor);
         if (owner == null) return;
-        if (start < 0 || start != end) clear();
-        else if (before == null) checkPosition(start);
-        else if (!holding) finish(editor);
+        if (start < 0 || start != end) {
+            clear();
+            return;
+        }
+        // 选区退格从较大端点向左删除。只接纳与实际删除的两个端点都吻合的通知。
+        int from = Math.max(oldStart, oldEnd);
+        boolean rangeDelete = pendingRangeStart >= 0 && Math.min(oldStart, oldEnd) == pendingRangeStart
+                && from == pendingFrom && start <= pendingRangeStart;
+        pendingRangeStart = -1;
+        if (before != null) {
+            if (holding) return;
+            finish(editor);
+        } else if ((oldStart == oldEnd || rangeDelete) && pendingSelection(editor, from, start)) {
+            if (from > start && start > (pendingWhole ? 0 : pendingTo)) {
+                pendingFrom = start;
+                return;
+            }
+        } else checkPosition(start);
+        // 删除已到终点，后续只接受向撤回落点靠近的通知。
+        pendingFrom = 0;
+        pendingTo = start;
+        pendingWhole = false;
     }
 
     void begin(InputConnection editor, boolean repeating) {
@@ -67,6 +100,10 @@ final class DeleteEdits {
             before = prefix.toString() + range;
             after = stringAfter(editor);
             original = end;
+            if (selected > 0) {
+                pendingRangeStart = start;
+                pendingFrom = end;
+            }
             holding = repeating;
         } catch (UnsupportedOperationException unsupported) {
             clear();
@@ -86,6 +123,10 @@ final class DeleteEdits {
                 clear();
                 return;
             }
+            // 首步可能已被 20 步上限淘汰，单独保留这批退格的起点直到收到最终通知。
+            if (history.peek() == null || pendingFrom < original) pendingFrom = original;
+            pendingTo = position;
+            pendingWhole = false;
             history.push(position, before.substring(before.length() - count), null);
             before = after = null;
         } catch (UnsupportedOperationException unsupported) {
@@ -138,6 +179,9 @@ final class DeleteEdits {
             if (!empty(editor)) return false;
             restore = -1;
             owner = editor;
+            pendingFrom = Math.max(pendingFrom, position);
+            pendingTo = position;
+            pendingWhole = position > 0;
             history.push(position, text, saved, true);
             return true;
         } catch (UnsupportedOperationException unsupported) {
@@ -162,17 +206,22 @@ final class DeleteEdits {
                 clear();
                 return null;
             }
-            if (!step.text.isEmpty() && (!editor.commitText(step.text, 1)
-                    || (step.whole && step.position != step.text.length()
-                        && !editor.setSelection(step.position, step.position))
-                    || cursor(editor) != step.position + (step.whole ? 0 : step.text.length()))) return null;
-            history.pop();
-            return step;
+            if (!step.text.isEmpty()) {
+                if (!editor.commitText(step.text, 1)) return null;
+                if (step.whole && step.position != step.text.length()
+                        && !editor.setSelection(step.position, step.position)) return null;
+            }
         } catch (UnsupportedOperationException unsupported) {
             clear();
             return null;
         } finally {
             editor.endBatchEdit();
         }
+        // Some editors apply setSelection only when the batch ends.
+        int expected = step.whole ? step.position : step.position + step.text.length();
+        if (!step.text.isEmpty() && cursor(editor) != expected) return null;
+        if (history.peek() != step) return null;
+        history.pop();
+        return step;
     }
 }

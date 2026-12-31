@@ -52,6 +52,12 @@ final class Abbreviations {
         return null;
     }
 
+    int weight(String key, String word) {
+        List<Hit> hits = mixed.get(key);
+        if (hits != null) for (Hit hit : hits) if (hit.word.equals(word)) return hit.weight;
+        return 0;
+    }
+
     boolean contains(String key) { return mixed.containsKey(key); }
 
     // Word frequencies span different orders of magnitude by length. Give

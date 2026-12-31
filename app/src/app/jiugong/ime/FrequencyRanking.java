@@ -25,6 +25,12 @@ final class FrequencyRanking {
 
     FrequencyRanking(WordFrequency data, Composition composition, ExpandedCandidates more,
                      List<String> pins, String[] base, Set<String> hidden, int limit, int threshold, String previous) {
+        this(data, composition, more, pins, base, hidden, limit, threshold, previous, true);
+    }
+
+    FrequencyRanking(WordFrequency data, Composition composition, ExpandedCandidates more,
+                     List<String> pins, String[] base, Set<String> hidden, int limit, int threshold, String previous,
+                     boolean english) {
         this.composition = composition;
         this.more = more;
         this.pins = pins;
@@ -60,6 +66,7 @@ final class FrequencyRanking {
                 .thenComparingInt(entry -> natural.getOrDefault(entry.word, natural.size())));
         Map<String, WordFrequency.Entry> valid = new LinkedHashMap<>();
         for (WordFrequency.Entry entry : matches) {
+            if (!english && entry.english()) continue;
             if (hidden.contains(entry.word) || composition.inFallback() && !entry.english()) continue;
             int end = composition.learnedEnd(entry.digits.length());
             if (end <= 0 || entry.word.length() > 1 && end != composition.rawLength()) continue;

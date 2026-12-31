@@ -162,6 +162,7 @@ final class Keyboard {
         candidateSize = size;
         return changed;
     }
+    static String symbolCategory;
     static java.util.List<String> recent;
     void stopTouch() { repeat.stop(); }
     static java.util.List<String> pins;
@@ -173,6 +174,7 @@ final class Keyboard {
         phone = telephone;
         mode = m;
         uppercase = upper;
+        Keyboard.symbolCategory = symbolCategory;
         recent = recentSymbols;
         locked = shiftLocked;
     }
@@ -517,6 +519,27 @@ public final class ServiceTest {
         tap("「","‘","英文","(","（","数字","(","符号","[");
         check("「‘(（([".contentEquals(ime.text) && ime.trailing == 0,
                 "其他中文标点、英文页和半角左括号不配对");
+
+        fresh();
+        ime.commitAttempts = 0;
+        ime.rejectSecondCommit = true;
+        tap("（");
+        ime.rejectSecondCommit = false;
+        check(ime.text.length() == 0 && ime.trailing == 0 && ime.batchDepth == 0,
+                "成对标点右半拒收时回滚已提交的左半");
+        tap("（");
+        check("（）".contentEquals(ime.text) && ime.trailing == 1,
+                "成对标点回滚后重试不叠加左半");
+
+        fresh();
+        ime.text.append("甲乙");
+        ime.getCurrentInputConnection().setSelection(0, 1);
+        ime.commitAttempts = 0;
+        ime.rejectSecondCommit = true;
+        tap("（");
+        ime.rejectSecondCommit = false;
+        check("甲乙".contentEquals(ime.text) && ime.trailing == 1,
+                "成对标点失败回滚恢复原选区内容");
     }
     static void testCursor() {
         fresh();
@@ -576,13 +599,120 @@ public final class ServiceTest {
             check(Keyboard.suggestions.length == 0 && "朋友生日".contentEquals(ime.text)
                     && ime.anchor == 0 && ime.focus() == 2, "宿主选中文字后旧联想不覆盖选区，光标快照不可用="
                     + unknown + "，实际正文=" + ime.text);
+
+            fresh();
+            ime.text.append("朋友");
+            birthday();
+            // The host applied the selection, but onUpdateSelection has not arrived yet.
+            check(Arrays.asList(Keyboard.suggestions).contains("快乐")
+                    && ime.getCurrentInputConnection().setSelection(2, 0),
+                    "联想仍可见时宿主已反向选中前文，光标快照不可用=" + unknown);
+            int attempts = ime.commitAttempts;
+            tap("联想/快乐");
+            check(ime.commitAttempts == attempts && "朋友生日".contentEquals(ime.text)
+                    && ime.anchor == 2 && ime.focus() == 0 && Keyboard.suggestions.length == 0,
+                    "通知到达前点联想不覆盖选区，光标快照不可用=" + unknown);
+
+            fresh();
+            birthday();
+            tap("联想/快乐");
+            check("生日快乐".contentEquals(ime.text), "原位点击联想正常上屏，光标快照不可用=" + unknown);
         }
         ime.unknownCursor = false;
         fresh();
         birthday();
         ime.getCurrentInputConnection().setSelection(1, 1);
+        tap("联想/快乐");
+        check("生日".contentEquals(ime.text) && ime.focus() == 1 && Keyboard.suggestions.length == 0,
+                "光标移入原词但通知未到时，点联想不拆开原词");
+        fresh();
+        birthday();
+        ime.getCurrentInputConnection().setSelection(1, 1);
         ime.onUpdateSelection(2, 2, 1, 1, -1, -1);
         check(Keyboard.suggestions.length == 0, "宿主移动光标后立即收起旧联想");
+
+        for (boolean self : new boolean[]{false, true}) {
+            fresh();
+            birthday();
+            check(Arrays.asList(Keyboard.suggestions).contains("快乐"), "隐藏前已有联想，主动收起=" + self);
+            if (self) tap("收起");
+            ime.onWindowHidden();
+            ime.onWindowShown();
+            boolean idle = Keyboard.suggestions.length == 0 && Keyboard.tools;
+            ime.getCurrentInputConnection().setSelection(1, 1);
+            ime.onUpdateSelection(2, 2, 1, 1, -1, -1);
+            tap("联想/快乐");
+            check("生日".contentEquals(ime.text) && ime.focus() == 1,
+                    "重显后旧联想不能在新光标位置插入，主动收起=" + self);
+            check(idle, "重显后立即恢复空闲工具栏，主动收起=" + self);
+        }
+    }
+    static void testChainedPredictionNotice() {
+        for (String action : new String[]{"退格", "联想/好"}) {
+            fresh();
+            tap("9","4","3","9","4","3","空格");
+            EngineWorker.deliver("谢谢","这些");
+            tap("联想/你");
+            check("谢谢你".contentEquals(ime.text) && Arrays.asList(Keyboard.suggestions).contains("好"),
+                    "连续联想已更新，等待两次上屏通知 " + action);
+            // Both commits have landed before the first selection callback arrives.
+            ime.onUpdateSelection(0, 0, 2, 2, -1, -1);
+            ime.onUpdateSelection(2, 2, 3, 3, -1, -1);
+            int deletes = ime.deletes;
+            tap(action);
+            if (action.equals("退格")) {
+                check(ime.deletes == deletes && "谢谢你".contentEquals(ime.text) && Keyboard.suggestions.length == 0,
+                        "前词通知迟到后退格只清新联想，不删已上屏的字");
+            } else {
+                check("谢谢你好".contentEquals(ime.text) && ime.focus() == 4,
+                        "前词通知迟到后仍可点下一条联想");
+            }
+        }
+    }
+    static void testDigitPredictionNotice() {
+        for (String action : new String[]{"0", "长按/1"}) {
+            String original = "生日" + action.charAt(action.length() - 1);
+            for (boolean move : new boolean[]{true, false}) {
+                fresh();
+                tap("7","4","3","6","4","7","4",action);
+                EngineWorker.deliver("生日");
+                ime.unknownCursor = true;
+                // The word and digit are separate commits. Their notifications can arrive together.
+                ime.onUpdateSelection(0, 0, 2, 2, -1, -1);
+                ime.onUpdateSelection(2, 2, 3, 3, -1, -1);
+                if (move) {
+                    check(Arrays.asList(Keyboard.suggestions).contains("快乐") && original.contentEquals(ime.text),
+                            "词和数字的两次上屏通知保留联想 " + action);
+                    ime.getCurrentInputConnection().setSelection(2, 2);
+                    ime.onUpdateSelection(3, 3, 2, 2, -1, -1);
+                }
+                int attempts = ime.commitAttempts;
+                boolean dismissed = Keyboard.suggestions.length == 0;
+                tap("联想/快乐");
+                ime.unknownCursor = false;
+                if (move) {
+                    check(dismissed && ime.commitAttempts == attempts && ime.focus() == 2
+                            && original.contentEquals(ime.text), "收到移回数字前的通知后，快照失效也不提交旧联想 " + action);
+                } else {
+                    check(ime.commitAttempts == attempts + 1 && (original + "快乐").contentEquals(ime.text),
+                            "数字上屏通知后快照失效，原位联想仍可提交 " + action);
+                }
+            }
+            fresh();
+            tap("7","4","3","6","4","7","4",action);
+            EngineWorker.deliver("生日");
+            check(Arrays.asList(Keyboard.suggestions).contains("快乐") && original.contentEquals(ime.text)
+                    && ime.getCurrentInputConnection().setSelection(1, 1), "词后数字上屏后移入词内 " + action);
+            // The host coalesced both commits and the move. It still knows the cursor now.
+            ime.onUpdateSelection(0, 0, 1, 1, -1, -1);
+            boolean dismissed = Keyboard.suggestions.length == 0;
+            int attempts = ime.commitAttempts;
+            ime.unknownCursor = true;
+            tap("联想/快乐");
+            ime.unknownCursor = false;
+            check(dismissed && ime.commitAttempts == attempts && ime.focus() == 1 && original.contentEquals(ime.text),
+                    "合并通知时已能确认移位，快照随后失效也不把联想插入词内 " + action);
+        }
     }
     static void testPredictions() {
         fresh();
@@ -789,6 +919,31 @@ public final class ServiceTest {
         }
         fresh();
     }
+
+    static void testNumberReturnViaSymbols() {
+        fresh();
+        tap("符号", "数字", "返回");
+        check(Keyboard.mode == JiugongService.Mode.PINYIN,
+                "中文页经符号直达数字后返回中文页");
+        tap("英文", "符号", "数字", "返回");
+        check(Keyboard.mode == JiugongService.Mode.LETTERS,
+                "英文页经符号直达数字后返回英文页");
+
+        // A custom symbol grid can have a direct 123 key.
+        for (boolean letters : new boolean[]{false, true}) {
+            fresh();
+            if (letters) tap("英文");
+            tap("数字", "符号", "数字");
+            check(Keyboard.mode == JiugongService.Mode.NUMBERS, "符号页直达键回到数字页，来自英文=" + letters);
+            tap("返回");
+            check(Keyboard.mode == (letters ? JiugongService.Mode.LETTERS : JiugongService.Mode.PINYIN),
+                    "数字页经符号直达键折返后仍能按原来路返回，来自英文=" + letters);
+        }
+        start(TYPE_CLASS_PHONE);
+        tap("符号", "数字", "符号", "数字", "返回");
+        check(Keyboard.mode == JiugongService.Mode.LETTERS && Keyboard.shown.length == 0,
+                "电话框数字页多次经符号折返后返回英文且无中文候选");
+    }
     static void testLayoutActions() {
         fresh();
         tap("英文", "英文长按/@");
@@ -799,6 +954,27 @@ public final class ServiceTest {
                 "符号分类点选后回到原中文模式");
         tap("收起");
         check(ime.hidden, "收起键盘动作可达");
+        fresh();
+
+        // Custom symbol cells send a bare digit or a direct letter, unlike 符号/… and the 123 shortcut.
+        tap("英文", "符号", "7");
+        check("7".contentEquals(ime.text) && Keyboard.mode == JiugongService.Mode.LETTERS,
+                "自定义符号页点单个数字后回到英文页");
+        tap("数字", "符号", "直输/a");
+        check("7a".contentEquals(ime.text) && Keyboard.mode == JiugongService.Mode.NUMBERS,
+                "自定义符号页点字母后回到数字页");
+        tap("返回");
+        check(Keyboard.mode == JiugongService.Mode.LETTERS, "符号页直输不改变数字页的英文来路");
+        ime.text.setLength(0);
+        start(TYPE_CLASS_PHONE);
+        ime.rejectCommit = true;
+        tap("符号", "直输/2"); // Long press W and release on its digit.
+        ime.rejectCommit = false;
+        check(ime.text.length() == 0 && Keyboard.mode == JiugongService.Mode.SYMBOLS,
+                "直输框拒收长按角标时保留符号页");
+        tap("直输/2");
+        check("2".contentEquals(ime.text) && Keyboard.mode == JiugongService.Mode.NUMBERS
+                && Keyboard.shown.length == 0, "直输框重试角标只上屏一次并回数字页");
         fresh();
     }
 
@@ -1065,6 +1241,76 @@ public final class ServiceTest {
                         && EngineWorker.queries == queries && Keyboard.raw.isEmpty() && Keyboard.shown.length == 0,
                 "直输框英文底行和长按保持直输，不启用中文");
         fresh();
+    }
+
+    static void testRejectedEnglishKeys() {
+        fresh();
+        tap("英文");
+        ime.rejectCommit = true;
+        tap(EnglishGrid.letter(0, 0, Keyboard.uppercase));
+        ime.rejectCommit = false;
+        tap(EnglishGrid.letter(0, 0, Keyboard.uppercase));
+        check("Q".contentEquals(ime.text) && !Keyboard.uppercase && !Keyboard.locked,
+                "拒收首字母后重按仍大写，成功后恢复小写");
+        tap("空格");
+        check("Q ".contentEquals(ime.text) && Keyboard.mode == JiugongService.Mode.PINYIN,
+                "重试字母成功后空格正常回中文");
+
+        fresh();
+        tap("英文");
+        ime.rejectCommit = true;
+        tap("Q");
+        ime.rejectCommit = false;
+        tap("空格");
+        check(" ".contentEquals(ime.text) && Keyboard.mode == JiugongService.Mode.LETTERS,
+                "只拒收过字母时空格留在临时英文页");
+
+        fresh();
+        tap("英文", "Q");
+        ime.rejectCommit = true;
+        tap(".");
+        ime.rejectCommit = false;
+        check("Q".contentEquals(ime.text) && !Keyboard.uppercase, "拒收句号不触发句首大写");
+        tap("数字", "返回");
+        tap(EnglishGrid.letter(1, 0, Keyboard.uppercase));
+        check("Qa".contentEquals(ime.text), "拒收句号后切页返回仍按句中输入");
+        tap("大写");
+        ime.rejectCommit = true;
+        tap("A");
+        ime.rejectCommit = false;
+        tap(EnglishGrid.letter(1, 0, Keyboard.uppercase));
+        check("QaA".contentEquals(ime.text) && !Keyboard.uppercase && !Keyboard.locked,
+                "拒收字母不消耗手动一次大写");
+    }
+
+    static void testShiftSequence() {
+        long[] now = {1_000L};
+        ime = new JiugongService(() -> now[0]);
+        ime.getSharedPreferences("settings", 0).edit().putBoolean("auto_upper", false).apply();
+        ime.onCreate();
+        ime.onCreateInputView();
+        for (String key : new String[]{",", ".", "空格", "退格"}) {
+            fresh();
+            ime.text.append("a");
+            tap("英文", "大写");
+            now[0] += 100;
+            tap(key);
+            now[0] += 100;
+            tap("大写");
+            String prefix = key.equals("退格") ? "" : "a" + (key.equals("空格") ? " " : key);
+            for (int i = 0; i < 2; i++) tap(EnglishGrid.letter(0, 0, Keyboard.uppercase));
+            check((prefix + "qq").contentEquals(ime.text) && !Keyboard.uppercase && !Keyboard.locked,
+                    "两次 Shift 之间插入其他按键不锁大写 " + key);
+        }
+        for (int gap : new int[]{450, 451}) {
+            fresh();
+            tap("英文", "大写");
+            now[0] += gap;
+            tap("大写");
+            boolean lock = gap == 450;
+            check(Keyboard.locked == lock && Keyboard.uppercase == lock, "连续 Shift 间隔毫秒 " + gap);
+        }
+        ime.onDestroy();
     }
 
     static void testAutoUpperOff() {
@@ -1529,6 +1775,33 @@ public final class ServiceTest {
                 "宿主不支持选区回读时只发一次普通退格，不恢复拼音并结束批量编辑");
     }
 
+    static void testSymbolReopen() {
+        fresh();
+        tap("符号", "符号分类/括号类");
+        ime.onCreateInputView();
+        check(Keyboard.mode == JiugongService.Mode.SYMBOLS && "括号类".equals(Keyboard.symbolCategory),
+                "符号页内重建视图保留所选分类");
+        tap("符号返回", "符号");
+        check(Keyboard.mode == JiugongService.Mode.SYMBOLS
+                && SymbolLayout.pages(Keyboard.symbolCategory, Keyboard.recent).get(0).contains("123."),
+                "从括号类返回再开符号页能点到默认网格的 123.");
+        tap("符号/123.");
+        check("123.".contentEquals(ime.text) && Keyboard.mode == JiugongService.Mode.PINYIN,
+                "默认网格多字符符号一次上屏并回到拼音页");
+
+        tap("英文", "符号", "符号分类/中", "符号/！", "符号");
+        check(Keyboard.mode == JiugongService.Mode.SYMBOLS && "默认".equals(Keyboard.symbolCategory)
+                && !Keyboard.recent.isEmpty() && "！".equals(Keyboard.recent.get(0)),
+                "选符号自动返回后重开默认网格，最近使用仍保留");
+        tap("符号分类/最近使用");
+        start(TYPE_CLASS_PHONE);
+        tap("符号");
+        check(Keyboard.recent.isEmpty() && SymbolLayout.pages(Keyboard.symbolCategory, Keyboard.recent)
+                .get(0).containsAll(List.of("*", "#", "+")), "直输框打开符号页不沿用空的最近使用网格");
+        tap("符号返回");
+        check(Keyboard.mode == JiugongService.Mode.NUMBERS, "直输框重开符号页后仍能返回数字页");
+    }
+
     static void testRetention() {
         fresh();
         tap("清除剪贴板历史", "清除最近符号");
@@ -1724,6 +1997,53 @@ public final class ServiceTest {
         check(Keyboard.next == null, "窗口隐藏立即结束连删");
     }
 
+    static void testHiddenToolReopen() {
+        fresh();
+        tap("剪贴板");
+        check("剪贴板".equals(Keyboard.activeTool) && Keyboard.panel != null,
+                "收起前剪贴板面板已打开");
+        ime.onWindowHidden();
+        ime.onWindowShown();
+        check(Keyboard.activeTool == null && Keyboard.panel == null && Keyboard.tools
+                        && ime.clipboard.listener != null,
+                "窗口隐藏再显示清除旧工具面板并恢复普通工具栏");
+        fresh();
+    }
+
+    static void testEnterAfterHidden() {
+        fresh();
+        tap("6", "4");
+        EngineWorker.deliver("你");
+        int enter = android.view.KeyEvent.KEYCODE_ENTER;
+        ime.onKeyDown(enter, new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN, enter, 0, 0));
+        // The key-up can be lost when the system hides the input window mid-press.
+        ime.onWindowHidden();
+        ime.onWindowShown();
+        tap("6", "4");
+        EngineWorker.deliver("你");
+        ime.onKeyDown(enter, new android.view.KeyEvent(1, 1, android.view.KeyEvent.ACTION_DOWN, enter, 0, 0));
+        ime.onKeyUp(enter, new android.view.KeyEvent(1, 2, android.view.KeyEvent.ACTION_UP, enter, 0, 0));
+        check("nini".contentEquals(ime.text), "窗口隐藏丢失回车抬起后下一次实体回车仍可确认新组合");
+    }
+
+    static void testEnterAfterFinishedView() {
+        fresh();
+        tap("6", "4");
+        EngineWorker.deliver("你");
+        int enter = android.view.KeyEvent.KEYCODE_ENTER;
+        ime.onKeyDown(enter, new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN, enter, 0, 0));
+        check("ni".contentEquals(ime.text), "结束视图前实体回车已确认首个组合");
+        ime.onFinishInputView(false);
+        EditorInfo info = new EditorInfo();
+        info.inputType = TYPE_CLASS_TEXT;
+        ime.onStartInputView(info, false);
+        tap("6", "4");
+        EngineWorker.deliver("你");
+        ime.onKeyDown(enter, new android.view.KeyEvent(1, 1, android.view.KeyEvent.ACTION_DOWN, enter, 0, 0));
+        ime.onKeyUp(enter, new android.view.KeyEvent(1, 2, android.view.KeyEvent.ACTION_UP, enter, 0, 0));
+        check("nini".contentEquals(ime.text), "结束视图丢失回车抬起后下一次实体回车仍可确认新组合");
+    }
+
     static void testImplicit() {
         for (String action : new String[]{"长按/1", "0", "数字", "英文", "符号", "，", "空格"}) {
             fresh();
@@ -1763,6 +2083,39 @@ public final class ServiceTest {
         EngineWorker.deliver("你");
         fresh();
         check(Keyboard.raw.isEmpty(), "换框丢弃暂存余码");
+    }
+
+    static void testDeferredNumbers() {
+        for (boolean slow : new boolean[]{false, true}) {
+            fresh();
+            tap("6", "4");
+            if (!slow) EngineWorker.deliver("你");
+            tap("数字", "2", "8", "0");
+            if (slow) EngineWorker.deliver("你");
+            check(Keyboard.mode == JiugongService.Mode.NUMBERS && "你280".contentEquals(ime.text)
+                    && Keyboard.raw.isEmpty(), "切数字页后连续按键按序上屏一次，查词迟到=" + slow);
+        }
+        fresh();
+        tap("6", "4", "分词", "4", "2", "6", "数字", "8", "退格", "9");
+        EngineWorker.deliver("你");
+        tap("返回");
+        check("你9".contentEquals(ime.text) && "426".equals(Keyboard.raw)
+                && Keyboard.mode == JiugongService.Mode.PINYIN, "切页后排队退格只删数字，返回中文保留余码");
+
+        fresh();
+        tap("6", "数字", "8");
+        EngineWorker.deliver();
+        check("8".contentEquals(ime.text) && Keyboard.mode == JiugongService.Mode.NUMBERS,
+                "无首选时切到数字页也不丢紧接的数字");
+
+        fresh();
+        int enters = ime.enters, actions = ime.editorActions;
+        tap("6", "4", "数字", "数字", "直输/1", "空格", "回车", "7");
+        EngineWorker.deliver("你");
+        tap("返回");
+        check("你1 7".contentEquals(ime.text) && Keyboard.mode == JiugongService.Mode.PINYIN
+                && ime.enters == enters && ime.editorActions == actions,
+                "排队数字和空格保序，重复切页不改回程，旧确认键不发送");
     }
 
     static void testPinnedAndDeferred() {
@@ -1856,6 +2209,8 @@ public final class ServiceTest {
 
     public static void main(String[] args) throws Exception {
         ime = new JiugongService();
+        // These simulated worker replies assert exact native order, including empty results.
+        InputSettings.ENGLISH.save(ime.getSharedPreferences("settings", 0), false);
         android.content.SharedPreferences clips = ime.getSharedPreferences(LocalTexts.CLIPS, 0);
         clips.edit().putInt("count", 1).putString("text0", "x").putLong("time0", 1L).apply();
         ime.onCreate();
@@ -2068,20 +2423,29 @@ public final class ServiceTest {
         testCursor();
         testPredictions();
         testPredictionSelection();
+        testChainedPredictionNotice();
+        testDigitPredictionNotice();
         testShortReadings();
         testEditing();
         testMixing();
         testEnglish();
+        testRejectedEnglishKeys();
         testNumbers();
+        testNumberReturnViaSymbols();
         SymbolColumnChecks.run();
         CalculationServiceChecks.run();
         testCommitPosition();
         testBackspaceWithoutSelectedText();
+        testSymbolReopen();
         testRetention();
         testPasswordClipboard();
         testRepeatBoundary();
         ToolChecks.run();
+        testHiddenToolReopen();
+        testEnterAfterHidden();
+        testEnterAfterFinishedView();
         testImplicit();
+        testDeferredNumbers();
         testPinnedAndDeferred();
         testPageAndLabels();
         testLiveUpper();
@@ -2093,6 +2457,7 @@ public final class ServiceTest {
         check(ime.clipboard.listener == null && android.os.Handler.pending == null, "销毁服务解绑剪贴板和定时器");
         testPasswordClipboardRestart();
         testAutoUpperOff();
+        testShiftSequence();
         DeleteSwipeChecks.run();
         Build066Checks.run();
         GuideChecks.run();

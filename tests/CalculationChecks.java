@@ -53,6 +53,12 @@ final class CalculationChecks {
         check("合计1+1", 5, "1+1=2");
         check("𠀀1+1", 5, "1+1=2");
         check("é1+1", 4, null);
+        check("e\u03011+1", 5, null);
+        check("u\u0308\u030C1+1", 6, null);
+        check("कि1+1", 5, null);
+        check("９\u20DD1+1", 5, null);
+        check("合计\uDB40\uDD001+1", 7, "1+1=2");
+        check("\u03011+1", 50, null);
         check("合计Ａ1+1", 6, null);
         check("合计９1+1", 6, null);
         check("1+1 3+4", 7, "3+4=7");

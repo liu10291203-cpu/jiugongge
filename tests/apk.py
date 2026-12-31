@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 
 src = Path("app/src/app/jiugong/ime")
-apk = Path("build/jiugong-ime-0.1.65-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.68-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -41,9 +41,9 @@ with tempfile.TemporaryDirectory(dir="build/tmp") as fixture:
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='66' versionName='0.1.65'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='69' versionName='0.1.68'" in badging, "包名和版本")
 check(all(apk.name in Path(name).read_text() for name in ('build/build.sh', 'build/package.py', 'build/README.md'))
-      and '（0.1.65 / 66）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
+      and '（0.1.68 / 69）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -301,7 +301,7 @@ check('if (!touching || !singleTouch || !v.isShown()) return true;' in keyboard_
 check('if (c.empty() || c.isLiteral()) showPunctuation();' in keyboard_source
       and 'if (!barLiteral) candidateArrow(lower)' in keyboard_source
       and 'candidateBox.update(!c.empty() && !barLiteral' in keyboard_source
-      and 'if (!barLiteral) bindPin(v, visibleWords[i], pins, ranking)' in keyboard_source
+      and 'if (!barLiteral) bindPin(v, visibleWords[i], pins, more)' in keyboard_source
       and 'if (!pin && !hide && word.equals(composition.input())) commitCurrent();' in service_source
       and 'words = new String[]{composition.input()}' in service_source,
       "大写数字原文独占候选，左列回标点，禁止展开与置顶")
@@ -858,11 +858,11 @@ check('LinearLayout list = strip(top)' in associations_bar and '"联想/" + suff
       and 'lower.addView(candidates, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1))' in keyboard_source
       and 'candidateArrow(lower)' in keyboard_source and 'candidateArrow(top)' in keyboard_source,
       "候选栏无切换按钮，关联字横滚条占整行，普通栏伸展、两处展开箭头和引导切换保留")
-check('boolean canPin = ranking == null || !ranking.learnedEnglish(word);' in keyboard_source
+check('boolean canPin = !WordFrequency.isEnglish(word) || more != null && more.customExact.contains(word);' in keyboard_source
       and 'if (canPin)' in keyboard_source
-      and 'if (ranked != null && ranked.learnedEnglish(word)) return;' in service_source
+      and 'if (WordFrequency.isEnglish(word) && !matches.exact.contains(word)) return;' in service_source
       and 'reading.isEmpty() ? ""' in frequency and 'data.delete(entry.key)' in guide_source,
-      "学习英文仅可长按隐藏，管理行显示词和次数、不加空读音行，按原键删除")
+      "词库与学习英文仅可长按隐藏，管理行显示词和次数、不加空读音行，按原键删除")
 check('if (same && touching)' in bar and bar.index('pendingBar = () -> bar(') < bar.index('toolbar.removeAllViews()')
       and 'super.dispatchTouchEvent(event)' in keyboard_source and 'pendingBar.run()' in keyboard_source
       and 'if (!reuse)' in bar and 'reading.refill(reuse)' in keyboard_source
@@ -1214,7 +1214,7 @@ check('flow.setPadding(0, 0, 0, eraseParams.height + eraseParams.bottomMargin)' 
       "浮键高度加下边距计入滚动内容，保位和末端范围均包含内衬")
 check('CandidatePanel.project(c, visibleWords, more, pins)' in refill
       and 'for (CandidatePanel.Item item : expandedItems)' in refill
-      and 'v.setOnClickListener(button -> listener.key(item.action()))' in refill and 'bindPin(v, word, pins, ranking)' in refill
+      and 'v.setOnClickListener(button -> listener.key(item.action()))' in refill and 'bindPin(v, word, pins, more)' in refill
       and 'chinese = InputPolicy.chineseAllowed(type)' in service_source
       and 'if (chinese && mode == Mode.PINYIN && !composition.empty() && !composition.isLiteral()' in service_source
       and 'item.action().equals(k)' in service_source and 'commitCandidate(item.word, true, item.end)' in service_source
@@ -1290,6 +1290,18 @@ check('if (k.startsWith("符号/"))' in service_source
 with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     names = z.namelist()
     dex = z.read("classes.dex")
+    table = z.read("assets/english.tsv")
+    check(table == Path("engine/data/english.tsv").read_bytes(), "成品英文词表与源表逐字节相同")
+    rows_en = table.decode("ascii").splitlines()
+    check(len(rows_en) >= 10000 and all(re.fullmatch(r"[a-z]{2,32}\t[1-9][0-9]*", row) for row in rows_en),
+          "英文表至少一万行，词形和正整数词频合法")
+    frequencies_en = {w: int(n) for w, n in (row.split("\t") for row in rows_en)}
+    check(len(frequencies_en) == len(rows_en) and list(frequencies_en.values()) ==
+          sorted(frequencies_en.values(), reverse=True) and {"hello", "milk", "test"} <= frequencies_en.keys(),
+          "英文词条唯一、词频降序且含回放样词")
+    check('toggle("九键英文候选", InputSettings.ENGLISH)' in input_page
+          and 'new Flag("t9_english", true)' in settings_source and b"t9_english" in dex
+          and "九键英文候选".encode() in dex and b"english.tsv" in dex, "九键英文开关默认开，入口与资源名入包")
     outputs = Path("build/out")
     built = {Path(path): digest for digest, path in (line.split("  ", 1)
              for line in (outputs/"app.sha256").read_text().splitlines())}
@@ -1307,7 +1319,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     check('arrow.setImageResource(R.drawable.direction)' in tool_body
           and all(hashlib.sha256(z.read('res/drawable/' + name + '.xml')).hexdigest() == digest
                   for name, digest in selection_icons.items()), "选择入口、方向盘和退格图标与 0.1.49 成品逐字节一致")
-    check("版本 0.1.65  ·  66".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.68  ·  69".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
     check(all(value.encode() in dex for value in ("算式自动计算", "auto_calculate", "计算/日期/", "计算/替换/", "计算/追加/")),
           "成品包含计算开关及日期、结果和等式动作")
     check(all(value.encode() in dex for value in ('帮助与关于', '满几次生效', 'learning_threshold', '恢复全部默认设置',

@@ -28,10 +28,12 @@ public final class JiugongService extends InputMethodService {
     private int committedPosition = -1;
     private InputConnection committedEditor;
     private Associations associations;
+    private EnglishIndex englishIndex;
     private String previousWord;
     private InputConnection previousEditor;
     private int previousPosition;
     private String[] suggestions = Associations.EMPTY;
+    private int suggestionPosition = -1;
     private final LongSupplier clock;
     private long calculationGeneration;
     private Calculation calculation;
@@ -116,7 +118,8 @@ public final class JiugongService extends InputMethodService {
             learningEnabled = InputSettings.LEARNING.read(store);
             if (!learningEnabled) { parts = null; learning.clear(); }
             rerank();
-        } else if (InputSettings.LIMIT.equals(key) || InputSettings.THRESHOLD.key.equals(key)) rerank();
+        } else if (InputSettings.LIMIT.equals(key) || InputSettings.THRESHOLD.key.equals(key)
+                || InputSettings.ENGLISH.key.equals(key)) rerank();
         if ((key == null || InputSettings.UPPER.key.equals(key)) && readUpperSetting() && viewActive)
             drawLayout();
         SymbolColumn column = symbolColumn();
@@ -197,6 +200,11 @@ public final class JiugongService extends InputMethodService {
         } catch (IOException e) {
             throw new IllegalStateException("缺少拼音表", e);
         }
+        try (InputStream table = getAssets().open("english.tsv")) {
+            englishIndex = new EnglishIndex(table);
+        } catch (IOException ignored) {
+            // The optional dictionary must never prevent Chinese input.
+        }
         try (InputStream table = getAssets().open("associations.tsv")) {
             associations = new Associations(table);
         } catch (IOException ignored) {
@@ -242,7 +250,7 @@ public final class JiugongService extends InputMethodService {
         monitor.switchInput(hiddenInput);
         boolean keep = restarting && inputActive && info != null && editorPackage != null && !editorPackage.isEmpty()
                 && editorPackage.equals(info.packageName) && InputPolicy.compatible(editorType, type);
-        if (keep) resetEditorContext();
+        if (keep) resetEditorContext(false);
         else resetSession();
         editorPackage = info == null ? null : info.packageName;
         editorType = type;
@@ -291,6 +299,7 @@ public final class JiugongService extends InputMethodService {
     @Override public void onFinishInputView(boolean finishing) {
         editorPackage = null;
         viewActive = false;
+        heldEnter = 0;
         monitor.pause();
         resetSession();
         super.onFinishInputView(finishing);
@@ -332,16 +341,25 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void hideWindowState() {
+        boolean hadTool = activeTool != null || panel != null || adjustingHeight;
         learning.clear();
+        heldEnter = 0;
         editorPackage = null;
         windowVisible = false;
         deletions.clear();
         dismissCalculation();
+        dismissSuggestions();
         if (adjustingHeight) drawLayout();
         monitor.pause();
         forgetContext();
         forgetCommit();
         if (keyboard != null) keyboard.stopTouch();
+        // A hidden input view may be shown again without a new input session.
+        // Remove the old tool body now so it cannot cover the normal keyboard.
+        if (hadTool && keyboard != null) {
+            leaveTool();
+            drawBar();
+        }
         // A pending lookup may own queued selections that must not run after hiding.
         if (editing != null || !composition.empty() || suspended != null) {
             resetSession();
@@ -396,7 +414,7 @@ public final class JiugongService extends InputMethodService {
         reset();
     }
 
-    private void resetEditorContext() {
+    private void resetEditorContext(boolean keepNumberKeys) {
         revision++;
         forgetCalculation();
         parts = null;
@@ -405,11 +423,15 @@ public final class JiugongService extends InputMethodService {
         leaveTool();
         suggestions = Associations.EMPTY;
         waiting = false;
-        deferred.clear();
+        if (!keepNumberKeys) deferred.clear();
     }
 
     private void reset() {
-        resetEditorContext();
+        reset(false);
+    }
+
+    private void reset(boolean keepNumberKeys) {
+        resetEditorContext(keepNumberKeys);
         suspended = null;
         engine.reset();
         composition.clear();
@@ -772,9 +794,12 @@ public final class JiugongService extends InputMethodService {
     private void rankCandidates() {
         if (expanded != null) expanded = expanded.withPins(primary, pins);
         String[] base = matches.visible(CandidatePins.rank(primary, expanded, pins));
+        boolean english = InputSettings.ENGLISH.read(settings);
+        if (english && !failed && englishIndex != null)
+            base = englishIndex.merge(composition, base, pins, matches);
         ranked = useLearning() && !failed
                 ? new FrequencyRanking(frequency, composition, expanded, pins, base, matches.excluded,
-                        InputSettings.limit(settings), InputSettings.THRESHOLD.read(settings), learning.previous()) : null;
+                        InputSettings.limit(settings), InputSettings.THRESHOLD.read(settings), learning.previous(), english) : null;
         words = ranked == null ? base : ranked.folded();
         rankContext();
     }
@@ -860,7 +885,19 @@ public final class JiugongService extends InputMethodService {
         return true;
     }
 
-    private void commitLiteral(String text) {
+    private static boolean rollbackLiteral(InputConnection ic, String text, String selectedText) {
+        try {
+            CharSequence before = ic.getTextBeforeCursor(text.length(), 0);
+            if (before == null || !text.contentEquals(before)) return false;
+            if (!ic.deleteSurroundingText(text.length(), 0)) return false;
+            return selectedText == null || ic.commitText(selectedText, 1);
+        } catch (UnsupportedOperationException ignored) {
+            // A host that cannot read or delete its cursor is left untouched.
+            return false;
+        }
+    }
+
+    private boolean commitLiteral(String text) {
         String right = (mode == Mode.PINYIN && chinese) || mode == Mode.NUMBERS
                 ? Punctuation.closing(text) : null;
         if (right == null) {
@@ -869,21 +906,29 @@ public final class JiugongService extends InputMethodService {
                 if (accepted && !text.isEmpty() && Calculation.canEnd(text.charAt(text.length() - 1))) recalculate();
                 else dismissCalculation();
             }
-            return;
+            return accepted;
         }
         dismissCalculation();
         InputConnection ic = target();
-        if (ic == null) return;
+        if (ic == null) return false;
+        String selectedBefore = null;
+        try {
+            CharSequence selected = ic.getSelectedText(0);
+            if (selected != null && selected.length() > 0) selectedBefore = selected.toString();
+        } catch (UnsupportedOperationException ignored) {
+            // The rollback can still protect a collapsed cursor if context is readable.
+        }
         // commitText cannot address the inside of its argument. Leave the cursor
         // after the first half, then at the start of the second half.
         ic.beginBatchEdit();
         try {
-            if (ic.commitText(text, 1)) {
-                deletions.clear();
-                learning.clear();
-                forgetContext();
-                ic.commitText(right, 0);
-            }
+            if (!ic.commitText(text, 1)) return false;
+            deletions.clear();
+            learning.clear();
+            forgetContext();
+            if (ic.commitText(right, 0)) return true;
+            rollbackLiteral(ic, text, selectedBefore);
+            return false;
         } finally {
             ic.endBatchEdit();
         }
@@ -985,6 +1030,12 @@ public final class JiugongService extends InputMethodService {
         // a queued backspace must still delete the preceding commit.
         suggestions = editing == null && associations != null && chinese && mode == Mode.PINYIN && deferred.isEmpty()
                 ? associations.lookup(word) : Associations.EMPTY;
+        suggestionPosition = previousPosition;
+        // A digit after a word keeps its suggestions but clears the ranking context.
+        if (suggestions.length > 0 && previousWord == null) {
+            InputConnection editor = target();
+            suggestionPosition = editor == null ? -1 : cursor(editor);
+        }
     }
 
     private void dismissSuggestions() {
@@ -1042,7 +1093,7 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void commitCandidate(String word, boolean tapped, int selectedEnd) {
-        if (ranked != null && ranked.learnedEnglish(word)) {
+        if (WordFrequency.isEnglish(word) && !matches.exact.contains(word)) {
             // The match spans every remaining key. Already committed Han stay in the editor.
             commitRaw(word, false);
             return;
@@ -1125,7 +1176,7 @@ public final class JiugongService extends InputMethodService {
                                             int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, candidatesStart, candidatesEnd);
         if (editing != null) return;
-        deletions.selection(target(), start, end);
+        deletions.selection(target(), oldStart, oldEnd, start, end);
         learning.selection(start, end);
         selection.update(start, end);
         selectionState();
@@ -1133,9 +1184,21 @@ public final class JiugongService extends InputMethodService {
         else if (calculation != null && (start != calculationPosition || end != start)
                 && (target() != calculationEditor || cursor(calculationEditor) != calculationPosition))
             dismissCalculation();
+        // A trailing digit clears the ranking context but still leaves a known suggestion position.
+        boolean leftSuggestion = false;
+        if (suggestions.length > 0 && suggestionPosition >= 0 && start == end && start != suggestionPosition) {
+            leftSuggestion = oldStart == suggestionPosition && oldEnd == suggestionPosition;
+            // Coalesced callbacks may skip the digit's position. Check for an actual move now.
+            if (!leftSuggestion && previousWord == null) {
+                InputConnection editor = target();
+                leftSuggestion = editor == null || EditorSelection.movedOrSelected(editor, suggestionPosition);
+            }
+        }
         boolean leftContext = previousWord != null && (start != previousPosition || end != previousPosition);
-        // A selection invalidates suffixes even when the editor supplied no cursor snapshot.
-        if (leftContext || start != end) dismissSuggestions();
+        // A previous commit's notification can arrive after the next suffix has already landed.
+        if (leftContext && suggestions.length > 0 && start == end && !leftSuggestion && contextMatches())
+            leftContext = false;
+        if (leftContext || leftSuggestion || start != end) dismissSuggestions();
         if (leftContext) {
             forgetContext();
             rerank();
@@ -1254,12 +1317,22 @@ public final class JiugongService extends InputMethodService {
         if (record && !repeating) deletions.finish(target());
     }
 
+    // While 123 waits for a lookup, the pinyin layout still sends taps.
+    private static boolean numberPageTap(String action) {
+        if (action.equals("退格") || action.equals("空格")) return true;
+        return Composition.isStripDigit(action.startsWith("直输/") ? action.substring(3) : action);
+    }
+
     private void key(String k) {
+        // Only consecutive Shift taps can lock uppercase.
+        if (lastUpperTap != 0 && !"大写".equals(k)) lastUpperTap = 0;
         boolean repeating = BackspaceRepeat.FIRST.equals(k) || BackspaceRepeat.TICK.equals(k);
         boolean swipe = DeleteSwipe.DELETE.equals(k) || DeleteSwipe.UNDO.equals(k);
         if (waiting && (swipe || repeating || BackspaceRepeat.END.equals(k))) {
             String pending = k;
-            if (deferred.size() < MAX_DEFERRED) deferred.addLast(() -> key(pending));
+            if (deferred.size() < MAX_DEFERRED) deferred.addLast(() -> {
+                if (mode == Mode.PINYIN) key(pending);
+            });
             return;
         }
         if (BackspaceRepeat.END.equals(k)) {
@@ -1369,7 +1442,6 @@ public final class JiugongService extends InputMethodService {
                 if (commit(selected) && selected.length() == 1 && Character.isLetter(selected.charAt(0))) {
                     typedEnglish = true;
                     sentenceStart = false;
-                    lastUpperTap = 0;
                 }
             }
             return;
@@ -1417,6 +1489,7 @@ public final class JiugongService extends InputMethodService {
         final String action = k;
         if (waiting) {
             if (deferred.size() < MAX_DEFERRED) deferred.addLast(() -> {
+                if (mode == Mode.NUMBERS && !numberPageTap(action)) return;
                 // A pending space may already have finished this composition.
                 if (!action.equals("回车") || !composition.empty()) key(action);
             });
@@ -1452,10 +1525,16 @@ public final class JiugongService extends InputMethodService {
         }
         if (k.startsWith("联想/")) {
             String suffix = k.substring(3);
-            if (chinese && mode == Mode.PINYIN && composition.empty()
-                    && Arrays.asList(suggestions).contains(suffix) && commit(suffix)) {
-                InputConnection editor = target();
-                if (editor != null) rememberContext(suffix, editor, cursor(editor));
+            if (!chinese || mode != Mode.PINYIN || !composition.empty()
+                    || !Arrays.asList(suggestions).contains(suffix)) return;
+            InputConnection editor = target();
+            if (editor == null) return;
+            // The host may have moved or selected text before onUpdateSelection arrives.
+            if (EditorSelection.movedOrSelected(editor, suggestionPosition)) {
+                forgetContext();
+                dismissSuggestions();
+            } else if (commit(suffix)) {
+                rememberContext(suffix, editor, cursor(editor));
                 suggest(suffix);
                 drawBar();
             }
@@ -1512,19 +1591,20 @@ public final class JiugongService extends InputMethodService {
                 if (composition.isLiteral()) {
                     if (!pin && !hide && word.equals(composition.input())) commitCurrent();
                 } else if (hide) {
-                    // Only a learned English hit uses a code independent of locks and breaks.
+                    // Learned English can also match across locks and breaks.
                     String code = ranked != null && ranked.learnedEnglish(word)
                             ? composition.digits() : composition.input();
                     if (WordFrequency.isEnglish(word) && code.equals(WordFrequency.englishDigits(word)))
                         frequency.forget(word); // Also covers a custom entry masking the same English hit.
-                    else if (expanded == null || !Arrays.asList(expanded.corrections).contains(word))
+                    else if (!WordFrequency.isEnglish(word)
+                            && (expanded == null || !Arrays.asList(expanded.corrections).contains(word)))
                         frequency.forget(wordKey(word));
                     personal.hide(code, word, pinStore);
                     pins = pinStore.load(composition.input());
                     mergeCandidates();
                     drawBar();
                 } else if (pin) {
-                    if (ranked != null && ranked.learnedEnglish(word)) return;
+                    if (WordFrequency.isEnglish(word) && !matches.exact.contains(word)) return;
                     pins = pinStore.toggle(composition.input(), word);
                     rankCandidates();
                     drawBar();
@@ -1555,6 +1635,7 @@ public final class JiugongService extends InputMethodService {
                 String visible = keyboard == null ? composition.display(words, expanded, loading, pins)
                         : keyboard.readingText();
                 if (composition.select(selected, visible)) {
+                    deletions.clear();
                     parts = null;
                     refresh();
                 }
@@ -1617,17 +1698,22 @@ public final class JiugongService extends InputMethodService {
                 break;
             case "符号":
                 symbolReturnMode = mode;
+                // The standard category strip has no shortcut back to the default grid.
+                symbolCategory = "默认";
                 switchMode(Mode.SYMBOLS);
                 break;
             case "数字":
-                numberReturnMode = chinese && mode == Mode.PINYIN ? Mode.PINYIN : Mode.LETTERS;
+                Mode origin = mode == Mode.SYMBOLS ? symbolReturnMode : mode;
+                // A 123 shortcut on the symbol grid can lead back to the same number page.
+                if (origin != Mode.NUMBERS)
+                    numberReturnMode = chinese && origin == Mode.PINYIN ? Mode.PINYIN : Mode.LETTERS;
                 switchMode(Mode.NUMBERS);
                 break;
             case "返回":
                 if (mode == Mode.NUMBERS) switchMode(numberReturnMode);
                 break;
             case "大写":
-                long now = System.currentTimeMillis();
+                long now = clock.getAsLong();
                 manualCase = true;
                 if (upperLocked) {
                     upperLocked = false;
@@ -1653,16 +1739,14 @@ public final class JiugongService extends InputMethodService {
                 enter();
                 break;
             default:
-                boolean returnToPinyin = chinese && mode == Mode.SYMBOLS;
                 String literal = held ? k.substring(3) : k;
-                commitLiteral(literal);
+                if (!commitLiteral(literal)) return;
                 if (mode == Mode.LETTERS && literal.length() == 1 && Character.isLetter(literal.charAt(0))
                         && upper && !upperLocked) {
                     upper = false;
                     drawLayout();
                 }
                 if (mode == Mode.LETTERS && literal.length() == 1 && Character.isLetter(literal.charAt(0))) {
-                    lastUpperTap = 0;
                     manualCase = upperLocked;
                     sentenceStart = false;
                     typedEnglish = true;
@@ -1674,7 +1758,8 @@ public final class JiugongService extends InputMethodService {
                         drawLayout();
                     }
                 }
-                if (returnToPinyin) switchMode(Mode.PINYIN);
+                // Custom symbol grids also send digits and letters as literal keys.
+                if (mode == Mode.SYMBOLS) switchMode(symbolReturnMode);
         }
     }
 
@@ -1684,7 +1769,7 @@ public final class JiugongService extends InputMethodService {
         Composition remainder = mode == Mode.PINYIN && !composition.empty() ? new Composition(composition) : suspended;
         mode = next;
         if (mode == Mode.PINYIN) temporaryEnglish = typedEnglish = false;
-        reset();
+        reset(next == Mode.NUMBERS);
         if (mode != Mode.PINYIN) suspended = remainder;
         else if (remainder != null) composition = remainder;
         readUpperSetting();

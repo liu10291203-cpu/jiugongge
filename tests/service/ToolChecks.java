@@ -137,6 +137,142 @@ final class ToolChecks {
         check(ime.anchor == 3 && ime.focus() == 4, "保留选区后重启选择以当前光标为新锚点");
     }
 
+    private static void selectAllBeforeNotice() {
+        ime.rejectAll = true;
+        try {
+            editor("甲乙😀", 0);
+            // The host has moved, but the panel still has the opening offset.
+            ime.getCurrentInputConnection().setSelection(1, 1);
+            edit("全选", "剪切");
+            check(ime.text.length() == 0 && ime.focus() == 0 && !Keyboard.canCopy,
+                    "光标通知前全选被拒时仍剪走全文，不留下半个表情");
+
+            editor("甲乙丙丁", 0);
+            ime.getCurrentInputConnection().setSelection(3, 1);
+            edit("全选");
+            check(ime.anchor == 0 && ime.focus() == 4 && Keyboard.canCopy,
+                    "反选通知前全选被拒时从当前选区右端计算全文长度");
+
+            editor("甲乙😀", 0);
+            ime.getCurrentInputConnection().setSelection(1, 1);
+            ime.unknownCursor = true;
+            int sent = ime.keyEvents;
+            edit("全选");
+            check(ime.keyEvents == sent + 2 && ime.lastCode == KeyEvent.KEYCODE_A
+                    && ime.lastMeta == KeyEvent.META_CTRL_ON && ime.focus() == 1 && ime.anchor == -1,
+                    "全选被拒且无法回读当前位置时发 Ctrl+A，不用旧光标划选");
+        } finally {
+            ime.unknownCursor = false;
+            ime.rejectAll = false;
+        }
+    }
+
+    private static void delayedMovement() {
+        editor("甲😀乙丙", 5);
+        edit("选择模式", "左", "左");
+        check(ime.anchor == 5 && ime.focus() == 3, "连续左扩两次已选中末尾两字");
+        // 第一键的通知晚于第二次 setSelection，宿主按升序回报端点。
+        ime.onUpdateSelection(5, 5, 4, 5, -1, -1);
+        edit("左", "剪切");
+        check("甲".contentEquals(ime.text) && ime.focus() == 1,
+                "迟到的左扩通知不让第三次扩选剪掉半个表情");
+
+        editor("甲乙😀丙", 0);
+        edit("选择模式", "右", "右");
+        ime.onUpdateSelection(0, 0, 0, 1, -1, -1);
+        edit("右", "剪切");
+        check("丙".contentEquals(ime.text) && ime.focus() == 0,
+                "迟到的右扩通知不让第三次扩选剪掉半个表情");
+
+        editor("甲乙😀丙", 0);
+        edit("右", "右");
+        ime.onUpdateSelection(0, 0, 1, 1, -1, -1);
+        edit("右");
+        check(ime.focus() == 4 && !Keyboard.canCopy, "普通右移遇到迟到的光标通知仍跨过完整表情");
+    }
+
+    private static void movementAfterShortcut() {
+        editor("甲😀乙", 4);
+        edit("选择模式");
+        int sent = ime.keyEvents;
+        ime.noContext = true;
+        try {
+            edit("左");
+        } finally {
+            ime.noContext = false;
+        }
+        check(ime.keyEvents == sent + 2 && ime.lastCode == KeyEvent.KEYCODE_DPAD_LEFT
+                && ime.lastMeta == KeyEvent.META_SHIFT_ON, "首次左扩交给宿主处理");
+        // 宿主已处理 Shift + 左，下一键先于选区通知到达。
+        ime.getCurrentInputConnection().setSelection(4, 3);
+        edit("左", "剪切");
+        check("甲".contentEquals(ime.text) && ime.focus() == 1,
+                "宿主代为扩选后未收到通知也从新位置跨过完整表情");
+
+        editor("甲😀乙", 0);
+        sent = ime.keyEvents;
+        ime.rejectRange = true;
+        try {
+            edit("右");
+        } finally {
+            ime.rejectRange = false;
+        }
+        check(ime.keyEvents == sent + 2 && ime.lastCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                && ime.lastMeta == 0, "首次普通右移被拒后交给宿主处理");
+        ime.getCurrentInputConnection().setSelection(1, 1);
+        edit("右");
+        check(ime.focus() == 3 && !Keyboard.canCopy, "宿主代为移动后未收到通知也从新位置跨过完整表情");
+
+        editor("甲😀乙", 0);
+        edit("选择模式", "右", "选择模式", "选择模式");
+        ime.onUpdateSelection(0, 0, 0, 1, -1, -1);
+        edit("右", "剪切");
+        check("甲乙".contentEquals(ime.text) && ime.focus() == 1,
+                "重开选择模式后原选区的重复通知不翻转新锚点");
+    }
+
+    private static void delayedMovementBoundaries() {
+        editor("甲😀乙丙丁戊", 7);
+        edit("左", "左", "选择模式", "左", "左");
+        // 进入选择模式前的光标通知迟到，宿主按升序返回当前的反向选区。
+        ime.onUpdateSelection(7, 7, 6, 6, -1, -1);
+        ime.getCurrentInputConnection().setSelection(3, 5);
+        edit("左", "剪切");
+        check("甲丁戊".contentEquals(ime.text) && ime.focus() == 1,
+                "旧光标通知不改变升序回读的反向选区锚点");
+
+        editor("甲😀乙丙", 5);
+        edit("选择模式", "左", "左");
+        ime.onUpdateSelection(5, 5, 4, 5, -1, -1);
+        int sent = ime.keyEvents;
+        ime.unknownCursor = true;
+        try {
+            edit("左", "左");
+            check(ime.anchor == 5 && ime.focus() == 3 && ime.keyEvents == sent + 4
+                    && ime.lastCode == KeyEvent.KEYCODE_DPAD_LEFT && ime.lastMeta == KeyEvent.META_SHIFT_ON,
+                    "迟到通知后连续两次无法核对选区都交给宿主扩选");
+        } finally {
+            ime.unknownCursor = false;
+        }
+        // 桩仅记录快捷键。恢复回读后应从真实选区继续。
+        edit("左", "剪切");
+        check("甲".contentEquals(ime.text), "选区回读恢复后仍从实际活动端继续扩选");
+
+        editor("甲乙😀丙", 0);
+        edit("右", "右");
+        ime.onUpdateSelection(0, 0, 1, 1, -1, -1);
+        sent = ime.keyEvents;
+        ime.unknownCursor = true;
+        try {
+            edit("右");
+            check(ime.focus() == 2 && ime.keyEvents == sent + 2
+                    && ime.lastCode == KeyEvent.KEYCODE_DPAD_RIGHT && ime.lastMeta == 0,
+                    "迟到通知后无法核对普通光标时发送不带 Shift 的方向键");
+        } finally {
+            ime.unknownCursor = false;
+        }
+    }
+
     private static void linesAndSentences() {
         editor("abcde\nxy\n12345", 12);
         edit("上");
@@ -184,6 +320,125 @@ final class ToolChecks {
             edit("选择模式", action, "剪切");
             check("😀乙".contentEquals(ime.text), action + "扩选剪切不拆后文窗口末尾的代理对");
         }
+    }
+
+    private static void clippedDocumentEnd() {
+        String text = "甲乙😀丙";
+        for (String action : new String[]{"结尾", "全选"}) {
+            editor(text, 1);
+            boolean all = action.equals("全选");
+            if (!all) edit("选择模式");
+            int sent = ime.keyEvents;
+            ime.rejectAll = all;
+            ime.suffixLimit = 2; // 宿主只返回乙和表情的高代理项。
+            try {
+                edit(action);
+            } finally {
+                ime.suffixLimit = Integer.MAX_VALUE;
+                ime.rejectAll = false;
+            }
+            // 桩只记录快捷键，不代替宿主扩选。
+            edit("剪切");
+            check(text.contentEquals(ime.text) && ime.focus() == 1, action + "遇截断后文不选中半个表情供剪切");
+            check(ime.keyEvents == sent + 2 && ime.lastCode == (all ? KeyEvent.KEYCODE_A : KeyEvent.KEYCODE_MOVE_END)
+                    && ime.lastMeta == (KeyEvent.META_CTRL_ON | (all ? 0 : KeyEvent.META_SHIFT_ON)),
+                    action + "无法确认全文末尾时交给宿主处理");
+        }
+        editor("甲乙😀", 1);
+        edit("选择模式", "结尾", "剪切");
+        check("甲".contentEquals(ime.text), "后文以完整表情结束时仍可扩选到结尾并剪切");
+    }
+
+    private static void clippedCursorPrefix() {
+        String text = "甲乙😀丙";
+        ime.unknownCursor = true;
+        ime.prefixLimit = 2; // 光标在末尾，宿主只返回表情的低代理项和丙。
+        try {
+            editor(text, text.length());
+            int sent = ime.keyEvents;
+            edit("选择模式", "左", "剪切");
+            check(text.contentEquals(ime.text) && ime.focus() == text.length(),
+                    "前文开头被截断时不从错误锚点扩选并剪切");
+            check(ime.keyEvents == sent + 2 && ime.lastCode == KeyEvent.KEYCODE_DPAD_LEFT
+                    && ime.lastMeta == KeyEvent.META_SHIFT_ON, "锚点未知时交给宿主处理 Shift 左移");
+
+            editor(text, text.length());
+            sent = ime.keyEvents;
+            edit("左");
+            check(ime.focus() == text.length() && ime.keyEvents == sent + 2
+                    && ime.lastCode == KeyEvent.KEYCODE_DPAD_LEFT && ime.lastMeta == 0,
+                    "截断前文不作为绝对光标位置，普通左移不带 Shift");
+
+            editor("😀丙", 2);
+            edit("选择模式", "左", "剪切");
+            check("丙".contentEquals(ime.text), "前文从完整表情开始时仍可按长度定位并剪切");
+        } finally {
+            ime.prefixLimit = Integer.MAX_VALUE;
+            ime.unknownCursor = false;
+        }
+    }
+
+    private static void splitSurrogateContext() {
+        ime.unknownCursor = false;
+        ime.prefixLimit = 1; // 已知绝对光标，但前文窗口只返回表情的低代理项。
+        try {
+            String text = "甲乙😀丙";
+            editor(text, text.length() - 1);
+            int sent = ime.keyEvents;
+            edit("选择模式", "左");
+            check(ime.focus() == text.length() - 1 && ime.keyEvents == sent + 2
+                    && ime.lastCode == KeyEvent.KEYCODE_DPAD_LEFT
+                    && ime.lastMeta == KeyEvent.META_SHIFT_ON,
+                    "前文窗口只剩低代理项时扩选交给宿主处理");
+
+            editor(text, text.length() - 1);
+            sent = ime.keyEvents;
+            edit("左");
+            check(ime.focus() == text.length() - 1 && ime.keyEvents == sent + 2
+                    && ime.lastCode == KeyEvent.KEYCODE_DPAD_LEFT && ime.lastMeta == 0,
+                    "前文窗口只剩低代理项时普通左移交给宿主处理");
+        } finally {
+            ime.prefixLimit = Integer.MAX_VALUE;
+        }
+    }
+
+    private static void unreadableFirstStep(String action, int code, int offset) {
+        String text = "甲😀乙";
+        editor(text, offset);
+        edit("选择模式");
+        int sent = ime.keyEvents;
+        ime.noContext = true;
+        try {
+            edit(action);
+        } finally {
+            ime.noContext = false;
+        }
+        // 桩只记录方向键。首次扩选不能在宿主处理前自行选中半个表情。
+        edit("剪切");
+        check(text.contentEquals(ime.text) && ime.focus() == offset && !Keyboard.canCopy,
+                "相邻文字不可读时首次向" + action + "扩选再剪切不拆表情");
+        check(ime.keyEvents == sent + 2 && ime.lastCode == code && ime.lastMeta == KeyEvent.META_SHIFT_ON,
+                "相邻文字不可读时首次扩选交给宿主处理 Shift + " + action);
+    }
+
+    private static void unreadableSelection(String action, int code, boolean fromEnd) {
+        editor("甲😀乙", fromEnd ? 3 : 1);
+        edit("选择模式", fromEnd ? "左" : "右");
+        int sent = ime.keyEvents;
+        // 两种宿主分别返回 null 和抛出不支持异常。
+        ime.selectionSnapshot = fromEnd ? "" : null;
+        ime.unsupportedSelection = !fromEnd;
+        try {
+            edit(action);
+        } finally {
+            ime.selectionSnapshot = null;
+            ime.unsupportedSelection = false;
+        }
+        edit("剪切");
+        // 桩只记录方向键，不代替宿主执行，原来选中的表情应完整剪走。
+        check("甲乙".contentEquals(ime.text), "选区不可读时向" + action + "缩选再剪切不残留半个表情");
+        check(ime.keyEvents == sent + 2 && ime.lastCode == code && ime.lastMeta == KeyEvent.META_SHIFT_ON,
+                "选区不可读时交给宿主处理 Shift + " + action);
     }
 
     private static void hostAndRepeat() {
@@ -350,8 +605,23 @@ final class ToolChecks {
         menuClearing();
         menuSettings();
         movement();
+        selectAllBeforeNotice();
+        delayedMovement();
+        movementAfterShortcut();
+        delayedMovementBoundaries();
         linesAndSentences();
         clippedSelection();
+        clippedDocumentEnd();
+        clippedCursorPrefix();
+        splitSurrogateContext();
+        unreadableFirstStep("左", KeyEvent.KEYCODE_DPAD_LEFT, 3);
+        unreadableFirstStep("右", KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+        unreadableFirstStep("上", KeyEvent.KEYCODE_DPAD_UP, 3);
+        unreadableFirstStep("下", KeyEvent.KEYCODE_DPAD_DOWN, 1);
+        unreadableSelection("左", KeyEvent.KEYCODE_DPAD_LEFT, false);
+        unreadableSelection("右", KeyEvent.KEYCODE_DPAD_RIGHT, true);
+        unreadableSelection("上", KeyEvent.KEYCODE_DPAD_UP, false);
+        unreadableSelection("下", KeyEvent.KEYCODE_DPAD_DOWN, true);
         hostAndRepeat();
     }
 }

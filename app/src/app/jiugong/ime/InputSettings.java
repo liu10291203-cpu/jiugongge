@@ -7,6 +7,7 @@ final class InputSettings {
     static final String RESTORE = "restore_pinyin";
     static final String LIMIT = "learning_limit";
     static final Flag UPPER = new Flag("auto_upper", true);
+    static final Flag ENGLISH = new Flag("t9_english", true);
     static final Flag RESTORE_PINYIN = new Flag(RESTORE, true);
     static final Flag DELETE_SWIPE = new Flag("delete_swipe", true);
     static final Flag AUTO_CALCULATE = new Flag("auto_calculate", true);
@@ -21,7 +22,7 @@ final class InputSettings {
     static final Size THRESHOLD = new Size("learning_threshold", 3, 1, 10);
     static final SymbolColumn CHINESE_SYMBOLS = new SymbolColumn("chinese_symbols", "中文符号", Punctuation.items());
     static final SymbolColumn NUMBER_SYMBOLS = new SymbolColumn("number_symbols", "数字符号", KeyboardGrid.numberSide(false));
-    private static final Setting[] ALL = {UPPER, RESTORE_PINYIN, DELETE_SWIPE, AUTO_CALCULATE, LEARNING,
+    private static final Setting[] ALL = {UPPER, ENGLISH, RESTORE_PINYIN, DELETE_SWIPE, AUTO_CALCULATE, LEARNING,
             ROW_HEIGHT, CANDIDATE_HEIGHT, CANDIDATE_SIZE, VIBRATION, STRONG_AMPLITUDE, SOUND, PROMOTIONS, THRESHOLD,
             CHINESE_SYMBOLS, NUMBER_SYMBOLS};
 

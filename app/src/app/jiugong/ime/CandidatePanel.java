@@ -74,6 +74,14 @@ final class CandidatePanel {
 
     private void collect(String[] folded, List<String> pins, Map<String, List<String>> primary) {
         List<String> bar = Arrays.asList(folded);
+        // Keep the shared frequency order before adding the expansion-only groups.
+        for (String word : folded) {
+            if (WordFrequency.isEnglish(word) && !more.customExact.contains(word)
+                    && !more.learnedEnds.containsKey(word)) {
+                for (String candidate : folded) priority(candidate);
+                break;
+            }
+        }
         for (String pin : pins) {
             if (bar.contains(pin) || more.extraEnds.containsKey(pin)) priority(pin);
         }

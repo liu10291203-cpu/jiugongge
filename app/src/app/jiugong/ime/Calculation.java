@@ -34,8 +34,10 @@ final class Calculation {
         this.expression = expression;
         this.result = result;
         addDates(now, generation);
-        choices.add(new Choice(result, "计算/替换/" + expression, false));
-        choices.add(new Choice(equation(), "计算/追加/" + expression, true));
+        // A delayed click must not target a later occurrence of the same expression.
+        String target = generation + "/" + expression;
+        choices.add(new Choice(result, "计算/替换/" + target, false));
+        choices.add(new Choice(equation(), "计算/追加/" + target, true));
     }
 
     String equation() { return expression + "=" + result; }
@@ -93,13 +95,22 @@ final class Calculation {
             start--;
             if (end - start > LIMIT) return null;
         }
-        if (start == 0 && end < position) return null;
-        if (start > 0) {
-            int boundary = Character.codePointBefore(text, start);
-            if (Character.getType(boundary) == Character.SURROGATE) return null;
+        // Check the base character behind any combining marks without moving the expression start.
+        int before = start;
+        while (before > 0) {
+            int boundary = Character.codePointBefore(text, before);
+            int type = Character.getType(boundary);
+            if (type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                    || type == Character.ENCLOSING_MARK) {
+                before -= Character.charCount(boundary);
+                continue;
+            }
+            if (type == Character.SURROGATE) return null;
             if (Character.isLetterOrDigit(boundary)
                     && Character.UnicodeScript.of(boundary) != Character.UnicodeScript.HAN) return null;
+            break;
         }
+        if (before == 0 && end < position) return null;
         return text.subSequence(start, end).toString();
     }
 

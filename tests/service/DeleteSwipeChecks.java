@@ -19,7 +19,11 @@ final class DeleteSwipeChecks {
         gestures();
         history();
         allBefore();
+        restoreSelectionAtBatchEnd();
         ordinary();
+        delayedSelection();
+        backspaceBeforeDeleteAll();
+        selectedBackspaceBeforeDeleteAll();
         edgeCases();
         invalidation();
         settings();
@@ -172,6 +176,33 @@ final class DeleteSwipeChecks {
         check(ime.focus() == 200000, "拒绝回填不丢步骤，可重试");
     }
 
+    private static void restoreSelectionAtBatchEnd() {
+        fresh();
+        ime.text.append("甲😀乙");
+        ime.trailing = 1;
+        tap("6", "4", UP);
+        check(ime.text.length() == 0 && Keyboard.raw.isEmpty(), "批末定位前已清空正文和拼音");
+        Keyboard.deleteHint = null;
+        ime.deferSelection = true;
+        tap(DOWN);
+        ime.deferSelection = false;
+        check("甲😀乙".contentEquals(ime.text) && ime.focus() == 3 && ime.batchDepth == 0,
+                "宿主批末才移动光标时正文和原位置均已恢复");
+        check("64".equals(Keyboard.raw) && "64".equals(EngineWorker.input) && Keyboard.deleteHint == null,
+                "批末定位成功后同一次下滑还应恢复拼音并重新查词");
+
+        fresh();
+        ime.text.append("甲乙");
+        ime.trailing = 1;
+        tap("6", "4", UP);
+        Keyboard.deleteHint = null;
+        ime.ignoreRange = true;
+        tap(DOWN);
+        ime.ignoreRange = false;
+        check(ime.focus() == 2 && ime.batchDepth == 0 && Keyboard.deleteHint != null && Keyboard.raw.isEmpty(),
+                "批末仍未回到原位置时不在错误光标处恢复拼音");
+    }
+
     private static void ordinary() {
         fresh();
         ime.text.append("甲乙丙丁尾");
@@ -195,7 +226,173 @@ final class DeleteSwipeChecks {
         check(after.equals(Keyboard.raw) && ime.text.length() == 0, "组合内退格不入栈");
     }
 
+    private static void delayedSelection() {
+        fresh();
+        ime.text.append("甲乙丙丁尾");
+        ime.trailing = 1;
+        tap("退格", "退格");
+        check("甲乙尾".contentEquals(ime.text) && ime.focus() == 2, "连续点删已生效，宿主尚未通知选区");
+        ime.onUpdateSelection(4, 4, 3, 3, -1, -1);
+        ime.onUpdateSelection(3, 3, 2, 2, -1, -1);
+        tap(DOWN);
+        check("甲乙丙尾".contentEquals(ime.text) && ime.focus() == 3, "较早的光标通知不应清掉第二次点删");
+        tap(DOWN);
+        check("甲乙丙丁尾".contentEquals(ime.text) && ime.focus() == 4, "两次快速点删仍可按原顺序逐步撤回");
+
+        fresh();
+        ime.text.append("甲乙丙");
+        Keyboard.holdErase();
+        Keyboard.tick();
+        Keyboard.tick();
+        Keyboard.repeat.stop();
+        ime.onUpdateSelection(3, 3, 2, 2, -1, -1);
+        ime.onUpdateSelection(2, 2, 1, 1, -1, -1);
+        ime.onUpdateSelection(1, 1, 0, 0, -1, -1);
+        tap(DOWN);
+        check("甲乙丙".contentEquals(ime.text) && ime.focus() == 3, "长按松手后才收到中间位置仍可整步撤回");
+
+        fresh();
+        String many = "甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己庚辛壬癸尾";
+        ime.text.append(many);
+        for (int i = 0; i < many.length(); i++) tap("退格");
+        for (int i = many.length(); i > 0; i--) ime.onUpdateSelection(i, i, i - 1, i - 1, -1, -1);
+        for (int i = 0; i < many.length(); i++) tap(DOWN);
+        check(many.substring(0, 20).contentEquals(ime.text), "首步已淘汰时旧通知不影响最近 20 步撤回");
+
+        fresh();
+        ime.text.append("甲乙尾");
+        ime.trailing = 1;
+        tap("退格", "退格", DOWN);
+        check("甲尾".contentEquals(ime.text), "退格通知未到时能先撤回一步");
+        ime.onUpdateSelection(2, 2, 1, 1, -1, -1);
+        ime.onUpdateSelection(1, 1, 0, 0, -1, -1);
+        ime.onUpdateSelection(0, 0, 1, 1, -1, -1);
+        tap(DOWN);
+        check("甲乙尾".contentEquals(ime.text) && ime.focus() == 2, "撤回前的退格通知补齐后仍能继续撤回");
+
+        fresh();
+        ime.text.append("甲乙丙丁");
+        tap("退格", "退格");
+        Keyboard.holdErase();
+        ime.onUpdateSelection(4, 4, 3, 3, -1, -1);
+        Keyboard.tick();
+        Keyboard.repeat.stop();
+        for (int i = 3; i > 0; i--) ime.onUpdateSelection(i, i, i - 1, i - 1, -1, -1);
+        tap(DOWN);
+        check("甲乙".contentEquals(ime.text), "部分点删通知在长按期间到达，松手仍能整步撤回连删");
+        tap(DOWN, DOWN);
+        check("甲乙丙丁".contentEquals(ime.text), "长按之前的两次点删仍能逐步撤回");
+
+        fresh();
+        ime.text.append("甲乙丙");
+        tap("退格", "退格", "退格");
+        ime.onUpdateSelection(3, 3, 0, 0, -1, -1);
+        tap(DOWN, DOWN);
+        ime.onUpdateSelection(0, 0, 1, 1, -1, -1);
+        ime.onUpdateSelection(1, 1, 2, 2, -1, -1);
+        tap(DOWN);
+        check("甲乙丙".contentEquals(ime.text), "快速连撤的中间通知不清掉剩余一步");
+
+        fresh();
+        ime.text.append("甲乙丙丁尾");
+        ime.trailing = 1;
+        tap("退格", "退格");
+        ime.onUpdateSelection(2, 2, 3, 3, -1, -1);
+        ime.onUpdateSelection(3, 3, 2, 2, -1, -1);
+        tap(DOWN);
+        check("甲乙尾".contentEquals(ime.text), "向右移走又返回的通知不能当成延迟退格");
+
+        for (boolean unknown : new boolean[]{false, true}) {
+            fresh();
+            ime.text.append("甲乙丙丁尾");
+            ime.trailing = 1;
+            tap("退格", "退格");
+            ime.unknownCursor = unknown;
+            if (!unknown) ime.trailing = 0;
+            ime.onUpdateSelection(4, 4, 3, 3, -1, -1);
+            ime.unknownCursor = false;
+            ime.trailing = 1;
+            ime.onUpdateSelection(3, 3, 2, 2, -1, -1);
+            tap(DOWN);
+            check("甲乙尾".contentEquals(ime.text), unknown
+                    ? "无法回读光标时不猜测通知已过期" : "光标确实移到中间位置后再返回也清栈");
+        }
+    }
+
+    private static void backspaceBeforeDeleteAll() {
+        fresh();
+        ime.text.append("甲乙丙丁尾");
+        ime.trailing = 1;
+        tap("退格", UP);
+        check(ime.text.length() == 0 && ime.focus() == 0, "点删后上滑已清空光标两侧");
+        ime.onUpdateSelection(4, 4, 3, 3, -1, -1);
+        ime.onUpdateSelection(3, 3, 0, 0, -1, -1);
+        tap(DOWN);
+        check("甲乙丙尾".contentEquals(ime.text) && ime.focus() == 3, "上滑后才收到点删通知仍能撤回整段");
+        tap(DOWN);
+        check("甲乙丙丁尾".contentEquals(ime.text) && ime.focus() == 4, "整段撤回后还能单独撤回先前的点删");
+
+        fresh();
+        ime.text.append("甲乙丙丁");
+        tap("退格", "退格", UP, DOWN);
+        ime.onUpdateSelection(4, 4, 2, 2, -1, -1);
+        ime.onUpdateSelection(2, 2, 0, 0, -1, -1);
+        ime.onUpdateSelection(0, 0, 2, 2, -1, -1);
+        tap(DOWN, DOWN);
+        check("甲乙丙丁".contentEquals(ime.text) && ime.focus() == 4, "先撤回整段再收到归零通知仍保留两次点删");
+
+        fresh();
+        ime.text.append("甲乙丙");
+        tap("退格", UP);
+        ime.unknownCursor = true;
+        ime.onUpdateSelection(3, 3, 2, 2, -1, -1);
+        ime.unknownCursor = false;
+        ime.onUpdateSelection(2, 2, 0, 0, -1, -1);
+        tap(DOWN);
+        check(ime.text.length() == 0, "上滑后无法回读零位时不把非零通知当成过期点删");
+    }
+
+    private static void selectedBackspaceBeforeDeleteAll() {
+        for (boolean reversed : new boolean[]{false, true}) {
+            fresh();
+            ime.text.append("甲😀尾");
+            int from = reversed ? 3 : 1, to = reversed ? 1 : 3;
+            ime.anchor = from;
+            ime.trailing = ime.text.length() - to;
+            ime.onUpdateSelection(0, 0, from, to, -1, -1);
+            tap("退格", UP);
+            if (reversed) tap(DOWN);
+            ime.onUpdateSelection(from, to, 1, 1, -1, -1);
+            ime.onUpdateSelection(1, 1, 0, 0, -1, -1);
+            if (!reversed) tap(DOWN);
+            check("甲尾".contentEquals(ime.text) && ime.focus() == 1,
+                    "选区退格通知迟到仍能撤回整段，反选=" + reversed);
+            ime.onUpdateSelection(0, 0, 1, 1, -1, -1);
+            tap(DOWN);
+            check("甲😀尾".contentEquals(ime.text) && ime.focus() == 3,
+                    "整段撤回后仍能恢复选中的表情，反选=" + reversed);
+        }
+
+        fresh();
+        ime.text.append("甲乙丙尾");
+        ime.anchor = 1;
+        ime.trailing = 1;
+        tap("退格", UP);
+        ime.onUpdateSelection(2, 3, 1, 1, -1, -1);
+        ime.onUpdateSelection(1, 1, 0, 0, -1, -1);
+        tap(DOWN);
+        check(ime.text.length() == 0, "旧选区只匹配末端时不把通知当成已知退格");
+    }
+
     private static void invalidation() {
+        for (String choice : new String[]{"L", "5", "l"}) {
+            fresh();
+            ime.text.append("甲乙");
+            tap("6", "4", UP, "长按/" + choice);
+            check(ime.text.length() == 0 && choice.equals(Keyboard.raw), "上滑清空后长按开始新组合 " + choice);
+            tap(DOWN);
+            check(ime.text.length() == 0 && choice.equals(Keyboard.raw), "下滑不能用旧正文和拼音覆盖长按新组合 " + choice);
+        }
         for (String action : new String[]{"空格", "回车", "。", SpaceSwipe.LEFT}) {
             fresh();
             ime.text.append("甲乙");

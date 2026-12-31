@@ -11,12 +11,21 @@ final class EditorSelection {
     private static final int WINDOW = 4096;
     private static final int END_WINDOW = 65536;
     private int start = -1, end = -1, anchor = -1;
-    private boolean extending, rangeWithoutOffsets;
+    private boolean extending, rangeWithoutOffsets, splitContext;
+    private boolean verifyOnMove;
 
     void update(int start, int end) {
+        // A callback may describe an earlier key in a run of moves.
+        verifyOnMove |= this.start != start || this.end != end;
+        remember(start, end);
+    }
+
+    private void remember(int start, int end) {
         rangeWithoutOffsets = false;
-        // Some editors sort a backwards selection in their asynchronous callback.
-        if (extending && this.start == anchor && end == anchor) {
+        // Re-entering selection mode can make the existing focus the new anchor.
+        if (this.start == start && this.end == end) return;
+        // A sorted range can follow a stale callback that did not include the anchor.
+        if (extending && anchor >= 0 && end == anchor) {
             this.start = end;
             this.end = start;
         } else {
@@ -45,26 +54,46 @@ final class EditorSelection {
         return null;
     }
 
+    static boolean movedOrSelected(InputConnection ic, int position) {
+        ExtractedText t = offsets(ic);
+        if (t == null) return selectedLength(ic) > 0;
+        return t.selectionStart != t.selectionEnd
+                || (position >= 0 && t.startOffset + t.selectionStart != position);
+    }
+
+    private boolean readOffsets(InputConnection ic) {
+        ExtractedText t = offsets(ic);
+        if (t == null) return false;
+        remember(t.startOffset + t.selectionStart, t.startOffset + t.selectionEnd);
+        verifyOnMove = false;
+        return true;
+    }
+
+    private static int selectedLength(InputConnection ic) {
+        try {
+            CharSequence selected = ic.getSelectedText(0);
+            return selected == null ? 0 : selected.length();
+        } catch (UnsupportedOperationException ignored) {
+            return 0;
+        }
+    }
+
     void sync(InputConnection ic) {
         if (ic == null) {
-            update(-1, -1);
+            remember(-1, -1);
             return;
         }
-        ExtractedText t = offsets(ic);
-        if (t != null) {
-            update(t.startOffset + t.selectionStart, t.startOffset + t.selectionEnd);
-        } else if (start < 0 || end < 0) {
-            // Don't mistake a full window for the beginning of a long document.
-            int length = 0;
-            try {
-                CharSequence selected = ic.getSelectedText(0);
-                length = selected == null ? 0 : selected.length();
-            } catch (UnsupportedOperationException ignored) {}
+        if (!readOffsets(ic) && (start < 0 || end < 0)) {
+            int length = selectedLength(ic);
             rangeWithoutOffsets = length > 0;
             try {
                 CharSequence before = ic.getTextBeforeCursor(END_WINDOW, 0);
-                if (before != null && before.length() < END_WINDOW)
-                    update(before.length(), before.length() + length);
+                // A full window or a leading low surrogate cannot establish the document start.
+                if (before != null && before.length() < END_WINDOW
+                        && (before.length() == 0 || !Character.isLowSurrogate(before.charAt(0)))) {
+                    remember(before.length(), before.length() + length);
+                    verifyOnMove = false;
+                }
             } catch (UnsupportedOperationException ignored) {}
         }
     }
@@ -73,7 +102,7 @@ final class EditorSelection {
         if (from < 0 || to < 0) return false;
         try {
             if (!ic.setSelection(from, to)) return false;
-            update(from, to);
+            remember(from, to);
             return true;
         } catch (UnsupportedOperationException ignored) {
             return false;
@@ -102,7 +131,8 @@ final class EditorSelection {
             case "全选":
                 stop();
                 if (menu(ic, android.R.id.selectAll)) update(-1, -1);
-                else if (!set(ic, 0, documentEnd(ic)))
+                // The suffix starts at the host's current range, which may have moved before notification.
+                else if (!readOffsets(ic) || !set(ic, 0, documentEnd(ic)))
                     shortcut(ic, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON);
                 sync(ic);
                 return;
@@ -135,19 +165,29 @@ final class EditorSelection {
         if (start < 0 || end < 0) return -1;
         try {
             CharSequence after = ic.getTextAfterCursor(END_WINDOW, 0);
-            if (after != null && after.length() < END_WINDOW)
-                return Math.max(start, end) + after.length();
+            if (after != null && after.length() < END_WINDOW) {
+                // Even a short reply can stop halfway through a surrogate pair.
+                int length = after.length();
+                if (length > 0 && Character.isHighSurrogate(after.charAt(length - 1))) return -1;
+                return Math.max(start, end) + length;
+            }
         } catch (UnsupportedOperationException ignored) {}
         return -1;
     }
 
     private String context(InputConnection ic, boolean before, int at, int limit) {
+        splitContext = false;
         String text = readContext(ic, before, at, limit);
         if (text == null || text.isEmpty()) return text;
         // The host or our UTF-16 limit can split a surrogate pair at the far edge.
-        if (before && Character.isLowSurrogate(text.charAt(0))) return text.substring(1);
-        if (!before && Character.isHighSurrogate(text.charAt(text.length() - 1)))
+        if (before && Character.isLowSurrogate(text.charAt(0))) {
+            if (text.length() == 1) { splitContext = true; return null; }
+            return text.substring(1);
+        }
+        if (!before && Character.isHighSurrogate(text.charAt(text.length() - 1))) {
+            if (text.length() == 1) { splitContext = true; return null; }
             return text.substring(0, text.length() - 1);
+        }
         return text;
     }
 
@@ -174,10 +214,15 @@ final class EditorSelection {
         }
     }
 
-    private static int step(String text, boolean back) {
-        if (text == null) return 1;
-        if (text.isEmpty()) return 0;
-        return Character.charCount(back ? text.codePointBefore(text.length()) : text.codePointAt(0));
+    private int adjacent(String text, int at, boolean back) {
+        if (text == null) {
+            // Even the first step from a collapsed anchor can split a surrogate pair.
+            if (extending || selected()) return -1;
+            return back ? Math.max(0, at - 1) : at + 1;
+        }
+        if (text.isEmpty()) return at;
+        return back ? at - Character.charCount(text.codePointBefore(text.length()))
+                : at + Character.charCount(text.codePointAt(0));
     }
 
     private static boolean newline(char ch) { return ch == '\n' || ch == '\r'; }
@@ -198,7 +243,12 @@ final class EditorSelection {
 
     private int vertical(InputConnection ic, int at, boolean up) {
         String before = context(ic, true, at, WINDOW);
-        if (before == null) return up ? Math.max(0, at - 1) : at + step(context(ic, false, at, 2), false);
+        boolean splitBefore = splitContext;
+        if (before == null) {
+            String after = up ? null : context(ic, false, at, 2);
+            if (splitBefore || splitContext) return -1;
+            return adjacent(after, at, up);
+        }
         int row = lineStart(before, before.length());
         int col = before.codePointCount(row, before.length());
         if (up) {
@@ -208,7 +258,7 @@ final class EditorSelection {
             return at - before.length() + column(before, lineStart(before, last), last, col);
         }
         String after = context(ic, false, at, WINDOW);
-        if (after == null) return at + 1;
+        if (after == null) return splitContext ? -1 : adjacent(null, at, false);
         int next = lineEnd(after, 0);
         if (next == after.length()) return at + next;
         if (after.charAt(next++) == '\r' && next < after.length() && after.charAt(next) == '\n') next++;
@@ -232,6 +282,8 @@ final class EditorSelection {
     }
 
     private void move(InputConnection ic, String action) {
+        // Never mix unconfirmed offsets with context from the current selection.
+        if (verifyOnMove && !readOffsets(ic)) remember(-1, -1);
         int at = end, target = -1, fallback, meta = 0;
         switch (action) {
             case "左":
@@ -239,7 +291,10 @@ final class EditorSelection {
                 boolean left = "左".equals(action);
                 fallback = left ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
                 if (!extending && selected()) target = left ? Math.min(start, end) : Math.max(start, end);
-                else if (at >= 0) target = at + (left ? -1 : 1) * step(context(ic, left, at, 2), left);
+                else if (at >= 0) {
+                    String adjacentText = context(ic, left, at, 2);
+                    target = splitContext ? -1 : adjacent(adjacentText, at, left);
+                }
                 break;
             case "上":
             case "下":
@@ -262,8 +317,13 @@ final class EditorSelection {
                 break;
             default: return;
         }
-        if (!set(ic, extending ? anchor : target, target))
+        if (!set(ic, extending ? anchor : target, target)) {
             shortcut(ic, fallback, meta | (extending ? KeyEvent.META_SHIFT_ON : 0));
+            // The host may move before its callback arrives. Only infer button state.
+            verifyOnMove = true;
+            remember(-1, -1);
+            if (extending) rangeWithoutOffsets = selectedLength(ic) > 0;
+        }
     }
 
     private static void shortcut(InputConnection ic, int code, int meta) {

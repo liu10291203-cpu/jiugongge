@@ -69,7 +69,8 @@ public final class GuideActivity extends Activity {
             + "点候选或按空格 → 选词上屏。\n"
             + "还有拼音时，按回车键「确认」输入栏里剩下的字母，保留大小写，自动去掉分隔符。已选的汉字保留。松开再按才换行、发送或搜索。\n"
             + "按 86536，在左列依次点 t、o、ken，按「确认」输入 token。按 94374486536，先选 zhe、shi，点「这是」，再同样操作就能输入这是token。\n"
-            + "开启词频学习后，默认设置下，用「确认」输入 token 满 3 次，再按 86536 可点选 token。空格仍选原首选。\n"
+            + "「输入设置」里的「九键英文候选」默认开启。按 4355 可补全 hello。中英文按词频一起排，空格输入首选。关闭后不再显示词库英文和已学英文。\n"
+            + "开启词频学习后，默认设置下，用「确认」输入 token 满 3 次，再按 86536 可点选 token。\n"
             + "左列可逐个选小写或大写字母。如果点小写字母只改了第一个声母，长按该字母锁定，再选下一位。\n"
             + "左列小写和大写字母之间显示当前键的数字。点数字锁定这一位，按「确认」原样输入，也可继续打拼音，选词时一起输入。\n"
             + "点关联字 → 接着输入。有关联字时，按退格或重输只收起关联字，再退格删字。\n"
@@ -120,7 +121,7 @@ public final class GuideActivity extends Activity {
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。\n"
             + "上滑退格键清空全部正文和正在拼写的内容，下滑一次全部恢复。点删或长按连删也可逐次下滑撤回。切换输入框或关闭键盘后撤回记录清空。";
-    private static final String VERSION = "版本 0.1.65  ·  66";
+    private static final String VERSION = "版本 0.1.68  ·  69";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), LEXICON("分类词库"),
@@ -791,6 +792,7 @@ public final class GuideActivity extends Activity {
         layout.setOnClickListener(view -> startActivity(new Intent(this, LayoutEditorActivity.class)));
         add(layout, 10);
         toggle("句首自动大写", InputSettings.UPPER);
+        toggle("九键英文候选", InputSettings.ENGLISH);
         toggle("删错恢复拼音", InputSettings.RESTORE_PINYIN);
         toggle("删除键上下滑", InputSettings.DELETE_SWIPE);
         toggle("算式自动计算", InputSettings.AUTO_CALCULATE);

@@ -9,6 +9,7 @@
 |[librime](https://github.com/rime/librime/tree/de4700e9f6b75b109910613df907965e3cbe0567)|1.16.1，预构建来源见下文，含 Fcitx5 Android 构建补丁|BSD-3-Clause，拼写运算、分词、候选与排序|
 |[rime-pinyin-simp](https://github.com/rime/rime-pinyin-simp/tree/615f87326eb3a03bc529c1e0c63b2f6bd30fa456)|上述提交的 pinyin_simp.dict.yaml，字典头版本 0.1，源自 AOSP PinyinIME|Apache-2.0（`licenses/pinyin_simp.txt`），以简体拼音词库原文为底校准二字词权重（α=0.60），再补入三字及以上简拼词条并调整部分已有词权重。保留词库头部的来源及变更声明，未引入该仓库的方案、stroke 或其他词库|
 |[jieba](https://github.com/fxsjy/jieba)|炼制所用词频表 `sources/jieba-dict.txt`，Copyright (c) 2013 Sun Junyi|MIT（`licenses/jieba.txt`），离线校准二字词权重，重复词项按频次相加。简拼补词按词性和整词词频筛选、标定，包含经整词核验的 AI 提议词。成品随附派生词库和许可，无需在手机上运行 jieba|
+|[Brotli 静态词典](https://www.rfc-editor.org/rfc/rfc7932#appendix-A)|Google Brotli，RFC 7932 附录 A 固定表，筛选英文词形，补充常用词形后生成 `data/english.tsv`|MIT（`licenses/brotli.txt`），只打包派生词表，不链接 Brotli|
 |[chinese-xinhua](https://github.com/pwxcoo/chinese-xinhua)|成语数据，`engine/data/idiom-extra.tsv`（7126 条）|MIT，只取四字成语词条与拼音，经常用字过滤与去重后以 idiom-extra.tsv 形式追加打包|
 |[glog](https://github.com/google/glog/tree/7b134a5c82c0c0b5698bb6bf7a835b230c5638e4)|0.7.1|BSD-3-Clause，librime 的编译依赖，日志级别设为 FATAL，目录设为空字符串以禁止日志文件|
 |[LevelDB](https://github.com/google/leveldb/tree/99b3c03b3284f5886f9ef9a4ef703d57373e61be)|1.23|BSD-3-Clause，链接依赖，方案关闭用户词典|
@@ -31,3 +32,8 @@
 - [Xime](https://github.com/ximeiorg/Xime/tree/1efde03d13250d774127904ab479919e017d26db)，GPL-3.0。其 CMake 构建 rime-t9-objs，JNI 包含 librime-t9 的头文件。该应用的插件路线无需带入本批。未复用其代码、插件或资源，若下一批改用它，按任务书将整个应用作为 GPL 项目处理。
 - [语燕 YuyanIme](https://github.com/gurecn/YuyanIme-android/tree/master)，仓库说明将上层 BSD-3-Clause 与受包名、试用期或另行授权限制的闭源预编译库分开。未采用。
 - Linux 主机测试使用 Debian 的 librime 1.13.1 和配套运行库，来源、版本、哈希在 tests/debian.lock，仅用于离线验证。Debian 包保留各自版权说明，未放入 APK。
+
+## 九键英文候选
+
+- [Brotli](https://github.com/google/brotli/blob/master/LICENSE) 静态词典原始字节数 122784，SHA-256 为 `20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70`。在有兼容 libbrotlicommon.so.1 的主机上，从项目根运行 `python3 -B build/english.py` 可再生成。常规构建直接校验并复制随项目保存的词表。
+- 生成脚本按词长截取英文区间，筛出小写字母词，排除已知残片。项目自编的 `provenance/english-forms.txt` 补充短词、日常用词和屈折变化的原形。按词典组内次序与词长、补充表次序和词形规则估计相对排名，同词去重。每个名次取简体拼音词表中三字及以上词的对应名次总权重。这个值用于跨语言比较，不代表真实英文语料中的出现次数。词表生成不读取个人词库或用户输入。

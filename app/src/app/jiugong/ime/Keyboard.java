@@ -1829,7 +1829,7 @@ final class Keyboard {
                 int pad = s.dp(kind == CandidateBox.Kind.SINGLE ? 2 : 12);
                 v.setPadding(pad, 0, pad, 0);
                 v.setOnClickListener(button -> listener.key(item.action()));
-                bindPin(v, word, pins, ranking);
+                bindPin(v, word, pins, more);
                 guardBounds(v);
                 flow.add(v, item.startsGroup(previous), kind);
                 previous = item;
@@ -1849,7 +1849,7 @@ final class Keyboard {
             for (int i = 0; i < visibleWords.length; i++) {
                 TextView v = label(list, visibleWords[i], candidateSp, i == 0 ? s.ink() : s.muted(),
                         "词/" + visibleWords[i], Gravity.TOP);
-                if (!barLiteral) bindPin(v, visibleWords[i], pins, ranking);
+                if (!barLiteral) bindPin(v, visibleWords[i], pins, more);
                 else v.setOnLongClickListener(button -> true); // Do not pin or turn a hold into a tap.
                 guardBounds(v);
             }
@@ -1896,9 +1896,9 @@ final class Keyboard {
         return true;
     }
 
-    private void bindPin(TextView view, String word, List<String> pins, FrequencyRanking ranking) {
+    private void bindPin(TextView view, String word, List<String> pins, ExpandedCandidates more) {
         boolean pinned = pins.contains(word);
-        boolean canPin = ranking == null || !ranking.learnedEnglish(word);
+        boolean canPin = !WordFrequency.isEnglish(word) || more != null && more.customExact.contains(word);
         if (pinned) view.setText("★" + word);
         view.setContentDescription(word + (pinned ? "，已置顶" : "") + "，长按打开候选菜单");
         view.setOnLongClickListener(v -> {

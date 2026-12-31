@@ -106,10 +106,19 @@ public final class LocalTextsTest {
         check(p.add("合成己", "VabcdefZ") && p.matches("82223339").get(0).text.equals("合成己"),
                 "允许八位缩写和字母 v");
         int saved = data.writes;
+        String kelvin = "\u212Am"; // U+212A lowercases to ASCII k.
+        check(!p.add("合成庚", kelvin) && !p.edit(2, "合成庚", kelvin) && data.writes == saved
+                && p.matches("56").isEmpty() && p.abbr(2).equals("dz"), "开尔文符号不能当作 K 保存并绑定九键");
+        check(p.hint(kelvin, -1).equals(Phrases.INVALID) && p.hint(" KM ", -1).equals("km · 56"),
+                "缩写提示区分开尔文符号和大写 K");
         for (String invalid : new String[]{"a", "abcdefghi", "ab1", "a b", "中文", "d-z", "a\nb", "ａｂ"}) {
             check(!p.add("拒绝", invalid) && !p.edit(2, "拒绝", invalid) && data.writes == saved
                     && p.abbr(2).equals("dz"), "非法缩写拒绝保存：" + invalid.replace('\n', '/'));
         }
+        data.edit().putString("abbr0", kelvin).apply();
+        p = new Phrases(data);
+        check(p.text(0).equals("合成甲") && p.abbr(0).isEmpty() && p.matches("56").isEmpty(),
+                "重载含开尔文符号的缩写时保留正文，不误挂候选");
         data.edit().putString("abbr0", "d!").apply();
         p = new Phrases(data);
         check(p.text(0).equals("合成甲") && p.abbr(0).isEmpty(), "异常缩写不丢原正文");

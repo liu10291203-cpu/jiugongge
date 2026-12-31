@@ -1,0 +1,347 @@
+# Original editorial supplement. Forms in each group share a spelling rule.
+[common]
+the of and to in is you it for on are as be at or by we an my all if can do no he was his has
+had she me our us one out so up may not but any new who how now two go see get am did yes hi ok
+your its day way too use man her him old own let got why say per put buy off top end big few try
+run add ask job due set ten win pay air far low car act via red hot tea war key bad lot yet law
+gas ago art age dry eat dog sun box fun tax men bit god six map cut non ill arm leg bed sea eye
+kid boy mom dad bus cup pen son bar hit sit ice egg oil sky fan pop fit cat pie tie sad hat row
+mad fly wow joy hey net gay lip gun die lay aid zip bag gym fix wet rat mid raw fat gap hug web
+van ad uk tv pc pm mr dr ms ah oh eh ha uh ex ma pa ox lo ax yo id vs co ai
+[everyday]
+okay welcome goodbye sorry thank thanks please cool sure morning afternoon evening night lovely
+happy enjoy darling dear friend awesome great really pretty beautiful tomorrow yesterday today
+later fine free busy again still maybe never waiting someone everyone anyone nobody something
+nothing anything together forever hello around behind away until already next because before
+after another everything somewhere whatever however almost always often better quite enough only
+usually sometimes finally suddenly completely probably actually especially certainly exactly
+absolutely everywhere instead ever perhaps rather quickly slowly easily clearly early once twice
+anyway also very more less much just soon along among across through about against despite
+during off below above outside into without past inside beside near apart beyond indeed else
+neither either both since than thus hundred thousand million billion zero four five seven eight
+nine twenty thirty fifty sixty second third fourth fifth sixth seventh eighth ninth tenth monday
+tuesday wednesday thursday friday saturday sunday january february march april may june july
+august september october november december christmas birthday holiday weekend spring summer
+autumn winter coffee milk water juice dinner lunch breakfast bread chicken cheese butter sugar
+chocolate soup salt pepper wine rain wind snow music movie internet phone message text photo
+video email computer house school place office family baby people children men women money food
+english chinese french german spanish japanese korean china japan korea america canada australia
+india europe london paris berlin boston beijing shanghai york california brazil united states
+world serious important popular special available possible impossible famous different
+interesting difficult similar simple necessary safe honest ready tired afraid online offline
+local public private national international main perfect amazing wonderful crazy favorite
+favourite terrible fantastic excellent brilliant nice normal quick little small large young
+black white yellow orange blue brown pink green purple gray grey dark bright quiet loud noisy
+lucky delicious fresh easy hard deep strong right wrong real false true personal social natural
+modern cultural traditional medical useful healthy full high long short warm cold cheap
+expensive whole last best other same clean late
+[irregular]
+am is are was were been being do does did done doing have has had having go goes went gone going
+get gets got gotten getting make makes made making say says said saying come comes came coming
+know knows knew known knowing see sees saw seen seeing take takes took taken taking give gives
+gave given giving think thinks thought thinking find finds found finding feel feels felt feeling
+leave leaves left leaving keep keeps kept keeping tell tells told telling become becomes became
+becoming show shows showed shown showing speak speaks spoke spoken speaking put puts putting
+read reads reading begin begins began begun beginning hear hears heard hearing bring brings
+brought bringing write writes wrote written writing understand understands understood
+understanding meet meets met meeting run runs ran running pay pays paid paying sit sits sat
+sitting stand stands stood standing lose loses lost losing hold holds held holding turn turns
+buy buys bought buying send sends sent sending win wins won winning drive drives drove driven
+driving eat eats ate eaten eating catch catches caught catching sell sells sold selling choose
+chooses chose chosen choosing teach teaches taught teaching fall falls fell fallen falling grow
+grows grew grown growing build builds built building forget forgets forgot forgotten forgetting
+learn learns learned learnt learning drink drinks drank drunk drinking break breaks broke broken
+breaking move moves sleep sleeps slept sleeping draw draws drew drawn drawing cut cuts cutting
+hurt hurts hurting shut shuts shutting beat beats beaten beating lead leads led leading let lets
+letting cost costs costing mean means meant meaning ride rides rode ridden riding fly flies flew
+flown flying throw throws threw thrown throwing wear wears wore worn wearing rise rises rose
+risen rising fight fights fought fighting seek seeks sought seeking shake shakes shook shaken
+shaking hide hides hid hidden hiding swim swims swam swum swimming sing sings sang sung singing
+shine shines shone shining stick sticks stuck sticking spend spends spent spending smell smelled
+smelt smelling wake wakes woke woken waking blow blows blew blown blowing steal steals stole
+stolen stealing hit hits hitting bite bites bit bitten biting forgive forgives forgave forgiven
+forgiving hang hangs hung hanging spread spreads spreading feed feeds fed feeding set sets
+setting lie lies lay laid lying laying deal deals dealt dealing light lights lit lighting tear
+tears tore torn tearing dig digs dug digging die dies died dying tie ties tied tying lend lends
+lent lending shoot shoots shot shooting ring rings rang rung ringing bend bends bent bending fit
+fits fitting freeze freezes froze frozen freezing pick sweep sweeps swept sweeping strike
+strikes struck striking quit quits quitting split splits splitting bear bears born borne bearing
+bind binds bound binding prove proved proven arise arose arisen sink sank sunk upset disappear
+[verbs]
+love like live believe play work call talk want need help start stop stay walk look wait hope
+change watch ask answer open close remember follow seem listen expect use visit agree enjoy
+support include check return thank clean save care add accept allow appear wish reach miss pass
+share worry please improve happen hate continue carry join plan explain receive decide trust
+discuss describe avoid test manage protect suggest offer consider suppose imagine smile laugh
+phone travel fill face try promise count develop mind study provide finish report enter
+introduce act require apply depend fail compare produce point handle raise attend arrive order
+claim prefer realize control prepare involve focus cause recognise practice solve form search
+admit notice welcome repair mail design record organize achieve discover decorate invite place
+arrange fix match perform increase create participate reduce contact complete disagree relax
+cancel delay cook wash charge reserve taste shop dance marry cross sign repeat rest train earn
+realise interview adapt adjust admire adopt advance advertise advise affect afford aim analyse
+analyze announce apologize approach approve argue assist assume attack attempt attract award
+bake balance ban base bathe battle behave belong blame block board boil borrow bother breathe
+brush burn bury calculate celebrate challenge chase chat clear climb collect color combine
+comment communicate compete complain concern confirm connect consist contain contribute copy
+correct cover crash cry damage declare decline decrease define deliver demand demonstrate deny
+deserve destroy determine display divide double doubt dress drop educate elect encourage end
+establish estimate examine exist expand experience express extend fasten fear fetch file film
+force free friend gain gather grant guess guide harm head heat hire identify ignore indicate
+influence inform install intend invent issue jump kick kill kiss knock last lift limit link load
+maintain mark matter measure mention mix name note obtain occur own paint present prevent
+publish pull push recognize refer reflect refuse regard release remain remove replace reply
+represent research respond result reveal risk roll seat serve step suffer surprise survive tend
+threaten touch treat type vote warn wonder abandon absorb abuse access accompany accomplish
+account accuse acquire address administer aid alert align allocate alter amuse annoy arrest
+attach audit back bargain bat benefit book bounce camp capture cast center cheer cite click
+coach code collapse commit compose concentrate conduct confuse conserve construct consult
+consume convert convey cope crack crawl criticize crush cure cycle dare date debate defeat
+defend delete detect direct disappoint download drag drill edit emphasize enable encounter
+engage enhance ensure escape evaluate excite excuse exercise exhibit explore fade float flow
+fold forward fry fund generate grab greet guard hand hunt hurry illustrate impact imply import
+impose impress injure insert insist inspire interest invest iron judge justify land launch
+locate lock monitor operate park permit predict press print question recommend reject relate
+request review ruin select settle ship sort sound store supply switch update abbreviate abolish
+accelerate accent accommodate advocate age alarm amend anticipate appeal appreciate assess
+assign associate assure authorize beg bomb boost calm command conclude convince fire air anchor
+bill blog blur bond boot border bowl box branch bridge budget buzz chain chair chart class clock
+club coast condition contract cool coordinate corner credit debug deploy document effect enforce
+engineer farm field filter fish flag format game gift grade host index list map market master
+model number pack page part plot poll post process profile program project race range rank rate
+rock round rule sample scale score shape shift site size stage state style target task text time
+track trade value view wave zoom activate appoint clarify classify desire distribute eliminate
+feature finance implement initiate integrate modify promote propose purchase render restore
+submit succeed transfer translate utilize vary accumulate rain absent abduct abort abound ache
+acknowledge addict adore affirm allege anger animate applaud arm assemble attain beam bless
+blind blink bloom blush boast bore bow brake bubble bump button carve cash cease chew choke chop
+clap comb comfort compile confess consent cooperate cough curl deposit dislike dream dry
+embarrass employ empty entertain exceed experiment explode flood frighten glue grasp guarantee
+heal hug interrupt investigate irritate joke lack melt murder observe occupy oppose owe persuade
+pick plant possess pour pray pretend pump punch punish remind rent rescue retire rush scream
+separate shout smoke turn waste wrap yell abdicate abstract accentuate adhere adjoin adorn
+aggravate agitate alienate ally alternate amaze amplify approximate arbitrate archive ascend
+assert auction automate betray bolt brighten buckle caution cheat circle clothe commence compute
+conceal configure confiscate conquer contrast curve decay deceive dedicate delegate depress
+desert devote diagnose differ dismiss disturb divorce ease email exchange favor glance glow
+hesitate honor squeeze peel slice grate dice mince shred roast toast simmer grill steam stir
+sprinkle whisk mash rinse drain soak dip blend knead flatten thaw chill seal marinate season
+butter glaze unwrap sip swallow snack dine feast brew spill splash wipe mop scrub dust polish
+vacuum tidy unpack label stack pile bundle hook clip pin tape paste zip unzip unlock stretch
+slap tap pat grin nod whisper whistle sigh sniff sneeze yawn snore nap itch scratch rub wink
+stare gaze peek mumble tease whine scold praise insult respect envy pity regret scare delight
+motivate hop skip skate ski glide jog hike march twist dive row sail surf tour steer signal
+cruise navigate depart dock paddle drift taxi collide service fuel refuel recharge inflate
+deflate register scan upload stream subscribe mute unmute repost tag react bookmark refresh
+reload browse scroll swipe uninstall restart reboot pause resume photograph crop rotate resize
+darken sharpen erase sketch shade trace export compress extract sync disconnect pair unpair
+disable deactivate plug unplug upgrade execute optimize encrypt decode encode validate verify
+resign mentor graduate memorize revise pronounce interpret summarize triple multiply subtract
+average total forecast refund donate repay lease sponsor message dial notify schedule postpone
+collaborate negotiate annotate authenticate cache calibrate categorize clone concatenate
+customize decrypt defer deserialize duplicate embed enqueue exclude highlight initialize inspect
+license log merge migrate minimize move normalize package patch personalize populate preview
+query queue recover redirect rename reorder replicate resolve retrieve retry reuse serialize
+specify synchronize toggle visualize bruise disinfect faint fracture infect transplant vaccinate
+vomit shiver tremble endure strengthen weaken dribble gallop leap slide sprint tackle tie
+wrestle assassinate convict fine jail kidnap obey pardon patrol prohibit resist rob sentence
+torture trap witness campaign govern lead meet nominate protest reform unite
+[exclude]
+ords vers mage tion ndow tyle foto asin abbr lesh vars opts onkey mobil wmode param idden ition
+ntent ction ument dding cking unter ation ement pacity opping ection vspace hspace skyscra
+onclick ditions ibility ctivity lization dvertise programm clearfix lazyload ndication
+ransparency fancybox accesskey mouseover onload bgcolor cellpadding cellspacing alignright
+alignleft documentwrite javascriptvoid
+[nouns]
+friend family parent brother sister cousin neighbor neighbour uncle aunt grandparent grandmother
+grandfather grandma grandpa grandson granddaughter nephew niece daughter son baby kid boy girl
+teenager adult couple partner boyfriend girlfriend classmate roommate colleague coworker guest
+visitor stranger customer passenger driver rider walker traveler traveller tourist pilot captain
+sailor guard soldier officer teacher student pupil professor scientist engineer doctor nurse
+patient lawyer judge writer artist actor actress singer musician dancer player fan coach athlete
+swimmer runner winner champion manager worker employee employer farmer builder painter
+photographer designer programmer developer chef waiter waitress cook buyer seller owner leader
+member assistant secretary volunteer reporter journalist politician king queen prince princess
+enemy boss agent expert specialist author reader listener speaker beginner learner mother father
+mum dad mommy daddy toddler pet relative ancestor twin bride groom spouse host hostess morning
+afternoon evening night day week weekend month year hour minute second moment instant birthday
+date holiday vacation trip journey visit flight adventure season winter summer spring autumn
+decade century meeting appointment event celebration festival concert tour party wedding dinner
+breakfast lunch meal snack sandwich burger pizza cake cookie biscuit pancake waffle donut pie
+noodle dumpling pepper carrot onion bean pea mushroom cucumber vegetable salad egg sausage steak
+chicken apple banana pear orange lemon lime grape cherry strawberry blueberry peach plum melon
+watermelon coconut pineapple mango avocado nut almond peanut candy chocolate dessert drink
+coffee tea juice bottle cup glass bowl plate fork spoon pan pot kettle dish tray straw napkin
+basket bag box pack can jar slice piece bite taste flavor restaurant cafe bar kitchen bathroom
+bedroom classroom office house apartment flat home room hotel shop store supermarket market
+hospital school college university library museum park garden station airport bank church temple
+farm factory building tower castle bridge road street avenue lane highway path corner square
+town city village country nation capital island beach mountain hill forest tree river lake ocean
+sea wave cloud storm wind flower plant root seed branch rose grass field yard rock stone star
+planet galaxy moon sun valley desert waterfall cliff cave volcano pond pool stream coast shore
+bay harbor port bus train plane airplane car truck taxi boat ship bicycle bike motorbike
+motorcycle scooter wheel engine seat ticket passport visa map ride route stop traffic light sign
+accident parking garage key door window wall floor roof chair table desk bed lamp sofa drawer
+cabinet mirror carpet pillow blanket towel brush toothbrush shower fridge oven clock watch
+television radio camera photo picture video film movie show song band album guitar piano drum
+game match team ball race sport book page story novel poem letter word sentence question answer
+number name language lesson course class test exam grade subject example exercise mistake
+problem solution fact idea thought opinion reason choice decision plan goal dream wish hope fear
+feeling smile laugh joke surprise voice sound message call email chat post comment reply link
+website blog file folder document note list task project job company business product service
+price cost payment bill order sale deal gift card account password phone computer laptop tablet
+screen keyboard button app device machine tool system program browser server network printer
+battery charger cable plug switch socket line point dot circle shape color colour size type kind
+group pair part side end beginning death eye ear nose mouth lip leg arm hand finger nail thumb
+face head heart body cheek shoulder neck back knee toe bone muscle skin hair injury wound pain
+medicine pill shirt dress hat shoe sock jacket skirt coat suit tie boot glove pocket belt ring
+scarf sweater cat dog bird rabbit horse cow duck pig bear lion tiger monkey elephant snake
+insect bee butterfly spider shark whale dolphin turtle frog rat fox hen goat donkey puppy kitten
+ability absence accent access achievement action activity addition address advantage
+advertisement agency agreement airline alarm alternative amount animal announcement application
+approach area argument arrangement article aspect assignment association attempt attitude
+audience award background balance battle beauty behavior belief benefit board border brand break
+budget camp campaign career case category cause center centre challenge chance change chapter
+character charge check childhood citizen client club code collection combination commission
+committee community competition complaint condition conference connection consequence contact
+contract contribution conversation copy council county cover culture cycle damage danger debate
+department description design detail difference difficulty direction discussion disease district
+division effort election element emergency emotion energy environment error exchange experience
+experiment explanation expression factor failure feature figure focus force form function future
+generation government habit health history human image improvement incident industry influence
+interest interview introduction issue item law level limit location loss majority manner
+material matter meaning measure memory method model movement nature need newspaper object
+operation opportunity option organization outcome paper pattern period place policy position
+possibility power practice process production profit property purpose quality range rate record
+relationship report request research resource response responsibility result right role rule
+scene situation skill society source space stage standard state step strategy structure style
+success support technology term theory thing topic tradition training trial trouble truth unit
+value version view war way weight work world accountant architect baker barber carpenter cashier
+dentist editor electrician firefighter florist gardener inventor mechanic plumber receptionist
+surgeon tailor translator vet librarian director investigator inspector instructor adviser
+analyst consultant representative official minister president mayor governor ambassador founder
+competitor participant supporter resident witness suspect victim criminal prisoner detective
+attendant operator technician biologist chemist historian philosopher poet novelist composer
+guitarist drummer pianist magician comedian producer opponent spectator viewer immigrant refugee
+landlord tenant cleaner porter dealer trader merchant astronaut supervisor counselor therapist
+psychologist entrepreneur researcher illustrator explorer guide conductor courier ant beetle bug
+mosquito fly cricket worm snail crab lobster shrimp penguin parrot eagle owl crow pigeon swan
+peacock sparrow rooster turkey hamster squirrel bat kangaroo camel panda giraffe zebra gorilla
+rhino dinosaur crocodile alligator seal octopus lizard otter leopard cheetah pony bull lamb cub
+fruit berry apricot fig raspberry blackberry grapefruit kiwi olive walnut chili cabbage pumpkin
+muffin roll toast cracker chip soup taco hotdog bun cupcake recipe ingredient portion menu
+bakery diner cocktail soda beer wine gallon pound ounce gram kilogram liter litre meter metre
+mile kilometer kilometre inch centimeter ton dollar coin cent receipt wallet purse handbag
+backpack suitcase envelope stamp postcard package parcel present ribbon toy doll puzzle balloon
+candle decoration painting photograph portrait poster coupon discount voucher cardboard bucket
+container carton tin lid mug teaspoon tablespoon sponge soap razor comb sheet curtain hook
+handle lock ladder hammer saw screw rope chain drill pipe wire hose brick fence gate shed hut
+cabin tent shelter balcony ceiling entrance exit hallway stair elevator lift basement lounge
+couch cushion rug mattress hanger stool appliance freezer microwave dishwasher toaster burner
+dryer washer closet cupboard wardrobe counter sink bathtub toilet attic flowerpot vase bin cord
+playground backyard stadium gym theater theatre zoo aquarium gallery cathedral palace monument
+statue fountain cottage townhouse warehouse workshop laboratory clinic pharmacy mall plaza
+tunnel sidewalk pavement crossing driveway trail railway platform terminal harbour dock canal
+reservoir dam creek glacier canyon ridge rainforest jungle meadow slope peak landscape continent
+province region neighborhood neighbourhood suburb destination campsite landmark sunrise sunset
+rainbow hurricane tornado earthquake flood shadow breeze flame fire spark asteroid comet
+satellite universe spaceship rocket helicopter jet van ferry yacht submarine tractor vehicle
+trailer tire tyre brake pedal steering helmet distance brain lung kidney liver stomach tongue
+throat eyebrow eyelash chin forehead palm ankle elbow wrist waist chest belly heel joint nerve
+artery vein organ cell gene cold cough headache fever allergy infection symptom treatment
+examination scar therapy vaccine vitamin diet workout hoodie blouse uniform costume sandal
+sneaker cap necklace bracelet earring diamond jewel zipper collar umbrella fashion outfit fabric
+paragraph phrase essay magazine dictionary textbook notebook diary pen pencil eraser ruler
+marker crayon sticker label lecture diploma degree certificate scholarship campus semester
+grammar noun verb adjective vowel consonant translation definition pronunciation speech
+presentation review plot ending tune melody rhythm beat instrument orchestra dance performance
+score medal prize tournament league loser round racket net hobby username nickname profile
+passcode login notification emoji reaction invitation clip channel podcast episode broadcast
+recording microphone headphone earphone remote lens display monitor smartphone desktop scanner
+router connector adapter sensor controller robot icon cursor tab site homepage domain database
+signal packet setting update download upload installation format backup attachment warning crash
+command script variable parameter array string digit index loop thread component module
+interface tutorial tip trick search delivery return offer invoice fee tax loan debt cheque
+investment share stock fund salary wage income shift schedule deadline target risk suggestion
+proposal instruction requirement religion population duty vote candidate court prison crime
+effect attack weapon gun bomb army police disaster revolution custom ceremony secret lie promise
+doubt talent excuse angle edge triangle rectangle curve surface volume length width height depth
+speed percent percentage quantity count total average sum ratio fraction set symbol mark chart
+graph row column section principle time artichoke asparagus aubergine bagel baguette beet
+broccoli brownie burrito cauliflower cereal cheesecake chestnut cinnamon cornbread cranberry
+croissant curry custard daisy doughnut dragonfruit eggplant garlic hazelnut herb honeydew
+hotcake jelly jellybean kebab latte leek macaroon mandarin marshmallow meatball nectarine nugget
+oat oyster papaya pecan pickle pistachio pomegranate prawn pretzel prune radish raisin scallop
+shallot sardine skewer spaghetti spice sprout squash tart teabag truffle turnip yam yogurt
+zucchini arch arrow axe barrel basin beam bell bench blade block bolt broom cage cassette chalk
+chimney clamp cloth crate faucet frame kite lantern lighter magnet mask mat mop needle pad pin
+pole rack reel rod sack sail screwdriver shell stove strap tap tile tissue toolbox tube whistle
+acorn bamboo bark birch blossom cactus cedar cocoa crop daffodil fern grain ivy lily maple oak
+pine shrub stem sunflower thorn tulip vine violet weed willow woodland orchard nursery
+greenhouse vineyard harvest swallow robin falcon hawk woodpecker feather paw tail beak fur horn
+wing nest scale claw fang hoof whisker fin jaw trunk stripe spot footprint academy archive
+biography citation curriculum diagram discipline formula illustration institute journal manual
+measurement observation publication quotation reference scholar survey arena championship
+contest defender final goalkeeper jersey referee scoreboard semifinal trophy victory banner
+fireworks parade
+[other]
+aircraft analysis calf child crisis crossroads deer fish fisherman foot goose half hero homework
+husband knife leaf life mouse person potato series sheep shelf thief tomato tooth virus wife
+wolf children people wives knives leaves shelves lives teeth feet mice wolves geese heroes
+potatoes tomatoes husbands halves analyses fishermen thieves calves viruses crises air water
+fire earth ice snow wind rain sunshine sunlight moonlight daylight thunder lightning fog sand
+wood metal iron steel plastic paper glass stone oil coal cotton wool silk gold silver copper
+rubber leather rice wheat corn salt sugar honey flour pepper butter bread cheese beef pork ham
+bacon meat seafood pasta garlic ginger chocolate candy vanilla coffee tea milk cream yogurt jam
+juice wine beer alcohol soda art music literature history geography science physics chemistry
+biology mathematics math psychology law economics medicine agriculture engineering architecture
+design education knowledge information advice evidence feedback research equipment furniture
+software hardware data traffic transportation travel business money cash change credit debt
+wealth income profit power energy electricity heat light gravity pressure health safety peace
+justice freedom equality happiness love hate anger fear joy sadness beauty death truth luck fun
+pleasure pain trouble help respect trust courage confidence patience faith hope progress success
+experience work sleep rest time weather nature space attention care interest friendship marriage
+ability quality damage violence noise silence pollution security insurance access support
+content magic humor pride stress news shopping cooking reading writing running swimming although
+whether unless until while however whenever whatever whoever wherever whose whom either neither
+because therefore moreover instead despite including upon towards toward across within without
+beyond between among above below underneath inside outside besides opposite along around near
+far behind ahead alone together forever once twice hardly nearly early later soon still yet
+already ever never often always sometimes rarely frequently again recently finally immediately
+unfortunately completely currently possibly probably usually simply really deeply directly
+clearly quickly slowly easily actually certainly absolutely especially naturally suddenly
+personally widely carefully exactly extremely obviously perfectly normally entirely definitely
+particularly mainly eventually significantly slightly abroad downstairs upstairs away apart
+everywhere anywhere somewhere nowhere nearby forward backward anybody everybody somebody nobody
+something anything nothing everything yourself himself herself itself ourselves themselves
+myself yours ours theirs mine also please thanks congratulations cheers goodnight goodbye
+welcome alright great wow nice cool yeah nope maybe sure indeed perhaps anyway chairman chairmen
+bookshelf bookshelves hypothesis hypotheses thesis theses
+[adverbs]
+abrupt absent absolute abstract absurd accidental accurate active actual acute additional
+adequate admirable affectionate aggressive alleged amazing anxious apparent appropriate
+approximate artificial artistic awful awkward bad beautiful bitter blind bold brave brief bright
+brilliant broad calm careful careless casual certain cheap cheerful chief clear close cold
+common complete constant continuous correct creative critical cruel cultural curious current
+dangerous dark dear decent deep deliberate desperate different direct distant distinct economic
+effective efficient emotional enormous equal especial essential eventual exact excellent
+exceptional excessive exciting exclusive extreme fair faithful false famous final firm formal
+fortunate free frequent fresh general glad global gradual great high honest horrible hot huge
+human immediate important impossible independent individual industrial initial innocent instant
+intellectual intense internal international interesting kind large last legal light local
+logical loud main major medical mental military modern moral natural nervous new nice normal
+obvious official particular perfect permanent personal physical plain pleasant polite political
+popular positive powerful practical present previous private professional proper proud quick
+quiet rapid rare real recent regular relative religious remarkable right rough sad safe serious
+severe sharp short significant similar slight slow small smooth social soft special spiritual
+successful sudden suitable sure surprising tight total traditional typical unfortunate usual
+warm weak wonderful wrong
+[adjectives]
+bright busy brave calm cheap clean clever close cold cool dark deep dry early easy fast fat fine
+fresh friendly funny gentle great happy hard healthy heavy high hot hungry kind large late light
+long loud low lucky narrow near new nice old poor pretty proud quick quiet rare rich rude sad
+safe sharp short sick simple slow small smart soft strange strong sweet tall thick thin tiny
+warm weak wide wise young angry big bitter bold broad clear cloudy common crazy cute dirty dull
+fair flat free full glad green grey gross harsh lazy lonely mad mean mild neat noisy pale plain
+pure red rough round shy sleepy smooth sore steep tough ugly wet wild windy firm fit huge risky
+scary strict

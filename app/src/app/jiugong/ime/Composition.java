@@ -14,7 +14,7 @@ final class Composition {
     private final Map<String, List<String>> spellings;
     // One weight per word, shared by all pronunciations and worker snapshots.
     private static final class Readings extends ArrayList<String> {
-        int weight;
+        int weight, total;
     }
     private final Map<String, Readings> readings;
     private final Map<Integer, Set<String>> longWordCodes;
@@ -131,6 +131,7 @@ final class Composition {
                 if (fullDigits > Corrections.OPEN_INSERT_LIMIT + 1) indexLongCode(spelling);
                 int weight = end < 0 ? 0 : Integer.parseInt(row.substring(end + 1));
                 entry.weight = Math.max(entry.weight, weight);
+                entry.total += Math.max(0, weight);
                 if (abbreviations != null && word.length() >= 2 && commonHan(word))
                     abbreviations.add(word, spelling, weight, false);
                 if (end >= 0 && word.length() >= 2 && word.charAt(0) == word.charAt(1) && commonHan(word))
@@ -671,6 +672,14 @@ final class Composition {
     int weight(String word) {
         Readings entry = readings.get(word);
         return entry == null ? 0 : entry.weight;
+    }
+
+    // Mixed-language ranking compares whole words, including every dictionary reading.
+    int totalWeight(String word) {
+        Readings entry = readings.get(word);
+        if (entry != null) return entry.total;
+        // Derived spoken phrases have no dictionary row but do carry a weight.
+        return abbreviations == null ? 0 : abbreviations.weight(shortcutKey(), word);
     }
 
     // Only the unlocked scratch copy is edited. Keep raw offsets and key count in sync.

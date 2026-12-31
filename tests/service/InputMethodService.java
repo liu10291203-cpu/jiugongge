@@ -15,6 +15,8 @@ public class InputMethodService {
     public int editorActions;
     public int left, right, batchDepth, edits, trailing;
     public boolean rejectCommit;
+    public boolean rejectSecondCommit;
+    public int commitAttempts;
     public boolean rejectDelete;
     public boolean delayDelete;
     public int prefixLimit = Integer.MAX_VALUE, suffixLimit = Integer.MAX_VALUE, prefixReads;
@@ -92,7 +94,10 @@ public class InputMethodService {
     public Assets getAssets() { return assets; }
     public static final class Assets {
         public final java.util.Map<String, byte[]> fixtures = new java.util.HashMap<>();
+        // Replay frozen native and learned-word rankings without bundled completions.
+        public boolean withoutEnglishDictionary;
         public InputStream open(String name) throws IOException {
+            if (withoutEnglishDictionary && name.equals("english.tsv")) throw new FileNotFoundException(name);
             if (!fixtures.isEmpty()) {
                 byte[] data = fixtures.get(name);
                 if (data == null) throw new FileNotFoundException(name);
@@ -187,7 +192,8 @@ public class InputMethodService {
                 return true;
             }
             public boolean commitText(CharSequence word, int cursor) {
-                if (rejectCommit) return false;
+                int attempt = commitAttempts++;
+                if (rejectCommit || (rejectSecondCommit && attempt == 1)) return false;
                 removeRange();
                 int start = text.length() - trailing;
                 text.insert(start, word);
