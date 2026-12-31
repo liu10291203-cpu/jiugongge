@@ -44,6 +44,7 @@ final class FrequencyChecks {
         sourceAndUndo();
         privacy();
         realEngine();
+        learnedReadingLocks();
         capacityAndTiming(c);
         learnedSearch();
         data.clear();
@@ -199,7 +200,7 @@ final class FrequencyChecks {
                 "全局恢复计算和学习为开，保留中英文已学记录");
         ime.onWindowHidden();
         ime.onWindowShown();
-        check(Keyboard.rowHeight == 62 && Keyboard.candidateSize == 22,
+        check(Keyboard.rowHeight == 58 && Keyboard.candidateSize == 22,
                 "全局恢复后仅重开键盘就恢复默认行高与字号");
         drain();
         WordFrequency reopened = new WordFrequency(ime.getNoBackupFilesDir());
@@ -468,6 +469,40 @@ final class FrequencyChecks {
         settle();
         check(data.size() == 1 && data.entries().get(0).count == 1 && extra.contentEquals(ime.text),
                 "仅展开可见的独立词段实际提交一次只加一");
+        data.clear();
+    }
+
+    private static void learnedReadingLocks() {
+        enter("43464");
+        tap("音/hei");
+        finishLookup();
+        check("hei'64".equals(EngineWorker.input) && Keyboard.shown.length > 0
+                && !Arrays.asList(Keyboard.shown).contains("给你"), "锁音后的正常查询排除同码异音词");
+
+        for (int i = 0; i < 3; i++) data.add("给你\tgei ni");
+        enter("4346'4");
+        tap("音/gei");
+        EngineWorker.deliver("给");
+        check("gei'6'4".equals(Keyboard.raw) && Arrays.asList(Keyboard.shown).contains("给你"),
+                "已学整词符合锁音时仍可跨尾段手动分词补入");
+
+        enter("43464");
+        tap("音/hei");
+        finishLookup();
+        boolean folded = Arrays.asList(Keyboard.shown).contains("给你");
+        tap("候选切换");
+        boolean expanded = Keyboard.expandedWords.contains("给你");
+        check("hei'64".equals(Keyboard.raw) && ime.text.length() == 0 && !Keyboard.expandedWords.isEmpty(),
+                "学习后展开候选保持锁音且未提交文字");
+        tap("词/给你");
+        check(!"给你".contentEquals(ime.text), "同码异音的学习词不能绕过锁音上屏");
+        check(!folded && !expanded, "折叠和展开均不补入与锁音冲突的学习词");
+
+        enter("43464");
+        tap("音/gei", "音/mi");
+        EngineWorker.deliver("给");
+        check("gei'mi".equals(Keyboard.raw) && !Arrays.asList(Keyboard.shown).contains("给你"),
+                "首音相同但第二锁音不符时也排除已学整词");
         data.clear();
     }
 

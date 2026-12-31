@@ -11,6 +11,11 @@ public final class SharedPreferences {
     public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) { listeners.add(l); }
     public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) { listeners.remove(l); }
     private final Map<String,Object> data = new HashMap<>();
+    public SharedPreferences snapshot() {
+        SharedPreferences copy = new SharedPreferences();
+        copy.data.putAll(data);
+        return copy;
+    }
     public int writes;
     public boolean failNextCommit;
     public Map<String,?> getAll() { return new HashMap<>(data); }

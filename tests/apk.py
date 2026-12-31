@@ -11,7 +11,8 @@ import sys
 import tempfile
 import zipfile
 
-apk = Path("build/jiugong-ime-0.1.59-arm64-v8a-unsigned.apk")
+src = Path("app/src/app/jiugong/ime")
+apk = Path("build/jiugong-ime-0.1.64-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -40,9 +41,9 @@ with tempfile.TemporaryDirectory(dir="build/tmp") as fixture:
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='60' versionName='0.1.59'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='65' versionName='0.1.64'" in badging, "包名和版本")
 check(all(apk.name in Path(name).read_text() for name in ('build/build.sh', 'build/package.py', 'build/README.md'))
-      and '（0.1.59 / 60）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
+      and '（0.1.64 / 65）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -115,6 +116,9 @@ check("zh_CN" in dump("xmltree", "--file", "res/xml/input_method.xml"), "中文�
 check("native-code: 'arm64-v8a'" in badging, "aapt2 确认 ABI")
 keyboard_source = Path("app/src/app/jiugong/ime/Keyboard.java").read_text()
 service_source = Path("app/src/app/jiugong/ime/JiugongService.java").read_text()
+check('InputSettings.CANDIDATE_HEIGHT.key.equals(key)' in service_source
+      and 'InputSettings.CANDIDATE_HEIGHT.read(settings)' in service_source,
+      '候选栏高度保存、恢复后通知正在显示的键盘并重读高度')
 monitor_callback = service_source.split("new ClipboardMonitor(", 1)[1].split("});", 1)[0]
 check("if (windowVisible && viewActive && panel != null && panel.clipboard) openPanel(true);" in monitor_callback,
       "剪贴板回调仅在可见活动视图的剪贴板面板上刷新")
@@ -262,7 +266,7 @@ check(all(term in guide_source for term in ('剪贴板历史可能包含敏感�
       for src in [guide_source, service_source]), "关于页隐私、取消无动作、二次确认后复用键盘清除逻辑并反馈")
 check('n == 1 ? "分词" : Integer.toString(n)' in keyboard_source
       and 'String[] keys = {"分词", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"}' in keyboard_source
-      and 'fitted("符号", KeyboardGrid.LABEL_SP, s.ink()), 0, 3, s.alt(), "符号"' in keyboard_source and 'composition.separate()' in service_source,
+      and 'fitted("符号", KeyboardGrid.LABEL_SP, s.muted()), 0, 3, s.alt(), "符号"' in keyboard_source and 'composition.separate()' in service_source,
       "九键 1 短按分词，底行符号入口不动")
 check('if (n != 1) bindStrip(key, SelectionStrip.nine(' in keyboard_source and 'listener.key("长按/1")' in keyboard_source
       and '点 1 分词，长按 1 输入 1' in guide_source and '长按九键 2–9' in guide_source
@@ -283,7 +287,7 @@ check('boolean active = i == selection.selected();' in strip_binding
       and strip_binding.index('highlight();') < strip_binding.index('view.getOverlay().add(overlay)')
       and 'if (selection.selected() != old) highlight();' in keyboard_source,
       "正式视图按选择带索引着色，初次展示与移动均刷新高亮")
-check('label(list, visibleWords[i], candidateSp, i == 0 ? s.accent() : s.ink(),' in keyboard_source
+check('label(list, visibleWords[i], candidateSp, i == 0 ? s.ink() : s.muted(),' in keyboard_source
       and '"词/" + visibleWords[i], Gravity.TOP)' in keyboard_source
       and 'v.setOnClickListener(button -> listener.key(action))' in keyboard_source.split(
           'private TextView label(', 1)[1].split('return v;', 1)[0]
@@ -310,15 +314,27 @@ check('mode == Mode.PINYIN && suggestions.length > 0' in keyboard_source
       "空组合联想使用候选栏横滚列表和独立点击动作")
 check('ThemeColors.isNight(configuration.uiMode)' in style_source
       and 'ThemeColors.forNight(night)' in style_source and 'static boolean isNight' in theme_source
-      and 's.panel()' in keyboard_source and 's.surface()' in keyboard_source
+      and 'view.setBackgroundColor(s.surface())' in keyboard_source
+      and 'toolbar.setBackgroundColor(s.panel())' in keyboard_source
+      and 'lower.setBackgroundColor(s.panel())' in keyboard_source
+      and 'paint.setColor(style.panel())' in (src / 'ReadingStrip.java').read_text()
       and 's.guideSecondary()' in guide_source,
       "键盘、候选区和引导页跟随系统深色配色")
 themes = resources.lower()
-check("(night)" in themes and "#ff121a1c" in themes and "#fff4f7f7" in themes
-      and 'back.setColorFilter(s.ink())' in keyboard_source and 'arrow.setColorFilter(s.accent())' in keyboard_source,
-      "引导页窗口背景有日夜两套资源，退格与展开图标随配色变化")
+light, night = themes.split("style/apptheme", 1)[1].split("(night)", 1)
+check(light.count("#ffeef1f5") == 3 and "#ff2e6bc5" in light
+      and night.count("#ff1a1c1f") == 3 and "#ff8ab4f8" in night
+      and 'back.setColorFilter(s.muted())' in keyboard_source and 'arrow.setColorFilter(s.accent())' in keyboard_source,
+      "引导页日夜背景、系统栏及强调色，退格与展开图标随配色变化")
+mark = dump("xmltree", "--file", "res/drawable/mark.xml").lower()
+check(re.findall(r'fillcolor[^=]*=(#\w+)', mark) == ["#ff2e6bc5", "#ffffffff", "#ffaecbfa"]
+      and 'icon.setImageResource(R.drawable.mark)' in guide_source, "桌面和引导页图标使用方案 A 的三色")
+check('if (Composition.isStripDigit(value))' in keyboard_source
+      and 'button.setContentDescription("数字 " + value + "，点按锁定")' in keyboard_source,
+      "左列数字读出数字和锁定动作")
 check('Punctuation.items()' in settings_source and 'c.stripOptions()' in keyboard_source
-      and 'c.fullyLocked()' in keyboard_source and 'chosen ? s.accent() : s.alt()' in keyboard_source
+      and 'c.fullyLocked()' in keyboard_source and 'customize || chosen ? s.accent() : s.ink()' in keyboard_source
+      and 'button.setBackground(s.key(s.alt(), 0))' in keyboard_source
       and '"音/" + value' in keyboard_source and '"解锁/" + index' in keyboard_source
       and 'composition.unlockFrom(' in service_source and 'composition.lock(' in service_source
       and len(re.findall(r'"[，。？！、：；…—「」『』《》“”‘’·～（）%¥]"', Path('app/src/app/jiugong/ime/Punctuation.java').read_text())) >= 25,
@@ -348,24 +364,25 @@ check('String hold = EnglishGrid.hold(row, i)' in english
       and 'bindStrip(key, SelectionStrip.english(text, hold), text)' in english,
       "英文三行每键只绘制一次角标，选择带复用同一映射")
 check('board.key(eraseKey(), 4, 0, s.alt(), "退格")' in pinyin
-      and 'retype = fitted("重输", KeyboardGrid.LABEL_SP, s.ink())' in pinyin
+      and 'retype = fitted("重输", KeyboardGrid.LABEL_SP, s.muted())' in pinyin
       and 'board.key(retype, 4, 1, s.alt(), "重输")' in pinyin
-      and 'fitted("0", 21, s.ink()), 4, 2, s.keySurface(), "0"' in pinyin
-      and 'pinyinEnter = s.text(enterLabel, KeyboardGrid.LABEL_SP, s.ink())' in pinyin
+      and 'fitted("0", 21, s.ink()), 4, 2, s.alt(), "0"' in pinyin
+      and 'pinyinEnter = s.text(enterLabel, KeyboardGrid.LABEL_SP, s.onAccent())' in pinyin
       and 'refitEnter = fitLabel(pinyinEnter, 1f)' in pinyin
-      and 'board.key(pinyinEnter, 4, 3, s.alt(), "回车")' in pinyin
+      and 'board.key(pinyinEnter, 4, 3, s.accent(), "回车")' in pinyin
       and 'pinyinEnter.setText(enterLabel)' in keyboard_source
       and 'board.key(key, 1 + (n - 1) % 3, (n - 1) / 3' in keyboard_source,
-      "九键主区三行三列，右列灰删除、灰重输、白 0、灰场景回车各占一行")
+      "九键主区三行三列，右列退格、重输、0 同用功能底色，回车保留强调色")
 key_binding = keyboard_source.split('private void bindKey(', 1)[1].split('\n    }', 1)[0]
 check(key_binding.count('v.setOnClickListener(button -> listener.key(action))') == 1
       and all(token not in key_binding for token in ('postDelayed', 'OnLongClick', 'OnTouch', 'repeat.'))
       and not re.search(r'pinyinEnter\.setOn|(?:repeat|longPress)\([^\n]*"回车"', keyboard_source),
       "软键盘回车使用一次点击，不绑定长按或重复计时器")
-check('composing = !c.empty();' in keyboard_source and 'boolean enabled = composing || suggestions.length > 0;' in keyboard_source
-      and 'retype.setEnabled(enabled)' in keyboard_source and 'retype.setClickable(enabled)' in keyboard_source
-      and 'retype.setTextColor(enabled ? s.ink() : s.muted())' in keyboard_source,
-      "重输仅在有组合或关联字时点亮并可点击")
+check('board.key(retype, 4, 1, s.alt(), "重输")' in pinyin
+      and 'bindKey(v, bg, action)' in keyboard_source and 'bindKey(target, color, action)' in keyboard_source
+      and 'v.setOnClickListener(button -> listener.key(action))' in key_binding
+      and not any(token in keyboard_source for token in ('retype.set', 'editedRetype', 'updateRetype(')),
+      "默认和自定义重输键使用普通功能键点击，空闲和布局预览均不置灰")
 side_bind = keyboard_source.split('private void rebuild(', 1)[1].split('void update(', 1)[0]
 check('TextView button = s.text(value' in side_bind and 'button.setIncludeFontPadding(true)' in side_bind
       and 'scroll.setBackground(s.round(s.alt(), 10))' in keyboard_source
@@ -404,7 +421,7 @@ check('new SideColumn(false)' in numbers and 'marks.showNumbers(phone)' in numbe
       and 'setItems(true, Arrays.asList(KeyboardGrid.numberSide(phone, sideSymbols)), 0, false)' in keyboard_source
       and 'punctuation ? KeyboardGrid.markAction(value)' in side_bind
       and 'button.setOnClickListener(v -> listener.key(action))' in side_bind
-      and 'fitted("符号", KeyboardGrid.LABEL_SP, s.ink()), 0, 3, s.alt(), "符号"' in numbers,
+      and 'fitted("符号", KeyboardGrid.LABEL_SP, s.muted()), 0, 3, s.alt(), "符号"' in numbers,
       "数字页数学与电话左列使用已测显示和输入映射，下接原符号键，中文标点独立")
 check('int count = items.size() + (punctuation ? 1 : 0);' in side_bind
       and 'boolean customize = index == items.size();' in side_bind
@@ -450,18 +467,22 @@ check('root.addView(symbolUndoBar' in guide_source and 'symbolEditor.undoDeletes
 check('board.key(eraseKey(), col, row, s.alt(), action)' in numbers
       and 'spaceFace(space)' in numbers and 'bindSpace(space)' in numbers
       and 'board.key(space, col, row, s.keySurface(), action)' in numbers
-      and 'board.key(fitted(action, 21, s.ink()), col, row, s.keySurface(), action)' in numbers,
-      "数字页复用灰色连删图标和白色空格手势，数字与小数点白底直输")
+      and 'board.key(fitted(action, 21, s.ink()), col, row, gridInputColor(col), action)' in numbers,
+      "数字页退格用功能色，空格保持主键底色和原手势")
 grid_source = Path("app/src/app/jiugong/ime/KeyboardGrid.java").read_text()
+check('return column == PinyinGrid.COLUMNS - 1 ? s.alt() : s.keySurface();' in keyboard_source
+      and '{"1", "2", "3", "退格"}' in grid_source and '{"返回", "0", ".", "回车"}' in grid_source,
+      "数字页 1–9、底行 0 与小数点用主键色，右列冒号随功能列")
 check('{"7", "8", "9", ":"}' in grid_source and '{"4", "5", "6", "空格"}' in grid_source
       and 'action == null' not in numbers and '占位' not in numbers and 'continue;' not in numbers
-      and 'board.key(fitted(action, 21, s.ink()), col, row, s.keySurface(), action)' in numbers
+      and 'board.key(fitted(action, 21, s.ink()), col, row, gridInputColor(col), action)' in numbers
       and 'lp.topMargin = pinyinGrid.top(row);' in keyboard_source,
       "数字右区第三行第四列独立冒号和第二行第四列空格均绑定原行列")
-check('String label = "回车".equals(action) ? enterLabel : "返回"' in numbers
-      and 'board.key(fitted(label, KeyboardGrid.LABEL_SP, s.ink()), col, row, s.alt(), action)' in numbers
+check('boolean enter = "回车".equals(action)' in numbers and 'String label = enter ? enterLabel : "返回"' in numbers
+      and 'board.key(fitted(label, KeyboardGrid.LABEL_SP, enter ? s.onAccent() : s.muted()),' in numbers
+      and 'col, row, enter ? s.accent() : s.alt(), action)' in numbers
       and 'switchMode(numberReturnMode)' in service_source,
-      "灰底返回键文字固定且按来路返回，场景回车仅占一格")
+      "功能色返回键文字固定且按来路返回，主色场景回车仅占一格")
 check('InputPolicy.numeric(type) ? Mode.NUMBERS' in service_source
       and 'TYPE_CLASS_PHONE' in Path('app/src/app/jiugong/ime/InputPolicy.java').read_text()
       and 'phone = InputPolicy.phone(type)' in service_source
@@ -471,16 +492,16 @@ check('InputPolicy.numeric(type) ? Mode.NUMBERS' in service_source
 check('private void bottomPinyin' in keyboard_source and 'private void bottomLetters' in keyboard_source
       and 'private void numbersLayout(boolean phone)' in keyboard_source and 'private void symbolsLayout' in keyboard_source
       and 'bottomPinyin(board)' in pinyin
-      and 'fitted("符号", KeyboardGrid.LABEL_SP, s.ink()), 0, 3, s.alt(), "符号"' in bottom
-      and 'fitted("123", KeyboardGrid.LABEL_SP, s.ink()), 1, 3, s.keySurface(), "数字"' in bottom
+      and 'fitted("符号", KeyboardGrid.LABEL_SP, s.muted()), 0, 3, s.alt(), "符号"' in bottom
+      and 'fitted("123", KeyboardGrid.LABEL_SP, s.muted()), 1, 3, s.alt(), "数字"' in bottom
       and 'board.key(space, 2, 3, s.keySurface(), "空格")' in bottom
-      and 'board.key(language, 3, 3, s.keySurface(), "英文")' in bottom
-      and 'fitted(enterLabel, KeyboardGrid.LABEL_SP, s.ink()), 3, 6, s.englishFunction(), "回车"' in english_bottom,
+      and 'board.key(language, 3, 3, s.alt(), "英文")' in bottom
+      and 'fitted(enterLabel, KeyboardGrid.LABEL_SP, s.onAccent()), 3, 6, s.accent(), "回车"' in english_bottom,
       "拼音、英文、数字、符号使用各自定版底行")
-check('languageLabel(language, "中", 16, s.ink(), Gravity.TOP | Gravity.START' in bottom
+check('languageLabel(language, "中", 16, s.muted(), Gravity.TOP | Gravity.START' in bottom
       and 'languageLabel(language, "英", 13, s.muted(), Gravity.BOTTOM | Gravity.END' in bottom
       and 'label.setGravity(gravity)' in bottom and 'TextView label = fitted(' in bottom,
-      "九键中英键左上大中、右下小灰英，文字按可用空间缩放")
+      "九键中英键用功能色，左上大中、右下小英，文字按可用空间缩放")
 check('FrameLayout space = new FrameLayout(s.context)' in bottom and 'spaceFace(space)' in bottom
       and 'bindSpace(space)' in bottom and 'hint(space' not in keyboard_source and 'space.addView(' not in keyboard_source
       and 'waveSpace' not in keyboard_source and 'space_wave' not in keyboard_source + themes
@@ -509,7 +530,7 @@ check('new FrameLayout.LayoutParams(MATCH_PARENT, cap, Gravity.TOP | Gravity.END
 number_face = keyboard_source.split('private void spaceFace(', 1)[1].split('\n    }', 1)[0]
 number_space = numbers.split('if ("空格".equals(action)) {', 1)[1].split('} else', 1)[0]
 check('FrameLayout space = new FrameLayout(s.context)' in number_space and 'spaceFace(space)' in number_space
-      and 'fitted("空格", KeyboardGrid.LABEL_SP, s.ink())' in number_face
+      and 'fitted("空格", KeyboardGrid.LABEL_SP, s.muted())' in number_face
       and 'value.setPadding(inset, 0, inset, 0)' in number_face
       and 'key.addView(value, MATCH_PARENT, MATCH_PARENT)' in number_face
       and (number_face + number_space).count('.addView(') == 1
@@ -519,17 +540,20 @@ check('new EnglishBoard()' in english and 'new LayoutParams[EnglishGrid.columns(
       and 'grid.setWidth(MeasureSpec.getSize(widthSpec))' in english
       and 'lp.leftMargin = Math.round(grid.left(row, col))' in english
       and 'lp.width = Math.round(grid.right(row, col)) - lp.leftMargin' in english
-      and 'pinyinGrid.keyHeight()' in english and 'lp.topMargin = pinyinGrid.top(row)' in english
+      and 'englishRows.keyHeight()' in english and 'lp.topMargin = englishRows.top(row)' in english
+      and 'englishRows = new PinyinGrid(height, density, true)' in keyboard_source
+      and 'new PinyinGrid(pitch, density, english)' in (src/'LayoutGeometry.java').read_text()
       and 'height * PinyinGrid.ROWS' in english and 'weight' not in english and 'halfLetter' not in keyboard_source,
-      "英文四行按实测共边取整，复用九键纵向尺寸，清理旧权重")
-check('board.key(shiftKey(upper, locked), 2, 0, s.englishFunction(), "大写")' in english
+      "英文四行按实测共边取整，单独上下留白，自定义布局同步")
+check('board.key(shiftKey(upper, locked), 2, 0, s.alt(), "大写")' in english
       and 'locked ? "大写锁定" : upper ? "小写" : "大写"' in english
-      and 'board.key(eraseKey(), 2, 8, s.englishFunction(), "退格")' in english
-      and 'night ? colors.surface : colors.alt' in style_source,
+      and 'board.key(eraseKey(), 2, 8, s.alt(), "退格")' in english
+      and 'int alt() { return colors.alt; }' in style_source
+      and 'arrow.setColorFilter(locked ? s.accent() : s.muted())' in keyboard_source,
       "英文第三行两端功能色，保留大小写说明及退格连删")
 check(all(part in english_bottom for part in (
-      'fitted("符号", KeyboardGrid.LABEL_SP, s.ink()), 3, 0, s.englishFunction(), "符号"',
-      'fitted("123", KeyboardGrid.LABEL_SP, s.ink()), 3, 1, s.keySurface(), "数字"')),
+      'fitted("符号", KeyboardGrid.LABEL_SP, s.muted()), 3, 0, s.alt(), "符号"',
+      'fitted("123", KeyboardGrid.LABEL_SP, s.muted()), 3, 1, s.alt(), "数字"')),
       "英文底行符号和 123 键位、颜色及动作")
 for col, mark in ((2, ","), (4, ".")):
     check(f'board.key(fitted("{mark}", 21, s.ink()), 3, {col}, s.keySurface(), "{mark}")' in english_bottom,
@@ -539,21 +563,21 @@ check('FrameLayout space = new FrameLayout(s.context)' in english_bottom and 'sp
       "英文空格同样只绘居中文字并复用滑移")
 check('s.text("中", 13, s.muted())' in english_bottom and 'fitLabel(secondary, 13f / 16)' in english_bottom
       and 'languageLabel(language, secondary, Gravity.TOP | Gravity.START' in english_bottom
-      and 'languageLabel(language, "英", 16, s.ink(), Gravity.BOTTOM | Gravity.END' in english_bottom
-      and 'board.key(language, 3, 5, s.englishFunction(), chinese ? "中文" : "英文")' in english_bottom,
-      "英文中英键左上小中右下大英，灰底并保留直输分派")
+      and 'languageLabel(language, "英", 16, s.muted(), Gravity.BOTTOM | Gravity.END' in english_bottom
+      and 'board.key(language, 3, 5, s.alt(), chinese ? "中文" : "英文")' in english_bottom,
+      "英文中英键左上小中右下大英，功能色底并保留直输分派")
 # Count the actual construction sites as well as checking each label/coordinate above.
 def fixed_slots(block):
     return [(int(x), int(y)) for x, y in re.findall(r'board\.key\(.*?, (\d+), (\d+), s\.', block)]
 
 t9 = keyboard_source.split('private void t9(', 1)[1].split('\n    }', 1)[0]
 check('for (int i = 0; i < keys.length; i++) t9(board, i + 1, keys[i]);' in pinyin
-      and '1 + (n - 1) % 3, (n - 1) / 3' in t9 and t9.count('board.key(') == 1
+      and '1 + (n - 1) % 3, (n - 1) / 3, s.keySurface(), n == 1 ? "分词" : Integer.toString(n)' in t9 and t9.count('board.key(') == 1
       and pinyin.count('board.place(') == 1 and (pinyin + bottom).count('board.key(') == 8
       and fixed_slots(pinyin + bottom) == [(4,0),(4,1),(4,2),(4,3),(0,3),(1,3),(2,3),(3,3)],
-      "中文基线逐格核对，左列滚动区、九键和八个固定键共 18 个布局项")
+      "中文基线逐格核对，左列滚动区、同色九键（含分词 1）和八个固定键共 18 个布局项")
 check(numbers.count('board.place(') == 1 and fixed_slots(numbers) == [(0,3)]
-      and numbers.count('board.key(') == 5 and numbers.count('col, row, s.') == 4
+      and numbers.count('board.key(') == 5 and numbers.count('col, row, ') == 4
       and numbers.count('for (int ') == 2 and 'break;' not in numbers and 'return;' not in numbers,
       "数字基线逐格核对，左列滚动区、符号和 4×4 独立键共 18 个布局项")
 check('for (int row = 0; row < 3; row++)' in english
@@ -622,13 +646,13 @@ check('if (id == revision) callback.show(words, null)' in worker_source
       and 'if (id != revision) return;' in worker_source.split('if (id == revision &&', 1)[1]
               .split('if (fallback) callback.show', 1)[0],
       "精确回包、逐项补查和整批发布均检查查询版本")
-check('request.filterCandidates(Rime.lookup(request.input()))' in worker_source
+check('request.filterCandidates(Rime.lookup(request.decoderInput()))' in worker_source
       and 'primary.length == 0 ||' in pins_source
       and 'if (!fallback) ui.post(' in worker_source
       and worker_source.index('ExpandedCandidates.supplement(') < worker_source.index('if (fallback) callback.show(words, more)')
       and 'composition.resolveCandidates(result, ready)' in service_source
       and 'expanded = composition.inFallback() ? null : ready;' in service_source,
-      "主结果为空等补查完成再判定兜底，展开按当前组合分组")
+      "使用独立解码串，主结果为空等补查完成再判定兜底，展开按当前组合分组")
 check(keyboard_source.count('bindPin(v, ') == 2 and 'view.setText("★" + word)' in keyboard_source
       and 'view.setOnLongClickListener' in keyboard_source and 'listener.key("置顶/" + word)' in keyboard_source
       and 'CandidatePanel.project(' in keyboard_source and 'flow.add(v, item.startsGroup(previous)' in keyboard_source
@@ -673,7 +697,6 @@ check('SymbolLayout.pages(symbolCategory, recentSymbols)' in keyboard_source
       and 'scroll.addView(pages' in keyboard_source and 'symbolKey(r, grid.get(i * 10 + j))' in keyboard_source,
       "符号滚动分页使用经主机验证的十列数据源")
 # Frozen from 0.1.29 and verified unchanged in 0.1.31, including the enter-label binding.
-src = Path("app/src/app/jiugong/ime")
 top_sources = ("Composition", "InitialFallback", "JiugongService", "Keyboard", "ReadingStrip")
 check(all(not re.search(r"·|\\u+00[bB]7|\\267", (src / (name + ".java")).read_text())
           for name in top_sources), "组合、声母、服务与顶部拼音条源码无占位点及其转义")
@@ -685,13 +708,25 @@ fixed_grid = fixed_grid.replace('''        return numberSide(phone, MATH);
     static String[] numberSide(boolean phone, String[] symbols) {
         int length = phone ? Math.max(PHONE.length, symbols.length) : symbols.length;
         String[] keys = java.util.Arrays.copyOf(symbols, length);''', '        String[] keys = MATH.clone();')
+fixed_grid = fixed_grid.replace('wide ? 45 : 58', 'wide ? 45 : 62').replace(
+    '    static int toolbarDp(boolean wide, int candidateDp) { return candidateDp + (wide ? 0 : 16); }\n\n', '')
 check(hashlib.sha256(fixed_grid.encode() + b"".join((src/(name+".java")).read_bytes() for name in tables)).hexdigest()
       == "6d670e1312fb60957b85ed40e59637b6e684d3c15e3079d6acd959e9effeba99",
-      "除数字列顺序和可变数据来源，0.1.31 公共键位表、英文网格、标点和导航栏算法未变")
-check(hashlib.sha256((src/"PinyinGrid.java").read_bytes()).hexdigest()
+      "除行高、工具栏及数字列，公共键位表、英文网格、标点和导航栏算法未变")
+vertical_grid = (src/"PinyinGrid.java").read_text().replace('''        this(pitch, density, false);
+    }
+
+    PinyinGrid(int pitch, float density, boolean english) {
+''', '').replace('(english ? 6 : 2.5f) * density', '6 * density')
+check(hashlib.sha256(vertical_grid.encode()).hexdigest()
       == "9da29bcf31ff80db3361bed065c829e0dcfbc9064e8c4fffed1bec357cb11527",
       "0.1.52 九键主区与数字页四行共用列线：左右 50、中三列平分余宽")
 symbols = keyboard_source.split("private void symbolsLayout()", 1)[1].split("void layout(", 1)[0]
+symbol_key = keyboard_source.split('private void symbolKey(', 1)[1].split('private void symbolsLayout', 1)[0]
+check('item(row, key, 1, s.keySurface(), action)' in symbol_key and 'erase(row, 1)' in symbol_key
+      and 'item(r, eraseKey(), weight, s.alt(), "退格")' in keyboard_source
+      and 'strip.setBackgroundColor(s.alt())' in symbols,
+      "符号页符号用主键色，退格、返回和分类条用功能色")
 check(hashlib.sha256((src/"SymbolLayout.java").read_bytes()).hexdigest()
       == "40dca8ee9a7b56942aa15d3aa4114a9c0e76c8d9e803cf8cd198c27d1bb301d9"
       and 'for (int i = 0; i < 3; ++i)' in symbols and 'LinearLayout r = row(pages, height)' in symbols
@@ -699,9 +734,31 @@ check(hashlib.sha256((src/"SymbolLayout.java").read_bytes()).hexdigest()
       and symbols.count("symbolKey(") == 1 and 'pad.addView(scroll, MATCH_PARENT, 3 * height)' in symbols,
       "符号页全部分类及删除键与 0.1.31 对齐，每页原位三行十列")
 placements = keyboard_source[keyboard_source.index("    private void t9("):keyboard_source.index("    void layout(Mode")]
+placements = placements.replace('englishRows.', 'pinyinGrid.')
 placements = placements.replace('                bindTap(button);\n', '')
 placements = placements.replace('bindPress(key, FX_KEYPRESS_SPACEBAR, (v, event) -> {', 'key.setOnTouchListener((v, event) -> {')
 # Restore non-geometric edits before comparing to the original, frozen digest.
+placements = placements.replace('TextView retype = fitted("重输"', 'retype = fitted("重输"')
+# Restore only the old palette references for the original layout digest.
+placements = placements.replace('customize || chosen ? s.accent() : s.ink()', 'chosen ? s.onAccent() : s.ink()')
+placements = placements.replace('button.setBackground(s.key(s.alt(), 0))',
+                                'button.setBackground(s.key(chosen ? s.accent() : s.alt(), 0))')
+placements = placements.replace('4, 2, s.alt(), "0"', '4, 2, s.keySurface(), "0"')
+placements = placements.replace('col, row, gridInputColor(col)', 'col, row, s.keySurface()')
+placements = placements.replace('        strip.setBackgroundColor(s.alt());\n', '')
+placements = placements.replace('locked ? s.accent() : s.muted()', 's.ink()')
+placements = placements.replace('boolean enter = "回车".equals(action);\n                    String label = enter ?',
+                                'String label = "回车".equals(action) ?')
+placements = placements.replace('enter ? s.onAccent() : s.muted()),\n                            col, row, enter ? s.accent() : s.alt()',
+                                's.ink()), col, row, s.alt()')
+placements = placements.replace('KeyboardGrid.LABEL_SP, s.muted()', 'KeyboardGrid.LABEL_SP, s.ink()')
+placements = placements.replace('s.alt(), "数字"', 's.keySurface(), "数字"')
+placements = placements.replace('s.alt(), "英文"', 's.keySurface(), "英文"')
+placements = placements.replace('4, 3, s.accent()', '4, 3, s.alt()')
+placements = placements.replace('languageLabel(language, "中", 16, s.muted()', 'languageLabel(language, "中", 16, s.ink()')
+placements = placements.replace('languageLabel(language, "英", 16, s.muted()', 'languageLabel(language, "英", 16, s.ink()')
+placements = re.sub(r'(2, [08]|3, [056]), s\.(?:alt|accent)\(\)', r'\1, s.englishFunction()', placements)
+placements = placements.replace('fitted(enterLabel, KeyboardGrid.LABEL_SP, s.onAccent()', 'fitted(enterLabel, KeyboardGrid.LABEL_SP, s.ink()')
 placements = placements.replace('c.stripOptions()', 'c.options()')
 placements = placements.replace('if (swipe.finish(x, y)) v.performClick();',
                                 'if (swipe.finish(x, y) && event.getEventTime() - event.getDownTime()\n'
@@ -719,7 +776,7 @@ placements = placements.replace('''            int count = items.size() + (punct
             for (int index = 0; index < count; ++index) {''',
                                 '            for (int index = 0; index < items.size(); ++index) {')
 placements = placements.replace('                boolean customize = index == items.size();\n', '')
-for prefix in ('customize ? "自定义" : ', 'customize ? 14 : ', 'customize ? s.accent() : ', 'customize ? "自定义符号" : '):
+for prefix in ('customize ? "自定义" : ', 'customize ? 14 : ', 'customize ? "自定义符号" : '):
     placements = placements.replace(prefix, '')
 placements = placements.replace('Arrays.asList(sideSymbols)', 'Arrays.asList(Punctuation.items())')
 placements = placements.replace('KeyboardGrid.numberSide(phone, sideSymbols)', 'KeyboardGrid.numberSide(phone)')
@@ -737,7 +794,7 @@ placements = placements.replace('if (!hold.isEmpty()) bindStrip(key, SelectionSt
                     listener.key("英文长按/" + hold);
                     return true;
                 });""")
-placements = placements.replace('pinyinEnter = s.text(enterLabel, KeyboardGrid.LABEL_SP, s.ink());\n        refitEnter = fitLabel(pinyinEnter, 1f);',
+placements = placements.replace('pinyinEnter = s.text(enterLabel, KeyboardGrid.LABEL_SP, s.onAccent());\n        refitEnter = fitLabel(pinyinEnter, 1f);',
                                 'pinyinEnter = fitted(enterLabel, KeyboardGrid.LABEL_SP, s.ink());')
 placements = re.sub(r"    private Runnable fitLabel\(TextView v, float widthShare\) \{.*?\n    \}\n", """    private void fitLabel(TextView v, float widthShare) {
         v.setSingleLine();
@@ -835,6 +892,18 @@ check('toggle("删除键上下滑", InputSettings.DELETE_SWIPE)' in guide_source
                     r'if \(deleteSwipe && "退格".equals\(action\)\) return \(\(DeleteKey\) LayoutBoard.anchor\(v\)\).touch\(v, event\);', erase)
       and 'swipe.finish(' in erase and 'swipe.longPress()' in erase,
       "删除手势保留统一按键反馈，只在开启时接管普通退格，选择与方向键仍走原连发")
+custom_language = keyboard_source.split('private View customLanguage(', 1)[1].split('\n    }', 1)[0]
+check('int color = s.keySurface()' in custom_key and 'if (digit == 1) color' not in custom_key
+      and 'if (pinyin || LayoutGrid.NUM.equals(page.id)) color = gridInputColor(cell % PinyinGrid.COLUMNS)' in custom_key
+      and 'board.place(cell, face, color)' in custom_key and 'bindKey(target, color, action)' in custom_key,
+      '布局编辑 九键和空格沿用主键底色，右列数字及标点与默认页一致，合并键共用底色')
+check('face = customLanguage(pinyin, chinese);\n            color = s.alt();' in custom_key
+      and custom_language.count('s.muted()') == 2 and 'categories.setBackgroundColor(s.alt())' in custom_board
+      and 'face = fitted(text, KeyboardGrid.LABEL_SP, s.muted())' in custom_key,
+      '布局编辑 中英键、符号分类和返回统一用功能色')
+check(custom_key.count('color = s.accent()') == 1 and 'face = enter;\n            color = s.accent();' in custom_key
+      and 's.text(enterLabel, KeyboardGrid.LABEL_SP, s.onAccent())' in custom_key,
+      '布局编辑 仅回车保留强调色底和对应文字色')
 check('bindKey(target, color, action)' in custom_key and 'bindRepeat(target, action)' in custom_key
       and 'target = button;' in erase and 'target.getWidth(), target.getHeight()' in erase
       and 'target.performClick()' in erase and 'target.performLongClick()' in erase
@@ -859,10 +928,15 @@ check(all(k in keyboard_source and k in service_source for k in ('清除剪贴�
       and 'if (clear) confirmClear(action)' in keyboard_source and 'menuAction(confirm, "确认" + action' in keyboard_source
       and 'inputActive && viewActive && windowVisible' in service_source,
       "两类本地记录均有独立确认清除入口，监听受可见会话限制")
-check('LinearLayout top = row(toolbar, collapsedHeight)' in bar
-      and 'icon.setColorFilter(active ? s.onAccent() : s.muted())' in keyboard_source
+check('boolean idle = c.empty() && suggestions.length == 0 && calculation == null;' in bar
+      and 'LinearLayout top = row(toolbar, idle ? toolbarHeight : collapsedHeight)' in bar
+      and 'int toolbarHeight = s.dp(KeyboardGrid.toolbarDp(wide, candidateHeightDp))' in bar
+      and 'int extra = idle || expanded ? 0 : toolbarHeight - collapsedHeight' in bar
+      and 'toolbar.setPadding(0, extra / 2, 0, extra - extra / 2)' in bar,
+      "工具栏随候选栏调高或降低，联想、算式和折叠候选平分竖屏留白")
+check('icon.setColorFilter(active ? s.onAccent() : s.muted())' in keyboard_source
       and 'icon.setBackground(s.key(active ? s.accent() : s.keySurface(), 24))' in keyboard_source
-      and 'new LinearLayout.LayoutParams(size, size)' in keyboard_source and 'int size = s.dp(44)' in keyboard_source
+      and 'new LinearLayout.LayoutParams(size, Math.min(size, top.getLayoutParams().height))' in keyboard_source and 'int size = s.dp(44)' in keyboard_source
       and bar.index('tool_menu') < bar.index('top.addView(status') < bar.index('tool_clip') < bar.index('tool_phrases') < bar.index('tool_select') < bar.index('tool_hide')
       and all('drawable/tool_' + name in themes for name in ('menu', 'clip', 'phrases', 'select', 'hide')),
       "空组合工具栏依次含菜单、剪贴板、常用语、选择和收起五钮")
@@ -877,7 +951,8 @@ check('toolbar.removeAllViews' not in tool_body and 'row(toolbar' not in tool_bo
       and 'TextPanel.Action.BACK' not in tool_body,
       "工具共用原工具栏，高亮当前图标且无剪贴板返回键")
 icons = tool_body.split('private void tool(', 1)[1]
-check('tooltip' not in keyboard_source.lower() and 'bindTap(icon)' in icons and 'target.setHapticFeedbackEnabled(false)' in keyboard_source
+key_feedback = (src / 'KeyFeedback.java').read_text()
+check('tooltip' not in keyboard_source.lower() and 'bindTap(icon)' in icons and 'target.setHapticFeedbackEnabled(false)' in key_feedback
       and 'icon.setOnLongClickListener(v -> true)' in icons
       and 'icon.setContentDescription(description)' in icons and 'icon.setOnClickListener(v -> listener.key(action))' in icons
       and icons.count('listener.key(') == 1, "工具图标长按不追加系统反馈，保留无障碍名和唯一短按动作")
@@ -938,7 +1013,7 @@ check('LinearLayout buttons = row(rows, s.dp(54))' in expanded_actions
 check('row.addView(button, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1))' in clips
       and 'action == TextPanel.Action.DELETE ? s.danger() : s.accent()' in clips
       and 'icon.setColorFilter(color)' in clips and 'button.addView(fitted(title, 14, color)' in clips
-      and '0xffff9690 : 0xffb3261e' in style_source
+      and 'int danger() { return colors.danger; }' in style_source
       and all('R.drawable.clip_' + name in clips and 'drawable/clip_' + name in themes
               for name in ('pin', 'edit', 'copy', 'delete')),
       "四动作等分、图标配文字，删除日夜红色，四个矢量资源随包")
@@ -951,29 +1026,30 @@ check(all(token in clips for token in ('new EditText(s.context)', 'TYPE_TEXT_FLA
 input_page = guide_source.split('private void inputSettings() {')[1].split('\n    }', 1)[0]
 vibration_row = guide_source.split('private void vibrationRow() {')[1].split('\n    }', 1)[0]
 check('vibrationRow();' in input_page and 'toggle("按键声音", InputSettings.SOUND)' in input_page
-      and all(token in vibration_row for token in ('"按键震动"', '"关", "轻", "中", "强"', 'settingRow(vibration, control,',
-          'slider.setMax(vibration.max / KeyFeedback.STEP)', 'if (!fromUser) return;', 'preview.change(', 'preview.finish(')),
+      and all(token in vibration_row for token in ('"按键震动"', '"关", "轻", "标准", "强"', 'settingRow(vibration, control,',
+          'slider.setMax(labels.length - 1)', 'value.setText(labels[', 'if (!fromUser) return;', 'preview.change(', 'preview.finish(',
+          'KeyFeedback.vibrate(bar,')),
       '输入设置含震动档位、用户滑动预览及独立声音开关')
 feedback_source = (src / 'AndroidFeedback.java').read_text()
-vibrate = feedback_source.split('static void vibrate(', 1)[1].split('\n    }', 1)[0]
-check(vibrate.index('if (strength <= 0) return;') < vibrate.index('getSystemService(')
-      and all(part in vibrate for part in ('getDefaultVibrator()', 'Context.VIBRATOR_SERVICE', '!vibrator.hasVibrator()',
-          'vibrator.hasAmplitudeControl()', 'VibrationEffect.DEFAULT_AMPLITUDE', 'VibrationEffect.createOneShot(',
-          'VibrationAttributes.USAGE_TOUCH', 'vibrator.vibrate(KeyFeedback.duration(strength, false))')),
-      '关档在查找马达前短路，系统脉冲按版本、硬件与触摸用途降级')
-check(all(part in feedback_source for part in ('InputSettings.SOUND.read(settings)', 'RINGER_MODE_SILENT',
+check('performHapticFeedback(' in key_feedback
+      and all(part not in feedback_source + key_feedback for part in ('VibrationEffect', 'Vibrator', 'FLAG_IGNORE_GLOBAL_SETTING')),
+      '键盘和预览仅用系统触感预设，遵守系统开关')
+check('InputSettings.SOUND.read(settings)' in key_feedback and all(part in feedback_source for part in ('RINGER_MODE_SILENT',
           'RINGER_MODE_VIBRATE', 'INTERRUPTION_FILTER_NONE', 'playSoundEffect(effect, -1.0f)'))
       and 'requestAudioFocus' not in feedback_source and 'postDelayed' not in feedback_source,
       '系统音使用双参数接口，遵守静音、震动和完全勿扰，不抢焦点或排队播放')
-check('MotionEvent.ACTION_DOWN && button.isClickable()' in keyboard_source
-      and 'target.setSoundEffectsEnabled(false)' in keyboard_source
+check('feedback.bind(target, effect, gesture)' in keyboard_source
+      and 'target.setSoundEffectsEnabled(false)' in key_feedback
       and 'bindPress(back, keyEffect(action),' in keyboard_source
-      and 'if (choice != null) feedback.press(FX_KEYPRESS_STANDARD)' in keyboard_source
-      and 'key.setOnTouchListener(null)' in strip_binding,
-      '按下统一反馈，连发不重放，滑选键取消按下反馈并在确认时播放')
-height_dialog = guide_source.split('if (size == InputSettings.ROW_HEIGHT) {', 1)[1].split('AlertDialog.Builder builder', 1)[0]
+      and 'if (choice != null) feedback.sound(FX_KEYPRESS_STANDARD)' in keyboard_source
+      and 'feedback.bindStrip(key)' in strip_binding and 'feedback.sound(FX_KEYPRESS_STANDARD)' in strip_binding
+      and 'key.setOnTouchListener(null)' not in strip_binding and 'feedback.press(' not in keyboard_source,
+      '普通键和滑选键都在按下时震动，滑选确认时只播声音')
+check('if (size == InputSettings.ROW_HEIGHT || size == InputSettings.CANDIDATE_HEIGHT)' in guide_source,
+      '候选栏与键盘行高共用数值填写框和实时预览')
+height_dialog = guide_source.split('if (size == InputSettings.ROW_HEIGHT || size == InputSettings.CANDIDATE_HEIGHT) {', 1)[1].split('AlertDialog.Builder builder', 1)[0]
 check(all(part in height_dialog for part in ('number.addTextChangedListener', 'afterTextChanged(Editable text)',
-      'InputSettings.editRowHeight(settings, text.toString(), false)', 'InputSettings.editRowHeight(settings, input, true)',
+      'size.editHeight(settings, text.toString(), false)', 'size.editHeight(settings, input, true)',
       'number.setOnFocusChangeListener', 'live.setOnDismissListener', 'number.requestFocus()', 'showSoftInput(number,'))
       and '保存' not in height_dialog and 'InputSettings.ROW_HEIGHT.key.equals(key)' in service_source,
       '设置页行高获焦弹键盘、逐次编辑实时应用，失焦或关闭回填钳制值，服务监听同一设置')
@@ -984,7 +1060,7 @@ check('Intent.ACTION_APPLICATION_PREFERENCES.equals(getIntent().getAction())' in
       and 'Intent.FLAG_ACTIVITY_NEW_TASK' in service_source, '设置入口新建或复用应用任务都直达输入设置')
 check(keyboard_source.count('pad.addView(board, MATCH_PARENT, height * PinyinGrid.ROWS)') == 3
       and 'pad.addView(scroll, MATCH_PARENT, 3 * height)' in keyboard_source and 'row(pad, height)' in keyboard_source
-      and 'int collapsedHeight = s.dp(CandidateBox.COLLAPSED_HEIGHT_DP)' in keyboard_source
+      and 'int collapsedHeight = s.dp(candidateHeightDp)' in keyboard_source
       and 'panel.height = toolHeight()' in keyboard_source and 'view.addView(toolBody, MATCH_PARENT, toolHeight())' in keyboard_source,
       '中英数字与符号均按四行布局，工具面板实时等高，候选栏高度独立')
 height_panel = keyboard_source.split('void showHeightPanel(', 1)[1].split('void showOverview()', 1)[0]
@@ -995,7 +1071,10 @@ check(all(item in input_page for item in ('toggle("删错恢复拼音", InputSet
       'toggle("算式自动计算", InputSettings.AUTO_CALCULATE)',
       'toggle("句首自动大写", InputSettings.UPPER)', 'sizeMenu("键盘行高", InputSettings.ROW_HEIGHT',
       'sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE')) and 'case INPUT: inputSettings();' in guide_source,
-      '两项尺寸和三个输入开关都在输入设置二级页')
+      '尺寸和输入开关都在输入设置二级页')
+check(re.search(r'sizeMenu\("键盘行高", InputSettings.ROW_HEIGHT, null\);\s*sizeMenu\("候选栏高度", InputSettings.CANDIDATE_HEIGHT,', input_page)
+      and 'InputSettings.CANDIDATE_HEIGHT.read(settings)' in keyboard_source,
+      '候选栏高度紧接键盘行高，布局预览重读同一偏好')
 check(all(item in learning_panel for item in ('toggle("自动学习总开关", InputSettings.LEARNING)',
       'sizeMenu("学习词靠前数量", InputSettings.PROMOTIONS', 'sizeMenu("满几次生效", InputSettings.THRESHOLD'))
       and 'setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER)' in guide_source
@@ -1015,8 +1094,9 @@ check('恢复全部默认设置' in input_page and '包括9键和数字两列侧
 sizes = keyboard_source.split('boolean updateSizes(', 1)[1].split('\n    }', 1)[0]
 check('Configuration.ORIENTATION_LANDSCAPE' in sizes and 'wide = landscape;' in sizes
       and keyboard_source.count('boolean compact = wide;') == 3 and 'height < s.dp(50)' not in keyboard_source
+      and 'candidateHeightDp != barDp' in sizes and 'candidateHeightDp = barDp;' in sizes
       and 'view.removeView(expandedBody)' in sizes and 'buildExpandedPanel();' in sizes,
-      "只按屏幕方向选键面字号，行高变化同步重建展开区")
+      "只按屏幕方向选键面字号，行高或候选栏高度变化同步重建展开区")
 check('candidateSp = sizeSp;' in sizes and 'expandedSp = InputSettings.expandedSp(sizeSp)' in sizes
       and 's.text(word, expandedSp, first ? s.accent() : s.ink())' in keyboard_source
       and len(re.findall(r'\b(?:candidateSp|expandedSp)\s*=(?!=)', keyboard_source)) == 2,
@@ -1051,13 +1131,15 @@ check(shell.count(delete_reference) == 1 and 'ImageView back = eraseKey();\n' + 
       and 'if (expandedDelete != null) expandedDelete.describe();' in erase,
       "展开浮键复用手势退格键，开关变化同步更新无障碍提示")
 shell = shell.replace(delete_reference, '', 1)
+check('s.dp(KeyboardGrid.toolbarDp(wide, candidateHeightDp))' in shell, "展开区按实际工具栏高度补足，切换时总高度不变")
+shell = shell.replace('s.dp(KeyboardGrid.toolbarDp(wide, candidateHeightDp))', 's.dp(CandidateBox.COLLAPSED_HEIGHT_DP)')
 check(hashlib.sha256(shell.encode() + scrolling).hexdigest() == "819fdf0a238a62148169850a314c6419a0cd0ea484550ee80cc10e9082d0638c"
       and panel.count('new ScrollView(') == 1 and 'ScrollView(' not in refill,
       "展开外框、滚动保位与浮键保持原样，右侧单一滚动容器")
 check('EXPANDED_ROW_DP = 44;' in box_source
       and 'int lineHeight = s.dp(CandidateBox.EXPANDED_ROW_DP)' in panel
       and 'new CandidateFlow(s, lineHeight)' in panel
-      and 'expanded ? CandidateBox.EXPANDED_HEADER_DP : CandidateBox.PINYIN_ROW_DP' in keyboard_source,
+      and 'expanded ? CandidateBox.EXPANDED_HEADER_DP : CandidateBox.pinyinRowDp(candidateHeightDp)' in keyboard_source,
       "展开候选独立使用 44dp 行高")
 check('pad.setVisibility(expanded ? View.GONE : View.VISIBLE)' in keyboard_source
       and 'expandedBody.setVisibility(expanded ? View.VISIBLE : View.GONE)' in keyboard_source
@@ -1090,13 +1172,14 @@ check('expandedBody.setGravity(Gravity.TOP)' in panel and 'int bottomPadding = s
       and left_panel.index('left.addView(expandedSide.scroll, MATCH_PARENT, syllableHeight)')
           < left_panel.index('left.addView(returnKey, returnParams)'),
       "展开左列先放音节滚动区，底部独立固定返回键，高度与底边沿用右侧退格几何")
-check('fitted("返回", KeyboardGrid.LABEL_SP, s.ink())' in left_panel
+check('fitted("返回", KeyboardGrid.LABEL_SP, s.muted())' in left_panel
       and 'bindKey(returnKey, s.alt(), "候选切换")' in left_panel
+      and 'arrow.setBackground(s.key(candidateBox.expanded() ? s.alt() : 0, 9))' in keyboard_source
       and 'arrow.setOnClickListener(v -> listener.key("候选切换"))' in keyboard_source
       and '(expanded ? expandedSide : side).update(c)' in bar
       and 'setItems(false, c.stripOptions(), c.lockedCount(), c.fullyLocked())' in keyboard_source
       and 'chosen ? "解锁/" + index : "音/" + value' in side_bind,
-      "返回与箭头共用候选切换动作，保留候选音节、选音和取消")
+      "展开返回与收起箭头共用功能底色和切换动作，保留候选音节、选音和取消")
 check('FrameLayout right = new FrameLayout(s.context)' in panel and 'expandedBody.addView(right, rightParams)' in panel
       and panel.count('right.addView(') == 2
       and panel.index('right.addView(expandedScroll') < panel.index('right.addView(back, eraseParams)')
@@ -1133,6 +1216,8 @@ check('CandidateBox.Flow' in flow_source and 'child.getMeasuredWidth()' in flow_
       "候选实测后按五列、整行或流式定宽，文本居中与首选彩色保留")
 draw = flow_source.split('protected void dispatchDraw(Canvas canvas)', 1)[1]
 check('right.setBackgroundColor(s.keySurface())' in panel
+      and 'stripe.setColor(s.candidateStripe())' in flow_source
+      and 'int candidateStripe() { return colors.candidateStripe; }' in style_source
       and 'int candidateDivider() { return colors.candidateDivider; }' in style_source
       and 'divider.setColor(s.candidateDivider())' in flow_source
       and 'dividerWidth = Math.max(1, Math.round(getResources().getDisplayMetrics().density * 0.5f))' in flow_source
@@ -1211,7 +1296,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     check('arrow.setImageResource(R.drawable.direction)' in tool_body
           and all(hashlib.sha256(z.read('res/drawable/' + name + '.xml')).hexdigest() == digest
                   for name, digest in selection_icons.items()), "选择入口、方向盘和退格图标与 0.1.49 成品逐字节一致")
-    check("版本 0.1.59  ·  60".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.64  ·  65".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
     check(all(value.encode() in dex for value in ("算式自动计算", "auto_calculate", "计算/日期/", "计算/替换/", "计算/追加/")),
           "成品包含计算开关及日期、结果和等式动作")
     check(all(value.encode() in dex for value in ('帮助与关于', '满几次生效', 'learning_threshold', '恢复全部默认设置',
@@ -1226,12 +1311,12 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           '简拼请展开候选查看', '填 0 暂停靠前和补入', '本机隐私', 'LearnedPage', 'addTextChangedListener')),
           '成品包含搜索、两种空状态、全量清空提示与迁移后的分组说明')
     check(all(value.encode() in dex for value in ("键盘行高", "候选字号", "恢复默认", "keyboard_row_height",
-          "candidate_size", "rime-assets-3")), "两项尺寸设置、恢复默认及新版部署标记进入 DEX")
+          "候选栏高度", "candidate_height", "candidate_size", "rime-assets-3")), "三项尺寸设置、恢复默认及新版部署标记进入 DEX")
     check(all(s.encode() in dex for s in ("默认设置下，用「确认」输入 token 满 3 次", "2–32 个小写英文字母", "点选英文词不计次",
           "英文按完整键位匹配", "英文词与中文单字和整词共用", "删除后可重新学习"))
           and "切换输入法".encode() not in dex.replace("拼音加载失败，请切换输入法".encode(), b""),
           "成品含英文学习门槛、键位、共享名额与删除说明，无候选栏切换入口")
-    check(all(s.encode() in dex for s in ("86536", "这是token", "长按该字母锁定", "松开再按"))
+    check(all(s.encode() in dex for s in ("86536", "这是token", "长按该字母锁定", "小写和大写字母之间", "点数字锁定这一位", "松开再按"))
           and 'bindLetterLock(button, value)' in side_bind and 'listener.key("锁字母/" + value)' in keyboard_source,
           "回车上屏示例、长按锁字母与松开再按说明已打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
@@ -1258,11 +1343,13 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
               "剪贴板", "常用语", "点拼音", "退格恢复", "临时英文", "打开选择工具", "再点中心保留选区"))
           and 'GuideActivity.OVERVIEW' in keyboard_source and 'OVERVIEW.split(' in guide_source,
           "引导页与键盘菜单共用简洁功能速览")
-    check('3, 6, s.englishFunction(), "回车"' in english_bottom and 'bindKey(key, bg, action)' in english
+    check('3, 6, s.accent(), "回车"' in english_bottom and 'bindKey(key, bg, action)' in english
           and 'bindKey(v, bg, action)' in keyboard_source
           and 'enterBlue' not in theme_source
-          and all(struct.pack("<I", color) in dex for color in (0xffccd9dc, 0xff354447)),
-          "回车与功能键共用灰底，日夜颜色已入包")
+          and all(struct.pack("<I", color) in dex for color in (
+              0xffe3e8ef, 0xff33373d, 0xff2e6bc5, 0xff8ab4f8, 0xff2c63b0, 0xffb4cdf7,
+              0xffb3261e, 0xfff2b8b5, 0xffe9ecf0, 0xff35383d, 0xff26292d)),
+          "回车与功能键区分底色，日夜危险色、分割线、深色主键和强调按下色已入包")
     check(z.testzip() is None and len(names)==len(set(names)), "ZIP 校验和及唯一条目")
     check([n for n in names if n.startswith("lib/")] == ["lib/arm64-v8a/libjiugong.so"], "只含 arm64-v8a 的 JNI 库")
     binary = z.read("lib/arm64-v8a/libjiugong.so")

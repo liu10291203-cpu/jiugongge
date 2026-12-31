@@ -310,13 +310,15 @@ final class DeleteSwipeChecks {
         }
         for (int type : new int[]{TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD,
                 TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD | TYPE_TEXT_FLAG_MULTI_LINE,
+                TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
                 TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_WEB_PASSWORD}) {
             start(type);
             ime.text.append("abc");
             int reads = ime.prefixReads;
             tap(UP, "退格", DOWN);
             check(!Keyboard.swipeEnabled && ime.prefixReads == reads && "ab".contentEquals(ime.text),
-                    "密码框不读快照，上下滑禁用，普通退格保留 " + type);
+                    "密码框不读快照，上下滑禁用，普通退格保留 " + type
+                    + "，手势启用=" + Keyboard.swipeEnabled + "，前文读取次数=" + (ime.prefixReads - reads));
             ime.text.setLength(0);
         }
         fresh();

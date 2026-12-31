@@ -17,7 +17,7 @@
 
 ## 下载安装
 
-最新版 0.1.59，在 [Releases](https://github.com/liu10291203-cpu/jiugongge/releases) 页面下载 APK，覆盖安装即可，数据保留。原输入法保留，可随时切回。
+最新版 0.1.64，在 [Releases](https://github.com/liu10291203-cpu/jiugongge/releases) 页面下载 APK，覆盖安装即可，数据保留。原输入法保留，可随时切回。
 
 每个版本的更新说明见 [CHANGELOG.md](CHANGELOG.md)。
 

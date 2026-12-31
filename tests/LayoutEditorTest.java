@@ -55,7 +55,7 @@ public final class LayoutEditorTest {
         check(fill(draft, SYM, 1, 12).isEmpty(), "对角不连通");
         KeyLayout.Offer corner = fill(draft, SYM, 11).get(0);
         check(corner.cells.equals(Arrays.asList(1,11,12)) && draft.merge(corner), "四连通 L 合并");
-        LayoutGeometry geo = new LayoutGeometry(SYM, 354, 62, 1);
+        LayoutGeometry geo = new LayoutGeometry(SYM, 354, KeyboardGrid.rowDp(false), 1);
         check(geo.outline(corner.cells).size() == 6 && geo.main(corner.cells) == 11, "L 六角及重心主格");
         check(hit(draft, geo, 1, 11, 12) && !hit(draft, geo, 1, 2), "L 命中不吞外接矩形空位");
         check(!draft.swap(SYM, 1, 2) && !draft.swap(SYM, 2, 11), "拒绝拖出或拖入大键");
@@ -146,8 +146,14 @@ public final class LayoutEditorTest {
             for (int width : new int[]{320, 360, 640, 900}) {
                 for (float density : new float[]{1f, 1.5f, 2.625f, 3f}) {
                     int padded = Math.round(width * density) - 2 * Math.round(KeyboardGrid.PAD_DP * density);
-                    int height = Math.round((width > 500 ? 45 : 62) * density);
+                    int height = Math.round(KeyboardGrid.rowDp(width > 500) * density);
                     LayoutGeometry geo = new LayoutGeometry(id, padded, height, density);
+                    if (!SYM.equals(id)) {
+                        PinyinGrid standard = new PinyinGrid(height, density, EN.equals(id));
+                        LayoutGeometry.Box first = geo.boxes[0];
+                        if (first.top != standard.top(0) || first.bottom - first.top != standard.keyHeight())
+                            throw new AssertionError("编辑页与实际按键高度不一致 " + id);
+                    }
                     for (int cell = 0; cell < geo.boxes.length; cell++) {
                         LayoutGeometry.Box box = geo.boxes[cell];
                         if (geo.hit((box.left + box.right) / 2, (box.top + box.bottom) / 2) != cell)
@@ -186,7 +192,7 @@ public final class LayoutEditorTest {
     }
 
     private static void mergedDelete() {
-        LayoutGeometry geometry = new LayoutGeometry(SYM, 354, 62, 1);
+        LayoutGeometry geometry = new LayoutGeometry(SYM, 354, KeyboardGrid.rowDp(false), 1);
         LayoutGeometry.Region region = geometry.new Region(Arrays.asList(6, 16, 17));
         int width = region.bounds.right - region.bounds.left, height = region.bounds.bottom - region.bounds.top;
         int seam = geometry.tiles[16].top - region.bounds.top;
@@ -215,7 +221,7 @@ public final class LayoutEditorTest {
 
     private static void regions() {
         for (int width : new int[]{314, 354, 714}) {
-            LayoutGeometry geometry = new LayoutGeometry(SYM, width, width > 600 ? 45 : 62, 1);
+            LayoutGeometry geometry = new LayoutGeometry(SYM, width, KeyboardGrid.rowDp(width > 600), 1);
             for (List<Integer> group : Arrays.asList(Arrays.asList(6,16,17), Arrays.asList(6,15,16,17,26))) {
                 LayoutGeometry.Region region = geometry.new Region(group);
                 for (int cell = 0; cell < geometry.boxes.length; cell++) {

@@ -23,20 +23,24 @@ final class Composition {
     private final StringBuilder raw = new StringBuilder();
     private static final class Lock {
         final String syllable;
-        final boolean letter;
+        final boolean singleKey;
         int end; // Exclusive raw offset, before any separator. A completion may use fewer keys.
 
         Lock(String syllable, int end) {
             this(syllable, end, false);
         }
 
-        Lock(String syllable, int end, boolean letter) {
+        Lock(String syllable, int end, boolean singleKey) {
             this.syllable = syllable;
             this.end = end;
-            this.letter = letter;
+            this.singleKey = singleKey;
         }
 
-        boolean accepts(String part) { return letter ? part.startsWith(syllable) : part.equals(syllable); }
+        boolean accepts(String part) { return singleKey ? part.startsWith(syllable) : part.equals(syllable); }
+
+        boolean isLiteral() {
+            return singleKey && (Character.isUpperCase(syllable.charAt(0)) || isStripDigit(syllable));
+        }
     }
 
     private final List<Lock> locks = new ArrayList<>();
@@ -52,6 +56,7 @@ final class Composition {
     private int longest;
     private static final Set<String> DEPRIORITIZED = new HashSet<>(Arrays.asList(
             "zhei", "dei", "kei", "tei", "zei", "shei", "dia", "hm", "ng", "lo", "yo"));
+    private static final Set<String> STRIP_LAST = new HashSet<>(Arrays.asList("zhei", "kei", "tei", "lo"));
 
     Composition(InputStream stream, InputStream dictionary, InputStream han) throws IOException {
         this(stream, dictionary, han, null);
@@ -101,7 +106,7 @@ final class Composition {
         state = source.state;
         literal.append(source.literal);
         System.arraycopy(source.remembered, 0, remembered, 0, remembered.length);
-        for (Lock lock : source.locks) locks.add(new Lock(lock.syllable, lock.end, lock.letter));
+        for (Lock lock : source.locks) locks.add(new Lock(lock.syllable, lock.end, lock.singleKey));
         for (Lock lock : source.later.values())
             later.put(lock.end - 1, new Lock(lock.syllable, lock.end, true));
     }
@@ -162,8 +167,14 @@ final class Composition {
         return true;
     }
 
-    private Lock lockAt(int index, int position) {
-        return index < locks.size() ? locks.get(index) : later.get(position);
+    /** Uppercase letters and digits occupy one physical key but no Chinese syllable. */
+    private Lock lockAtPosition(int position) {
+        int start = 0;
+        for (Lock lock : locks) {
+            if (start == position) return lock;
+            start = afterBreak(lock.end);
+        }
+        return later.get(position);
     }
 
     // A matched syllable consumes one key per letter up to the end of the input.
@@ -180,10 +191,10 @@ final class Composition {
      * than its spelling, and a manual boundary never counts as a key. */
     private String visibleLetters(String display) {
         StringBuilder result = new StringBuilder();
-        int position = 0, index = 0;
+        int position = 0;
         for (String part : display.split("'")) {
             if (position >= raw.length()) break;
-            int end = keyEnd(position, part, lockAt(index++, position));
+            int end = keyEnd(position, part, lockAtPosition(position));
             for (int i = 0; position < end && raw.charAt(position) != '\''; i++, position++) {
                 char letter = part.charAt(i);
                 result.append(InitialFallback.keyOf(letter) == raw.charAt(position)
@@ -268,30 +279,45 @@ final class Composition {
 
     boolean fullyLocked() { return !locks.isEmpty() && tailStart() == raw.length(); }
 
-    // Preserve the four visible syllables. Extra letters never enter speculative lookups.
+    // Only the strip uses alphabetical order. Keep engine priorities for preview and expansion.
     List<String> stripOptions() {
-        List<String> result = options();
         int start = tailStart();
-        if (isLiteral() || inFallback() || start >= raw.length()) return result;
-        int at = Math.min(4, result.size());
-        String letters = InitialFallback.letters(raw.charAt(start));
-        for (int i = 0; i < letters.length(); i++) {
-            String letter = letters.substring(i, i + 1);
-            if (!result.contains(letter)) result.add(at++, letter);
-        }
+        if (isLiteral() || start >= raw.length()) return options();
+        char key = raw.charAt(start);
+        List<String> result = inFallback() ? new ArrayList<>() : syllablesAt(start, false);
+        // Only hide these in the strip. Single letters appear exactly once below.
+        result.removeIf(s -> s.length() == 1 || "hm".equals(s) || "ng".equals(s));
+        result.sort(Comparator.comparing((String s) -> STRIP_LAST.contains(s))
+                .thenComparing(Comparator.comparingInt(String::length).reversed())
+                .thenComparing(Comparator.naturalOrder()));
+        String lower = InitialFallback.letters(key);
+        String choices = lower + key + lower.toUpperCase(Locale.ROOT);
+        for (int i = 0; i < choices.length(); i++) result.add(choices.substring(i, i + 1));
         return result;
     }
 
-    /** Show only the next syllable, or the complete sequence for indexed unlocking. */
+    /** Engine order for the next syllable, or the original sequence for indexed unlocking. */
     List<String> options() {
         if (isLiteral()) return Collections.emptyList();
         if (inFallback()) return InitialFallback.options(raw.charAt(0));
-        List<String> result = new ArrayList<>();
         int start = tailStart();
         if (start == raw.length()) {
+            List<String> result = new ArrayList<>();
             for (Lock lock : locks) result.add(lock.syllable);
             return result;
         }
+        List<String> standard = new ArrayList<>();
+        List<String> deprioritized = new ArrayList<>();
+        for (String syllable : syllablesAt(start, true)) {
+            if (DEPRIORITIZED.contains(syllable)) deprioritized.add(syllable);
+            else standard.add(syllable);
+        }
+        standard.addAll(deprioritized);
+        return standard;
+    }
+
+    private List<String> syllablesAt(int start, boolean includeCompletions) {
+        List<String> result = new ArrayList<>();
         int boundary = raw.indexOf("'", start);
         if (!later.isEmpty() && (boundary < 0 || later.firstKey() < boundary)) boundary = later.firstKey();
         int end = boundary < 0 ? raw.length() : boundary;
@@ -300,21 +326,14 @@ final class Composition {
             if (group != null) result.addAll(group);
         }
         // Let a short prefix such as 7 be completed before typing the next syllable.
-        if (boundary < 0 && end - start < longest) {
+        if (includeCompletions && boundary < 0 && end - start < longest) {
             String prefix = raw.substring(start);
             for (Map.Entry<String, String> e : syllableDigits.entrySet()) {
                 String key = e.getValue();
                 if (key.length() > prefix.length() && key.startsWith(prefix)) result.add(e.getKey());
             }
         }
-        List<String> standard = new ArrayList<>();
-        List<String> deprioritized = new ArrayList<>();
-        for (String syllable : result) {
-            if (DEPRIORITIZED.contains(syllable)) deprioritized.add(syllable);
-            else standard.add(syllable);
-        }
-        standard.addAll(deprioritized);
-        return standard;
+        return result;
     }
 
     // Only speculative first-syllable lookups are optional. Manual locks always use options().
@@ -322,7 +341,12 @@ final class Composition {
         return digitCount <= 48 ? options() : Collections.emptyList();
     }
 
+    static boolean isStripDigit(String value) {
+        return value.length() == 1 && value.charAt(0) >= '0' && value.charAt(0) <= '9';
+    }
+
     boolean lock(String syllable) {
+        if (isStripDigit(syllable)) return lockSingle(syllable);
         if (inFallback() || fullyLocked()) return false;
         String code = syllableDigits.get(syllable);
         if (code == null) return lockLetter(syllable);
@@ -335,11 +359,19 @@ final class Composition {
 
     // Unlike a long press on a number key, this fixes an existing key without appending one.
     boolean lockLetter(String letter) {
+        if (letter.length() != 1 || isStripDigit(letter)) return false;
+        return lockSingle(letter);
+    }
+
+    private boolean lockSingle(String value) {
         int start = tailStart();
-        if (isLiteral() || start >= raw.length() || letter.length() != 1
-                || InitialFallback.keyOf(letter.charAt(0)) != raw.charAt(start)) return false;
+        if (isLiteral() || start >= raw.length()) return false;
+        char ch = value.charAt(0);
+        if (ch >= 'A' && ch <= 'Z') ch = Character.toLowerCase(ch);
+        char key = isStripDigit(value) ? ch : InitialFallback.keyOf(ch);
+        if (key != raw.charAt(start)) return false;
         resetFallback();
-        locks.add(new Lock(letter, start + 1, true));
+        locks.add(new Lock(value, start + 1, true));
         promoteLetters();
         return true;
     }
@@ -378,7 +410,10 @@ final class Composition {
     // Visible fragments such as h or zho need not be syllables in the dictionary.
     // Validate their keys here without relaxing the dictionary matcher used by queries.
     private int displayedEnd(String part, int start, int index) {
-        if (lockAt(index, start) != null) return advance(part, start, index);
+        Lock lock = lockAtPosition(start);
+        if (lock != null && lock.isLiteral())
+            return lock.syllable.equals(part) ? afterBreak(lock.end) : -1;
+        if (lock != null) return advance(part, start, index);
         if (start + part.length() > raw.length()) return -1;
         for (int i = 0; i < part.length(); i++)
             if (InitialFallback.keyOf(part.charAt(i)) != raw.charAt(start++)) return -1;
@@ -430,16 +465,36 @@ final class Composition {
         return true;
     }
 
-    private StringJoiner lockedPrefix() {
+    private StringJoiner lockedPrefix(boolean forDecoder) {
         StringJoiner prefix = new StringJoiner("'");
-        for (Lock lock : locks) prefix.add(lock.syllable);
+        for (Lock lock : locks)
+            if (!forDecoder || !isStripDigit(lock.syllable)) prefix.add(lock.syllable);
         return prefix;
     }
 
-    String input() {
+    // The dictionary maps one BMP character to each matched syllable. Only include
+    // literals inside the committed span, leaving locks on the remaining keys intact.
+    String withLiterals(String word, int end) {
+        if (locks.isEmpty()) return word;
+        StringBuilder result = new StringBuilder();
+        int i = 0;
+        for (Lock lock : locks) {
+            if (lock.end > end) break;
+            if (lock.isLiteral()) result.append(lock.syllable);
+            else if (i < word.length()) result.append(word.charAt(i++));
+        }
+        return result.append(word, i, word.length()).toString();
+    }
+
+    String input() { return input(false); }
+
+    // Rime interprets digits 2–9 as pinyin keys. A locked digit is already resolved.
+    String decoderInput() { return input(true); }
+
+    private String input(boolean forDecoder) {
         if (isLiteral()) return literal.toString();
         if (locks.isEmpty() && later.isEmpty()) return raw.toString();
-        StringJoiner input = lockedPrefix();
+        StringJoiner input = lockedPrefix(forDecoder);
         int start = tailStart();
         for (Lock lock : later.values()) {
             int at = lock.end - 1;
@@ -460,10 +515,24 @@ final class Composition {
         return syllable + (raw.charAt(end) == '\'' ? "" : "'") + raw.substring(end);
     }
 
+    // Learned phrases match by digits across manual breaks, but must respect the chosen prefix.
+    boolean matchesLockedPrefix(String reading) {
+        if (locks.isEmpty()) return true;
+        String[] parts = reading.split(" ");
+        List<Lock> fixed = new ArrayList<>();
+        for (Lock lock : locks) if (!lock.isLiteral()) fixed.add(lock);
+        if (parts.length < fixed.size()) return false;
+        for (int i = 0; i < fixed.size(); i++)
+            if (!fixed.get(i).accepts(parts[i])) return false;
+        return true;
+    }
+
     /** Check the overlapping prefix only. Short candidates can commit part of the locks.
      * The pinned dictionary has one syllable per BMP character, also for phrase entries. */
     private boolean matchesLocks(String word) {
-        for (int start = 0; start < word.length() && start < locks.size();) {
+        List<Lock> fixed = new ArrayList<>();
+        for (Lock lock : locks) if (!lock.isLiteral()) fixed.add(lock);
+        for (int start = 0; start < word.length() && start < fixed.size();) {
             int end = word.length();
             List<String> choices = readings.get(word.substring(start, end));
             while (choices == null && --end > start) choices = readings.get(word.substring(start, end));
@@ -472,9 +541,9 @@ final class Composition {
             for (String spelling : choices) {
                 String[] parts = spelling.split(" ");
                 int i = 0;
-                while (i < parts.length && start + i < locks.size()
-                        && locks.get(start + i).accepts(parts[i])) ++i;
-                if (i == parts.length || start + i == locks.size()) {
+                while (i < parts.length && start + i < fixed.size()
+                        && fixed.get(start + i).accepts(parts[i])) ++i;
+                if (i == parts.length || start + i == fixed.size()) {
                     matched = true;
                     break;
                 }
@@ -624,8 +693,11 @@ final class Composition {
      * A shorter candidate can match a prefix, and Rime can complete the last syllable. */
     private int advance(String spelling, int position, int syllable) {
         for (String part : spelling.split(" ")) {
+            Lock letter;
+            while ((letter = lockAtPosition(position)) != null && letter.isLiteral())
+                position = afterBreak(letter.end);
             if (position == raw.length()) return -1;
-            Lock lock = lockAt(syllable++, position);
+            Lock lock = lockAtPosition(position);
             if (lock != null) {
                 if (!lock.accepts(part)) return -1;
                 position = lock.end;
@@ -794,13 +866,15 @@ final class Composition {
     String digits() { return raw.toString().replace("'", ""); }
 
     int learnedEnd(int length) {
-        if (length == digitCount) return raw.length();
+        if (length == digitCount && locks.isEmpty()) return raw.length();
         int end = 0;
         while (length > 0 && end < raw.length()) {
             if (raw.charAt(end++) != '\'') length--;
         }
         if (length != 0) return -1;
         for (Lock lock : locks) {
+            // Learned codes are indexed by the original keys, including the replaced one.
+            if (isStripDigit(lock.syllable)) return -1;
             if (lock.end < end) continue;
             if (lock.end > end) return -1;
             break;
@@ -830,11 +904,11 @@ final class Composition {
     String display(String[] words, ExpandedCandidates more) {
         // Custom words can have unrelated dictionary readings. Keep the raw split editable.
         if (more != null && words != null && words.length > 0 && more.customExact.contains(words[0]))
-            return displayTail(lockedPrefix(), tailStart(), false);
+            return displayTail(lockedPrefix(false), tailStart(), false);
         // A corrected word describes a different code. Keep the original split editable.
         if (more != null && (more.correctionsFolded || (words != null && words.length > 0
                 && Arrays.asList(more.corrections).contains(words[0]))))
-            return displayTail(lockedPrefix(), tailStart(), false);
+            return displayTail(lockedPrefix(false), tailStart(), false);
         return display(words);
     }
 
@@ -847,9 +921,14 @@ final class Composition {
         if (match != null) {
             if (match.position < tailStart()) return display();
             StringJoiner prefix = new StringJoiner("'");
-            int pos = 0, index = 0;
+            int pos = 0;
             for (String part : match.spelling.split(" ")) {
-                Lock lock = lockAt(index++, pos);
+                Lock lock = lockAtPosition(pos);
+                while (lock != null && lock.isLiteral()) {
+                    prefix.add(lock.syllable);
+                    pos = afterBreak(lock.end);
+                    lock = lockAtPosition(pos);
+                }
                 int end = keyEnd(pos, part, lock);
                 prefix.add(lock == null ? part.substring(0, end - pos) : lock.syllable);
                 pos = afterBreak(end);
@@ -930,7 +1009,7 @@ final class Composition {
     String display() {
         if (isLiteral()) return literal.toString();
         if (inFallback()) return generated.values().iterator().next();
-        return displayTail(lockedPrefix(), tailStart(), true);
+        return displayTail(lockedPrefix(false), tailStart(), true);
     }
 
     private String initialAt(int position) {
@@ -942,7 +1021,7 @@ final class Composition {
     }
 
     private String displayInitials() {
-        StringJoiner result = lockedPrefix();
+        StringJoiner result = lockedPrefix(false);
         int start = tailStart();
         for (int i = start; i < raw.length(); i++) {
             if (raw.charAt(i) != '\'') result.add(initialAt(i));

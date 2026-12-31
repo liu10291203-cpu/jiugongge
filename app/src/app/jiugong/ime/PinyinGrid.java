@@ -10,12 +10,16 @@ final class PinyinGrid {
     private float width, sideWidth, digitWidth;
 
     PinyinGrid(int pitch, float density) {
+        this(pitch, density, false);
+    }
+
+    PinyinGrid(int pitch, float density, boolean english) {
         this.pitch = pitch;
         // The parent has already rounded its padding. Keep the 4dp outer edge exact.
         inset = EDGE_DP * density - Math.round(KeyboardGrid.PAD_DP * density);
         gap = GAP_DP * density;
         shortWidth = 36 * density;
-        rowGap = Math.round(6 * density);
+        rowGap = Math.round((english ? 6 : 2.5f) * density);
     }
 
     void setWidth(int paddedAreaWidth) {

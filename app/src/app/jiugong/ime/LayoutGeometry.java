@@ -73,7 +73,7 @@ final class LayoutGeometry {
 
     LayoutGeometry(String id, int width, int pitch, float density) {
         boolean symbols = SYM.equals(id), english = EN.equals(id);
-        PinyinGrid base = new PinyinGrid(pitch, density);
+        PinyinGrid base = new PinyinGrid(pitch, density, english);
         EnglishGrid letters = new EnglishGrid(density);
         base.setWidth(width);
         letters.setWidth(width);

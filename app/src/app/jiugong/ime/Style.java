@@ -23,13 +23,11 @@ final class Style {
     int ink() { return colors.ink; }
     int muted() { return colors.muted; }
     int accent() { return colors.accent; }
-    int danger() { return night ? 0xffff9690 : 0xffb3261e; }
+    int danger() { return colors.danger; }
     int onAccent() { return colors.onAccent; }
     int surface() { return colors.surface; }
     int panel() { return colors.panel; }
     int alt() { return colors.alt; }
-    // The regular night alt is lighter than key. English function keys stay darker.
-    int englishFunction() { return night ? colors.surface : colors.alt; }
     int keySurface() { return colors.key; }
     int pressed(int background) { return colors.pressed(background); }
     int candidateStripe() { return colors.candidateStripe; }

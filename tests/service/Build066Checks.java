@@ -1,5 +1,6 @@
 package app.jiugong.ime;
 
+import android.content.res.Configuration;
 import android.view.inputmethod.EditorInfo;
 import java.util.Arrays;
 import java.util.GregorianCalendar;
@@ -17,7 +18,7 @@ final class Build066Checks {
         ime = new JiugongService(clock::getTimeInMillis);
         ime.onCreate();
         ime.onCreateInputView();
-        android.content.res.Configuration config = new android.content.res.Configuration();
+        Configuration config = new Configuration();
         config.uiMode = 0x10;
         ime.onConfigurationChanged(config);
         check(ime.installedViews == 0, "日间配置不变不重复装入键盘");
@@ -31,12 +32,57 @@ final class Build066Checks {
         ime.onConfigurationChanged(config);
         Keyboard.night = false;
         check(ime.installedViews == 2, "切回浅色重新应用整套颜色");
+        rotate(config);
         dates(clock);
         restarts();
+        hiddenPanelClicks();
         compose(8);
         ime.onDestroy();
         check(!Keyboard.box.expanded() && Keyboard.raw.isEmpty() && EngineWorker.pending == null,
                 "销毁服务清理展开组合和待查请求");
+    }
+
+    private static void rotate(Configuration config) {
+        compose(8);
+        int before = Keyboard.layoutCount;
+        check(Keyboard.rowHeight == 58 && !Keyboard.compact, "竖屏先按默认行高和常规字号绘制");
+        config.orientation = Configuration.ORIENTATION_LANDSCAPE;
+        ime.onConfigurationChanged(config);
+        check(Keyboard.rowHeight == 45 && Keyboard.compact && Keyboard.layoutCount == before + 1
+                && ime.installedViews == 2, "主题不变转横屏，当场重排行高并改用紧凑字号");
+        ime.onConfigurationChanged(config);
+        check(Keyboard.layoutCount == before + 1, "相同配置重复回调不重复绘制");
+        android.content.SharedPreferences settings = ime.getSharedPreferences("settings", 0);
+        InputSettings.CANDIDATE_SIZE.save(settings, 27);
+        config.orientation = Configuration.ORIENTATION_PORTRAIT;
+        ime.onConfigurationChanged(config);
+        check(Keyboard.rowHeight == 58 && !Keyboard.compact && Keyboard.candidateSize == 27
+                && Keyboard.layoutCount == before + 2 && ime.installedViews == 2,
+                "转回竖屏恢复行高和键面字号，并重读候选字号");
+        check("64".equals(Keyboard.raw) && Keyboard.box.expanded() && Keyboard.expandedWords.contains("你"),
+                "横竖屏往返保留输入组合和展开候选");
+        InputSettings.CANDIDATE_SIZE.reset(settings);
+        fresh();
+    }
+
+    private static void hiddenPanelClicks() {
+        fresh();
+        resetClipboardPanel();
+        ime.clipboard.copy("片段", false);
+        act(TextPanel.Action.TOGGLE, 0);
+        TextPanel old = Keyboard.panel;
+        TextPanel.Listener actions = Keyboard.actions;
+        check(old.expanded(0) && old.size() == 1 && "片段".equals(old.text(0)), "收起前剪贴板条目和删除按钮可用");
+        tap("收起");
+        actions.click(old, TextPanel.Action.SELECT, 0);
+        actions.click(old, TextPanel.Action.DELETE, 0);
+        LocalTexts.History saved = new LocalTexts.History(ime.getSharedPreferences(LocalTexts.CLIPS, 0));
+        check(ime.text.length() == 0 && saved.size() == 1,
+                "收起后忽略剪贴板迟到的上屏和删除，正文长度=" + ime.text.length() + "，历史条数=" + saved.size());
+        fresh();
+        tap("剪贴板");
+        act(TextPanel.Action.SELECT, 0);
+        check("片段".contentEquals(ime.text), "重新显示后剪贴板仍可正常上屏");
     }
 
     private static void type(String expression) {

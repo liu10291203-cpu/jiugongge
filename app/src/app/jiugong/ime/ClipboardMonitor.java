@@ -1,19 +1,24 @@
 package app.jiugong.ime;
 
 import android.content.*;
+import android.os.Build;
 import android.os.PersistableBundle;
 
 /** Catch up on the current clip and observe changes while the keyboard is visible. */
 final class ClipboardMonitor {
     private static final String OWN_COPY = "app.jiugong.ime.HISTORY_COPY";
+    private static final String PASSWORD_END = "password_ended_at";
+    private static final long PASSWORD_ACTIVE = -1L;
     private final ClipboardManager manager;
     private final LocalTexts.History history;
+    private final SharedPreferences guard;
     private final Runnable changed;
     private ClipboardManager.OnPrimaryClipChangedListener listener;
 
-    ClipboardMonitor(ClipboardManager manager, LocalTexts.History history, Runnable changed) {
+    ClipboardMonitor(ClipboardManager manager, LocalTexts.History history, SharedPreferences guard, Runnable changed) {
         this.manager = manager;
         this.history = history;
+        this.guard = guard;
         this.changed = changed;
     }
 
@@ -27,7 +32,7 @@ final class ClipboardMonitor {
         // Ignore callbacks queued before pause(), even after a new listener has started.
         listener = new ClipboardManager.OnPrimaryClipChangedListener() {
             @Override public void onPrimaryClipChanged() {
-                if (listener == this) collect();
+                if (listener == this) collect(true);
             }
         };
         try {
@@ -49,8 +54,22 @@ final class ClipboardMonitor {
         }
     }
 
-    void collect() {
+    void switchInput(boolean password) {
+        pause();
+        boolean wasPassword = guard.getLong(PASSWORD_END, 0) == PASSWORD_ACTIVE;
+        if (password == wasPassword) return;
+        // Process death can skip onFinishInput. In that case use the first
+        // non-password input after restart as the conservative cutoff.
+        long end = password ? PASSWORD_ACTIVE : System.currentTimeMillis();
+        guard.edit().putLong(PASSWORD_END, end).commit();
+    }
+
+    void collect() { collect(false); }
+
+    private void collect(boolean notified) {
         if (manager == null) return;
+        long passwordEndedAt = guard.getLong(PASSWORD_END, 0);
+        if (passwordEndedAt == PASSWORD_ACTIVE) return;
         ClipData data;
         try {
             data = manager.getPrimaryClip();
@@ -58,6 +77,13 @@ final class ClipboardMonitor {
             return;
         }
         if (data == null) return;
+        // Resuming or reopening the panel must not import a clip left by a password field.
+        // Without a system timestamp, wait for a change observed by the new listener.
+        if (passwordEndedAt != 0) {
+            long copiedAt = Build.VERSION.SDK_INT >= 26 ? data.getDescription().getTimestamp() : 0;
+            if (copiedAt > 0 ? copiedAt <= passwordEndedAt : !notified) return;
+            guard.edit().remove(PASSWORD_END).apply();
+        }
         // Inspect the current clip on every callback, including delayed callbacks
         // and resume. The next external clip may arrive immediately with identical text.
         PersistableBundle extras = data.getDescription().getExtras();

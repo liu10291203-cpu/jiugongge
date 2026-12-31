@@ -34,7 +34,9 @@ final class KeyboardGrid {
     // Column zero belongs to the scrolling punctuation strip and the symbols key.
     static String numberAction(int row, int col) { return NUMBER_KEYS[row][col - 1]; }
 
-    static int rowDp(boolean wide) { return wide ? 45 : 62; }
+    static int rowDp(boolean wide) { return wide ? 45 : 58; }
+
+    static int toolbarDp(boolean wide, int candidateDp) { return candidateDp + (wide ? 0 : 16); }
 
     static int hintDp(boolean compact) { return compact ? 12 : 16; }
 

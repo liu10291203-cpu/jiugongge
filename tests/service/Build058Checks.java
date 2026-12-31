@@ -13,6 +13,10 @@ final class Build058Checks {
         WordFrequency data = WordFrequency.get(ime.getNoBackupFilesDir());
         ime.getSharedPreferences("settings", 0).edit().putBoolean(WordFrequency.ENABLED, true).apply();
         readings();
+        syllableOrder();
+        stripDigits();
+        uppercaseLetters();
+        uppercasePinyin();
         token(false);
         token(true);
         String alphabet = "abcdefghijklmnopqrstuvwxyz";
@@ -25,6 +29,11 @@ final class Build058Checks {
         confirm(alphabet, "逐个选单字母无需词典或候选，回车原样输入");
         check(data.count(alphabet) == 1 && data.count("token") == 2 && data.count("这是\tzhe shi") == 0,
                 "回车只学实际字母段，点首选「这是」不计");
+        data.add("token");
+        lookup("86536");
+        check(Arrays.asList(Keyboard.shown).contains("token"), "原键串可召回已学英文");
+        choose("8");
+        check(!Arrays.asList(Keyboard.shown).contains("token"), "数字锁占用一键，原整串学习词不能覆盖它");
         data.clear();
         remaining(data);
         actions();
@@ -41,6 +50,200 @@ final class Build058Checks {
                 && queries == EngineWorker.queries && EngineWorker.pending == null
                 && Keyboard.raw.isEmpty() && Keyboard.display.isEmpty() && Keyboard.locks == 0
                 && Keyboard.shown.length == 0 && Keyboard.suggestions.length == 0 && !Keyboard.box.expanded(), name);
+    }
+
+    private static void syllableOrder() {
+        for (boolean expanded : new boolean[]{false, true}) {
+            lookup("644262");
+            choose("ni");
+            choose("hao");
+            if (expanded) tap("候选切换");
+            String letters = "a b c 2 A B C";
+            String matched = "ai bi ci " + letters;
+            check(Keyboard.box.expanded() == expanded && "ni'hao'a".equals(Keyboard.display)
+                    && letters.equals(String.join(" ", Keyboard.syllables)), "末段 2 有两组字母和中间的 2，展开=" + expanded);
+            choose("a");
+            check(Keyboard.allLocked && "ni'hao'a".equals(Keyboard.display), "末段可锁 a，展开=" + expanded);
+            tap("解锁/2");
+            finishLookup();
+            check("ni'hao'2".equals(Keyboard.raw) && letters.equals(String.join(" ", Keyboard.syllables)),
+                    "解锁 a 恢复单键字母和数字，展开=" + expanded);
+            tap("4");
+            finishLookup();
+            check("ni'hao'24".equals(Keyboard.raw) && matched.equals(String.join(" ", Keyboard.syllables)),
+                    "续输 4 才出现 ai、bi、ci，展开=" + expanded);
+            choose("ai");
+            check(Keyboard.allLocked && "ni'hao'ai".equals(Keyboard.display), "末段 24 可锁 ai，展开=" + expanded);
+            tap("解锁/2");
+            finishLookup();
+            check("ni'hao'24".equals(Keyboard.raw) && matched.equals(String.join(" ", Keyboard.syllables)),
+                    "解锁 ai 恢复 24 的九项，展开=" + expanded);
+            lookup("24");
+            if (expanded) tap("候选切换");
+            tap("退格");
+            finishLookup();
+            check("2".equals(Keyboard.raw) && letters.equals(String.join(" ", Keyboard.syllables)),
+                    "无锁的 24 删回 2 只剩字母和数字，展开=" + expanded);
+        }
+        for (String[] sample : new String[][]{
+                {"64", "你", "ni", "mi ni", "m n o 6 M N O"},
+                {"744", "是", "shi", "shi pi qi ri si", "p q r s 7 P Q R S"},
+                {"746", "亲", "qin", "pin qin pi qi ri si", "p q r s 7 P Q R S"},
+                {"24", "比", "bi", "ai bi ci", "a b c 2 A B C"},
+                {"9434", "这", "zhe", "xie zhe xi yi zi zhei", "w x y z 9 W X Y Z"}}) {
+            lookup(sample[0]);
+            String expected = sample[3] + " " + sample[4];
+            check(expected.equals(String.join(" ", Keyboard.syllables)),
+                    sample[0] + " 折叠左列完整音节、大小写和数字顺序");
+            tap("候选切换");
+            check(Keyboard.box.expanded() && sample[1].equals(Keyboard.shown[0])
+                    && sample[2].equals(Keyboard.display), sample[0] + " 展开保留原首选和主读音");
+            check(expected.equals(String.join(" ", Keyboard.syllables)),
+                    sample[0] + " 展开左列完整顺序与折叠时相同");
+            tap("空格");
+            check(sample[1].contentEquals(ime.text), sample[0] + " 空格仍提交原首选");
+        }
+        lookup("64");
+        check(Arrays.asList(Keyboard.shown).containsAll(Arrays.asList("那个", "嗯")), "64 折叠候选保留那个和嗯");
+        tap("词/那个");
+        check("那个".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "64 简拼那个消耗两键");
+        lookup("64");
+        tap("词/嗯");
+        check("嗯".contentEquals(ime.text) && "4".equals(Keyboard.raw), "64 折叠点嗯仍按 n 消耗一键");
+        lookup("64");
+        tap("候选切换");
+        CandidatePanel.Item ng = Keyboard.expandedItems.stream()
+                .filter(item -> "嗯".equals(item.word) && item.end == 2).findFirst()
+                .orElseThrow(() -> new AssertionError("64 展开缺少两键的嗯"));
+        tap(ng.action());
+        check("嗯".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "64 展开点 ng 的嗯仍消耗两键");
+    }
+
+    static void stripDigits() {
+        lookup("46");
+        for (boolean expanded : new boolean[]{false, true}) {
+            if (expanded) tap("候选切换");
+            check(Keyboard.box.expanded() == expanded && Keyboard.syllables.equals(stripItems("g h i 4 G H I"))
+                    && EngineWorker.request.expansionOptions().contains("hm"), "46 左列隐藏 hm，补查保留，展开=" + expanded);
+        }
+        for (char ch = '2'; ch <= '9'; ch++) {
+            String digit = String.valueOf(ch);
+            lookup(digit);
+            if (ch % 2 == 1) tap("候选切换");
+            String letters = InitialFallback.letters(ch);
+            java.util.List<String> expected = Arrays.asList((letters + ch + letters.toUpperCase(java.util.Locale.ROOT)).split(""));
+            check(Keyboard.syllables.equals(expected), "单键只列小写、本键数字和大写 " + digit);
+            choose(digit);
+            check(Keyboard.allLocked && digit.equals(Keyboard.display) && Keyboard.shown.length == 0
+                    && Keyboard.syllables.equals(Arrays.asList(digit)) && ime.text.length() == 0,
+                    "左列逐位锁数字，不把数字当拼音查询 " + digit);
+            tap("解锁/0");
+            check(digit.equals(Keyboard.raw) && Keyboard.locks == 0 && Keyboard.syllables.equals(expected),
+                    "数字锁按原位解锁 " + digit);
+        }
+        lookup("5");
+        choose("5");
+        confirm("5", "单键点 5 并确认，只上屏数字 5");
+        lookup("7234567892");
+        choose("P");
+        for (String digit : "23456789".split("")) choose(digit);
+        choose("b");
+        check(Keyboard.allLocked && Keyboard.locks == 10, "大小写与本键数字各耗一位");
+        ime.rejectCommit = true;
+        tap("回车");
+        ime.rejectCommit = false;
+        check(Keyboard.locks == 10 && ime.text.length() == 0, "宿主拒收数字混输保留组合");
+        confirm("P23456789b", "确认只去掉分隔符，大小写和数字原样上屏一次");
+
+        lookup("8");
+        choose("8");
+        tap("6","4","4","2","6");
+        finishLookup();
+        check("8'ni'hao".equals(Keyboard.display) && "你好".equals(Keyboard.shown[0]),
+                "锁数字 8 再打 64426，首选及读音正常");
+        tap("空格");
+        check("8你好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "空格一次提交数字与首选");
+
+        lookup("864426");
+        choose("8");
+        tap("0");
+        check("8你好0".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "右列 0 触发首选上屏时保留左列数字锁");
+
+        lookup("778644267");
+        tap("候选切换");
+        choose("P");
+        choose("7");
+        choose("8");
+        check("P'7'8'644267".equals(Keyboard.raw) && Keyboard.locks == 3
+                && Arrays.asList(Keyboard.shown).contains("你好"), "展开连续混锁后按余码出候选");
+        tap("词/你好");
+        check("P78你好".contentEquals(ime.text) && "7".equals(Keyboard.raw) && Keyboard.locks == 0,
+                "数字与大写按锁定次序随词上屏，保留未消费尾键");
+
+        lookup("649426");
+        choose("ni");
+        choose("9");
+        check("ni'9'hao".equals(Keyboard.display) && Arrays.asList(Keyboard.shown).contains("你好"),
+                "已锁音节和后续拼音之间插入数字仍可选词");
+        tap("词/你好");
+        check("你9好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "数字按原位置上屏");
+        lookup("649426");
+        choose("ni");
+        choose("9");
+        tap("词/你");
+        check("你".contentEquals(ime.text) && "9'426".equals(Keyboard.raw) && Keyboard.locks == 1,
+                "先选前一个字时，后面的数字锁留在组合中");
+        finishLookup();
+        tap("词/好");
+        check("你9好".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "余码选词时数字只提交一次");
+    }
+
+    private static void uppercaseLetters() {
+        enter("7");
+        tap("音/A", "锁字母/PP");
+        check("7".equals(Keyboard.raw) && Keyboard.locks == 0, "拒绝异键大写和多字符锁");
+        tap("音/P");
+        check(Keyboard.allLocked && "P".equals(Keyboard.display)
+                && Keyboard.syllables.equals(Arrays.asList("P")), "点大写只锁一位，显示原字母供解锁");
+        tap("解锁/0");
+        check("7".equals(Keyboard.raw) && Keyboard.locks == 0, "大写解锁恢复原键");
+        choose("S");
+        confirm("S", "大写经真实查询和确认后原样上屏");
+
+        lookup("746");
+        tap("候选切换");
+        choose("P");
+        check("P'46".equals(Keyboard.raw) && Keyboard.locks == 1 && ime.text.length() == 0
+                && Keyboard.syllables.contains("I"), "展开点大写保留余码并切换到下一键的字母列");
+        choose("i");
+        choose("N");
+        check(Keyboard.allLocked && Keyboard.syllables.equals(Arrays.asList("P", "i", "N")),
+                "全锁保留大小写和位置顺序");
+        confirm("PiN", "混合大小写确认只去分隔符");
+
+        lookup("55555");
+        choose("K");
+        check("K'5555".equals(Keyboard.raw) && Keyboard.locks == 1, "兜底点大写锁首位并保留四位");
+        tap("重输");
+    }
+
+    private static void uppercasePinyin() {
+        lookup("7");
+        choose("P");
+        tap("6", "4", "4", "2", "6");
+        finishLookup();
+        check("P'ni'hao".equals(Keyboard.display) && Keyboard.shown.length > 0
+                && "你好".equals(Keyboard.shown[0]), "锁 P 后续打 64426 保留前缀，首选你好");
+        tap("词/你好");
+        check("P你好".contentEquals(ime.text) && Keyboard.raw.isEmpty() && Keyboard.locks == 0,
+                "点你好连同 P 一起上屏并消费全部原码和锁");
+        lookup("7");
+        choose("P");
+        tap("6", "4", "4", "2", "6", "7");
+        finishLookup();
+        tap("词/你好");
+        check("P你好".contentEquals(ime.text) && "7".equals(Keyboard.raw) && Keyboard.locks == 0,
+                "锁 P 选中文候选后只消费匹配前缀，余码仍可继续输入");
     }
 
     private static void readings() {
@@ -106,8 +309,8 @@ final class Build058Checks {
                     "点选「这是」已提交汉字，只消费前六键");
             finishLookup();
         }
-        check("t'n'ken".equals(Keyboard.display) && Keyboard.syllables.equals(Arrays.asList("t","u","v")),
-                prefix + "86536 正常切分和左列字母");
+        check("t'n'ken".equals(Keyboard.display) && Keyboard.syllables.equals(stripItems("t u v 8 T U V")),
+                prefix + "86536 正常切分和左列字母、数字");
         if (!mixed) tap("候选切换");
         choose("t");
         choose("o");

@@ -63,6 +63,7 @@ final class FrequencyRanking {
             if (hidden.contains(entry.word) || composition.inFallback() && !entry.english()) continue;
             int end = composition.learnedEnd(entry.digits.length());
             if (end <= 0 || entry.word.length() > 1 && end != composition.rawLength()) continue;
+            if (entry.word.length() > 1 && !entry.english() && !composition.matchesLockedPrefix(entry.reading)) continue;
             valid.putIfAbsent(entry.word, entry);
         }
         learnedLead = base.length > 0 && valid.containsKey(base[0]);

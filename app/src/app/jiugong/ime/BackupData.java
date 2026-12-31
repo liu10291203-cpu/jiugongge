@@ -145,7 +145,7 @@ final class BackupData {
         }
         result.words.addAll(union(local.words, incoming.words));
         result.hidden.addAll(union(local.hidden, incoming.hidden));
-        Set<String> removed = new HashSet<>();
+        Set<String> removed = new HashSet<>(), hiddenCodes = new HashSet<>();
         for (String row : result.hidden) {
             int tab = row.indexOf('\t');
             String word = row.substring(0, tab), code = row.substring(tab + 1);
@@ -157,10 +157,12 @@ final class BackupData {
                 StringBuilder digits = new StringBuilder();
                 for (char letter : code.toCharArray()) if (letter != '\'')
                     digits.append(Character.isDigit(letter) ? letter : InitialFallback.keyOf(Character.toLowerCase(letter)));
+                String exact = word + "\t" + digits;
+                hiddenCodes.add(exact);
                 if (word.length() == 1) {
                     for (int length = 1; length <= Math.min(6, digits.length()); length++)
                         removed.add(word + "\t" + digits.substring(0, length));
-                } else removed.add(word + "\t" + digits);
+                } else removed.add(exact);
             }
         }
         orderedPins.forEach((hash, group) -> { if (!group.isEmpty()) result.pins.put(hash, new ArrayList<>(group)); });
@@ -191,7 +193,9 @@ final class BackupData {
                 for (WordFrequency.Entry entry : source.evolution.at(today)) {
                     if (entry.counted()) {
                         if (!Objects.equals(result.learned.get(entry.key), entry.count)) continue;
-                    } else if (hiddenWords.contains(entry.word) || hiddenWords.contains(entry.before)
+                    } else if (entry.kind == WordFrequency.Kind.PAIR) {
+                        if (hiddenWords.contains(entry.word) || hiddenWords.contains(entry.before)) continue;
+                    } else if (hiddenCodes.contains(entry.word + "\t" + entry.digits)
                             || result.learned.containsKey(entry.key)) continue;
                     result.evolution.records.merge(entry.key, entry, (first, second) -> {
                         if (first.draft() != second.draft()) return first.draft() ? second : first;

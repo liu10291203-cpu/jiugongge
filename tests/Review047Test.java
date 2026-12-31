@@ -137,7 +137,7 @@ public final class Review047Test {
                 "工具菜单固定四列两行，内外间距 8dp");
         for (int width : new int[]{280, 320, 360, 393, 480, 720}) {
             boolean even = true, fits = true;
-            for (int row : new int[]{36, 45, 50, 62, 78}) {
+            for (int row : new int[]{36, 45, 50, 58, 62, 78}) {
                 int height = 4 * row + KeyboardGrid.PAD_DP + KeyboardGrid.BOTTOM_DP;
                 Keyboard.MenuGrid grid = new Keyboard.MenuGrid(width, height, 1f);
                 for (int index = 0; index < 8; index++) {
@@ -168,23 +168,35 @@ public final class Review047Test {
     private static void testHeightGeometry() {
         for (boolean wide : new boolean[]{false, true}) {
             for (float density : new float[]{1f, 1.5f, 2.625f, 3f}) {
-                int toolbar = Math.round(CandidateBox.COLLAPSED_HEIGHT_DP * density);
+                int lineHeight = Math.round(CandidateBox.EXPANDED_ROW_DP * density);
                 int header = Math.round(CandidateBox.EXPANDED_HEADER_DP * density);
                 int padding = Math.round(KeyboardGrid.PAD_DP * density) + Math.round(KeyboardGrid.BOTTOM_DP * density);
                 int minBody = 4 * Math.round(InputSettings.rowDp(50, wide) * density) + padding;
-                boolean consistent = CandidateBox.COLLAPSED_HEIGHT_DP == 60 && PinyinGrid.ROWS == 4;
+                boolean consistent = InputSettings.CANDIDATE_HEIGHT.fallback == 50 && PinyinGrid.ROWS == 4;
                 for (int value = 50; value <= 78; value++) {
                     int pitch = Math.round(InputSettings.rowDp(value, wide) * density);
                     PinyinGrid keys = new PinyinGrid(pitch, density);
                     int body = 4 * pitch + padding;
-                    int expanded = CandidateBox.expandedBodyHeight(pitch, padding, toolbar, header);
+                    for (int bar = 40; bar <= 80; bar++) {
+                        int toolbar = Math.round(KeyboardGrid.toolbarDp(wide, bar) * density);
+                        int top = Math.round(CandidateBox.pinyinRowDp(bar) * density);
+                        int lower = Math.round(bar * density) - top;
+                        int expanded = CandidateBox.expandedBodyHeight(pitch, padding, toolbar, header);
+                        int viewport = CandidateBox.expandedViewport(expanded, lineHeight);
+                        consistent &= toolbar == Math.round((bar + (wide ? 0 : 16)) * density)
+                                && Math.abs(top - bar * density * 0.36f) <= density
+                                && Math.abs(lower - bar * density * 0.64f) <= density + 1
+                                && expanded + header == body + toolbar
+                                && viewport >= 3 * lineHeight && viewport % lineHeight == 0
+                                && viewport <= expanded && expanded - viewport < lineHeight;
+                    }
                     int line = Math.round(Keyboard.heightControlLineDp(wide) * density);
-                    consistent &= keys.top(3) - keys.top(0) == 3 * pitch
+                    consistent &= pitch == Math.round((wide ? Math.round(value * 45f / 58) : value) * density)
+                            && keys.top(3) - keys.top(0) == 3 * pitch
                             && keys.sideHeight() - keys.keyHeight() == 2 * pitch
-                            && expanded + header == body + toolbar
                             && 3 * line <= minBody && 2 * line + Math.round(36 * density) <= minBody;
                 }
-                check(consistent, "29 档按键与展开区同总高，工具栏固定，调节从任一档缩至最低不裁切 " + wide + " @" + density);
+                check(consistent, "29 档行高 × 41 档候选栏，折叠展开同总高、展开整行、调节面板容纳最低行高 " + wide + " @" + density);
             }
         }
     }

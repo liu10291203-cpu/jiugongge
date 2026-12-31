@@ -1,24 +1,77 @@
 package app.jiugong.ime;
 
+import android.annotation.SuppressLint;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+import java.util.function.IntConsumer;
+
 final class KeyFeedback {
-    static final int STEP = 5;
-    private long lastPress = -50;
+    // 沿用原来 0 到 100 的设置和备份，默认值 25 对应标准档。
+    private static final int[] STRENGTHS = {0, 10, 25, 100};
+    private final SharedPreferences settings;
+    private final IntConsumer play;
+    private long lastSound = -50;
 
-    static int duration(int strength, boolean adjustable) {
-        if (strength <= 0) return 0;
-        float fraction = Math.min(100, strength) / 100f;
-        return adjustable ? 10 + Math.round(14 * fraction) : 12 + Math.round(20 * fraction);
+    KeyFeedback(SharedPreferences settings, IntConsumer play) {
+        this.settings = settings;
+        this.play = play;
     }
 
-    static int amplitude(int strength) {
+    static int level(int strength) {
         if (strength <= 0) return 0;
-        double fraction = Math.min(100, strength) / 100.0;
-        return Math.max(1, Math.min(255, (int) Math.round(30 + 225 * Math.pow(fraction, 1.6))));
+        if (strength < 20) return 1;
+        return strength < 65 ? 2 : 3;
     }
 
-    boolean allowPress(long now) {
-        if (now - lastPress < 50) return false;
-        lastPress = now;
+    static int strength(int level) { return STRENGTHS[level]; }
+
+    static void vibrate(View target, int strength) {
+        int preset;
+        switch (level(strength)) {
+            case 1: preset = HapticFeedbackConstants.CLOCK_TICK; break;
+            case 2: preset = Build.VERSION.SDK_INT >= 27 ? HapticFeedbackConstants.KEYBOARD_PRESS
+                    : HapticFeedbackConstants.KEYBOARD_TAP; break;
+            case 3: preset = HapticFeedbackConstants.VIRTUAL_KEY; break;
+            default: return;
+        }
+        try {
+            // 只绕过本控件为避免长按重复反馈设置的开关，保留系统触感设置。
+            target.performHapticFeedback(preset, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+        } catch (RuntimeException unavailable) {
+        }
+    }
+
+    void bind(View target, int effect, View.OnTouchListener gesture) {
+        bind(target, () -> sound(effect), gesture);
+    }
+
+    // 滑选键按下即震动，确认选择后才播放按键声。
+    void bindStrip(View target) { bind(target, null, null); }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void bind(View target, Runnable sound, View.OnTouchListener gesture) {
+        target.setSoundEffectsEnabled(false);
+        target.setHapticFeedbackEnabled(false);
+        target.setOnTouchListener((button, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && button.isClickable()) {
+                vibrate(button, InputSettings.VIBRATION.read(settings));
+                if (sound != null) sound.run();
+            }
+            return gesture != null && gesture.onTouch(button, event);
+        });
+    }
+
+    void sound(int effect) {
+        if (allowSound(SystemClock.uptimeMillis()) && InputSettings.SOUND.read(settings)) play.accept(effect);
+    }
+
+    boolean allowSound(long now) {
+        if (now - lastSound < 50) return false;
+        lastSound = now;
         return true;
     }
 

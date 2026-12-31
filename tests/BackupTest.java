@@ -105,6 +105,9 @@ public final class BackupTest {
         data.settings.put("number_symbols", KeyboardGrid.numberSide(false)[0]);
         save(data, null);
         check(load(null).settings.size() == 10 && load(null).same(data), "十项设置含两列符号和区间边界完整往返");
+        data.settings.put("candidate_height", 80);
+        save(data, null);
+        check(load(null).same(data), "候选栏高度与行高、字号独立备份并恢复");
         data.settings.put("key_vibration", 0);
         data.settings.put("key_sound", true);
         save(data, null);
@@ -421,6 +424,37 @@ public final class BackupTest {
         }
     }
 
+    private static void hiddenLearning() throws Exception {
+        File directory = Files.createTempDirectory(root.toPath(), "hidden-").toFile();
+        WordFrequency data = WordFrequency.get(directory, () -> NOW);
+        BackupStore store = new BackupStore(directory, new SharedPreferences(), new SharedPreferences(),
+                new SharedPreferences(), new SharedPreferences(), "0.1.56");
+        try {
+            BackupData incoming = store.snapshot(false);
+            incoming.hidden.add("行\t4264");
+            incoming.hidden.add("朝阳\t24269264");
+            save(incoming, null);
+
+            data.correct("4264", "行", true);
+            data.correct("9464", "行", true);
+            String chao = "朝阳\tchao yang", zhao = "朝阳\tzhao yang";
+            data.learn(null, chao, 2, true, null, null, 3);
+            data.learn(null, zhao, 2, true, null, null, 3);
+            check(data.tier("4264", "行") == 1 && data.tier("9464", "行") == 1
+                    && data.count(chao) == 1 && data.count(zhao) == 1, "合并前两种读音各有降权或造词草稿");
+            BackupData before = store.snapshot(true);
+            BackupData target = BackupData.merge(before, load(null)).target;
+            prepare(store, before, target);
+            store.commit(before, target, false);
+            WordFrequency disk = new WordFrequency(directory, () -> NOW);
+            check(disk.tier("4264", "行") == 0 && disk.count(chao) == 0, "合并隐藏词清除同码降权和造词草稿");
+            check(disk.tier("9464", "行") == 1 && disk.count(zhao) == 1, "合并隐藏词保留异码降权和造词草稿");
+        } finally {
+            for (File file : directory.listFiles()) file.delete();
+            directory.delete();
+        }
+    }
+
     private static void transaction() throws Exception {
         SharedPreferences candidates = new SharedPreferences(), settings = new SharedPreferences();
         SharedPreferences phrases = new SharedPreferences(), clips = new SharedPreferences();
@@ -562,6 +596,7 @@ public final class BackupTest {
             reminder();
             transaction();
             evolution();
+            hiddenLearning();
             System.out.println("BackupTest passed=" + passed + " failed=0 skipped=0");
         } finally {
             for (File file : root.listFiles()) file.delete();

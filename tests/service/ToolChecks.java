@@ -167,6 +167,25 @@ final class ToolChecks {
         check(ime.focus() == 0, "无句界时到全文首");
     }
 
+    private static void clippedSelection() {
+        for (String action : new String[]{"句首", "上"}) {
+            editor("甲😀乙丙", 5);
+            ime.prefixLimit = 3; // 宿主只返回 emoji 的后半个代理项和乙丙。
+            try {
+                edit("选择模式", action, "剪切");
+            } finally {
+                ime.prefixLimit = Integer.MAX_VALUE;
+            }
+            check("甲😀".contentEquals(ime.text), action + "扩选剪切不拆宿主截断的前文代理对");
+        }
+        String text = "甲".repeat(4095) + "😀乙";
+        for (String action : new String[]{"句尾", "下"}) {
+            editor(text, 0);
+            edit("选择模式", action, "剪切");
+            check("😀乙".contentEquals(ime.text), action + "扩选剪切不拆后文窗口末尾的代理对");
+        }
+    }
+
     private static void hostAndRepeat() {
         editor("abcde", 3);
         ime.noContext = true;
@@ -268,23 +287,23 @@ final class ToolChecks {
             if (page == Mode.NUMBERS) tap("数字");
             if (page == Mode.SYMBOLS) tap("符号");
             tap("菜单", "键盘调节", "行高/加");
-            check(open("菜单") && Keyboard.rowHeight == 64 && "64".equals(Keyboard.heightText)
-                    && height.read(settings) == 64, "按加即时预览并保留菜单高亮 " + page);
+            check(open("菜单") && Keyboard.rowHeight == 60 && "60".equals(Keyboard.heightText)
+                    && height.read(settings) == 60, "按加即时预览并保留菜单高亮 " + page);
             tap("行高/减", "行高/减", "行高/返回", "菜单");
-            check(Keyboard.mode == page && Keyboard.rowHeight == 60 && Keyboard.activeTool == null,
+            check(Keyboard.mode == page && Keyboard.rowHeight == 56 && Keyboard.activeTool == null,
                     "调节返回网格再收起，原页行高同步 " + page);
-            InputSettings.editRowHeight(settings, "62", false);
-            check(Keyboard.rowHeight == 62 && Keyboard.mode == page, "设置页有效输入不重开就刷新 " + page);
+            InputSettings.ROW_HEIGHT.editHeight(settings, "58", false);
+            check(Keyboard.rowHeight == 58 && Keyboard.mode == page, "设置页有效输入不重开就刷新 " + page);
         }
         fresh();
         tap("菜单", "键盘调节");
         Keyboard.repeat.down(Keyboard.repeat);
         Keyboard.repeat.longPress(Keyboard.repeat, "行高/加");
         Keyboard.tick();
-        check(Keyboard.rowHeight == 66 && Keyboard.next != null, "长按加号复用连发且重测高度不中断");
+        check(Keyboard.rowHeight == 62 && Keyboard.next != null, "长按加号复用连发且重测高度不中断");
         Keyboard.repeat.stop();
         tap("行高/填写", "行高/7");
-        check(Keyboard.fillingHeight && "7".equals(Keyboard.heightText) && Keyboard.rowHeight == 66,
+        check(Keyboard.fillingHeight && "7".equals(Keyboard.heightText) && Keyboard.rowHeight == 62,
                 "填写一位中间值不改高度");
         tap("行高/1");
         check(Keyboard.rowHeight == 71 && height.read(settings) == 71 && Keyboard.fillingHeight,
@@ -299,8 +318,8 @@ final class ToolChecks {
         tap("行高/填写", "行高/4", "行高/完成", "行高/减");
         check(Keyboard.rowHeight == 50 && "50".equals(Keyboard.heightText), "下界钳到 50 且继续减不越界");
         tap("行高/默认");
-        check(Keyboard.rowHeight == 62 && !height.modified(settings) && !settings.getAll().containsKey(height.key),
-                "面板恢复默认 62，复用单项恢复移除原偏好");
+        check(Keyboard.rowHeight == 58 && !height.modified(settings) && !settings.getAll().containsKey(height.key),
+                "面板恢复默认 58，复用单项恢复移除原偏好");
         tap("行高/填写", "行高/6", "行高/7", "菜单");
         check(Keyboard.activeTool == null && Keyboard.rowHeight == 67 && ime.text.length() == 0,
                 "边填边预览后同钮收起，不向宿主发送数字");
@@ -310,15 +329,15 @@ final class ToolChecks {
         start(android.text.InputType.TYPE_CLASS_NUMBER);
         int writes = settings.writes;
         for (String input : new String[]{"", "6", "49", "79", "999999999999", "bad"})
-            InputSettings.editRowHeight(settings, input, false);
+            InputSettings.ROW_HEIGHT.editHeight(settings, input, false);
         check(settings.writes == writes && Keyboard.rowHeight == 50, "设置页空值、越界及无效草稿不写偏好");
-        InputSettings.editRowHeight(settings, "73", false);
+        InputSettings.ROW_HEIGHT.editHeight(settings, "73", false);
         check(Keyboard.rowHeight == 73 && Keyboard.mode == Mode.NUMBERS && !Keyboard.tools,
                 "设置页数字框当前键盘实时变高且仍为直输模式");
-        InputSettings.editRowHeight(settings, "7", false);
-        check(InputSettings.editRowHeight(settings, "7", true) == 50 && Keyboard.rowHeight == 50,
+        InputSettings.ROW_HEIGHT.editHeight(settings, "7", false);
+        check(InputSettings.ROW_HEIGHT.editHeight(settings, "7", true) == 50 && Keyboard.rowHeight == 50,
                 "设置页结束填写钳到下限并回显");
-        check(InputSettings.editRowHeight(settings, "999999999999", true) == 78 && Keyboard.rowHeight == 78,
+        check(InputSettings.ROW_HEIGHT.editHeight(settings, "999999999999", true) == 78 && Keyboard.rowHeight == 78,
                 "设置页超长数字结束填写钳到上限并回显");
         fresh();
         tap("菜单", "键盘调节");
@@ -332,6 +351,7 @@ final class ToolChecks {
         menuSettings();
         movement();
         linesAndSentences();
+        clippedSelection();
         hostAndRepeat();
     }
 }

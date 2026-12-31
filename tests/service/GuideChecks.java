@@ -109,8 +109,12 @@ final class GuideChecks {
 
     private static void settingsChecks(SharedPreferences candidates) {
         SharedPreferences settings = new SharedPreferences();
+        InputSettings.Setting itemHeight = InputSettings.find("candidate_height");
+        check(itemHeight instanceof InputSettings.Size, "候选栏高度是可单独和全局恢复的数值设置");
+        InputSettings.Size bar = (InputSettings.Size) itemHeight;
+        check(bar.read(settings) == 50 && bar.min == 40 && bar.max == 80, "候选栏默认 50dp，允许 40–80dp");
         InputSettings.Setting[] items = {InputSettings.UPPER, InputSettings.RESTORE_PINYIN, InputSettings.AUTO_CALCULATE,
-                InputSettings.ROW_HEIGHT, InputSettings.CANDIDATE_SIZE, InputSettings.LEARNING,
+                InputSettings.ROW_HEIGHT, bar, InputSettings.CANDIDATE_SIZE, InputSettings.LEARNING,
                 InputSettings.PROMOTIONS, InputSettings.THRESHOLD};
         for (InputSettings.Setting item : items)
             check(!item.modified(settings), "出厂状态无单项入口：" + item.key);
@@ -129,6 +133,7 @@ final class GuideChecks {
         InputSettings.AUTO_CALCULATE.save(settings, false);
         InputSettings.LEARNING.save(settings, false);
         InputSettings.ROW_HEIGHT.save(settings, "70");
+        bar.save(settings, "64");
         InputSettings.CANDIDATE_SIZE.save(settings, "19");
         InputSettings.PROMOTIONS.save(settings, "0");
         threshold.save(settings, "7");
@@ -171,8 +176,8 @@ final class GuideChecks {
                 && Arrays.equals(InputSettings.NUMBER_SYMBOLS.read(settings), KeyboardGrid.numberSide(false)),
                 "同一次全局恢复后两列读回完整出厂顺序");
         check(InputSettings.UPPER.read(settings) && InputSettings.RESTORE_PINYIN.read(settings) && InputSettings.AUTO_CALCULATE.read(settings)
-                && InputSettings.LEARNING.read(settings) && InputSettings.ROW_HEIGHT.read(settings) == 62
-                && InputSettings.CANDIDATE_SIZE.read(settings) == 22 && InputSettings.limit(settings) == 5
+                && InputSettings.LEARNING.read(settings) && InputSettings.ROW_HEIGHT.read(settings) == 58
+                && bar.read(settings) == 50 && InputSettings.CANDIDATE_SIZE.read(settings) == 22 && InputSettings.limit(settings) == 5
                 && threshold.read(settings) == 3, "全局恢复后全部读数与出厂默认一致");
         for (int index = 0; index < stores.size(); index++)
             check(!snapshots.get(index).isEmpty() && stores.get(index).getAll().equals(snapshots.get(index)),

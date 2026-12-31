@@ -67,10 +67,11 @@ public final class GuideActivity extends Activity {
             + "横滑拼音 → 查看已输拼音。\n"
             + "点拼音 → 改切分。\n"
             + "点候选或按空格 → 选词上屏。\n"
-            + "还有拼音时，按回车键「确认」输入栏里剩下的小写字母，自动去掉分隔符。已选的汉字保留。松开再按才换行、发送或搜索。\n"
+            + "还有拼音时，按回车键「确认」输入栏里剩下的字母，保留大小写，自动去掉分隔符。已选的汉字保留。松开再按才换行、发送或搜索。\n"
             + "按 86536，在左列依次点 t、o、ken，按「确认」输入 token。按 94374486536，先选 zhe、shi，点「这是」，再同样操作就能输入这是token。\n"
             + "开启词频学习后，默认设置下，用「确认」输入 token 满 3 次，再按 86536 可点选 token。空格仍选原首选。\n"
-            + "左列可逐个选字母。如果点字母只改了第一个声母，长按该字母锁定，再选下一位。\n"
+            + "左列可逐个选小写或大写字母。如果点小写字母只改了第一个声母，长按该字母锁定，再选下一位。\n"
+            + "左列小写和大写字母之间显示当前键的数字。点数字锁定这一位，按「确认」原样输入，也可继续打拼音，选词时一起输入。\n"
             + "点关联字 → 接着输入。有关联字时，按退格或重输只收起关联字，再退格删字。\n"
             + "无关联字时，「删错恢复拼音」默认开启。选词后在同一输入框原位置立即按退格恢复拼音，关掉则直接删字。\n"
             + "移动光标、改变选区或无法确认位置 → 无关联字时只做普通退格。\n"
@@ -119,7 +120,7 @@ public final class GuideActivity extends Activity {
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。\n"
             + "上滑退格键删除光标前内容，下滑撤回最近删除。切换输入框或关闭键盘后撤回记录清空。";
-    private static final String VERSION = "版本 0.1.59  ·  60";
+    private static final String VERSION = "版本 0.1.64  ·  65";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), LEXICON("分类词库"),
@@ -780,6 +781,7 @@ public final class GuideActivity extends Activity {
 
     private void inputSettings() {
         sizeMenu("键盘行高", InputSettings.ROW_HEIGHT, null);
+        sizeMenu("候选栏高度", InputSettings.CANDIDATE_HEIGHT, "拼音行和候选词行的合计高度，单位为 dp。");
         sizeMenu("候选字号", InputSettings.CANDIDATE_SIZE, null);
         vibrationRow();
         toggle("按键声音", InputSettings.SOUND);
@@ -815,7 +817,8 @@ public final class GuideActivity extends Activity {
         control.addView(header, MATCH_PARENT, WRAP_CONTENT);
         SeekBar slider = new SeekBar(this);
         slider.setContentDescription("按键震动");
-        slider.setMax(vibration.max / KeyFeedback.STEP);
+        String[] labels = {"关", "轻", "标准", "强"};
+        slider.setMax(labels.length - 1);
         slider.setKeyProgressIncrement(1);
         slider.setHapticFeedbackEnabled(false);
         slider.setProgressTintList(ColorStateList.valueOf(s.accent()));
@@ -824,16 +827,16 @@ public final class GuideActivity extends Activity {
         slider.setMinimumHeight(s.dp(48));
         control.addView(slider, MATCH_PARENT, WRAP_CONTENT);
         LinearLayout scale = new LinearLayout(this);
-        for (String label : new String[]{"关", "轻", "中", "强"}) {
+        for (String label : labels) {
             TextView mark = text(label, SECONDARY_SP, s.muted());
             mark.setGravity("强".equals(label) ? Gravity.END : Gravity.START);
             scale.addView(mark, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
         }
         control.addView(scale, MATCH_PARENT, WRAP_CONTENT);
         Runnable refresh = settingRow(vibration, control, () -> {
-            int strength = vibration.read(settings);
-            slider.setProgress(strength / KeyFeedback.STEP);
-            value.setText(strength == 0 ? "关" : String.valueOf(strength));
+            int level = KeyFeedback.level(vibration.read(settings));
+            slider.setProgress(level);
+            value.setText(labels[level]);
         });
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             private final KeyFeedback.Preview preview = new KeyFeedback.Preview();
@@ -843,19 +846,19 @@ public final class GuideActivity extends Activity {
 
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 if (!fromUser) return;
-                int strength = progress * KeyFeedback.STEP;
-                if (strength == vibration.read(settings)) return;
+                if (progress == KeyFeedback.level(vibration.read(settings))) return;
+                int strength = KeyFeedback.strength(progress);
                 vibration.save(settings, strength);
-                value.setText(strength == 0 ? "关" : String.valueOf(strength));
+                value.setText(labels[progress]);
                 if (!dragging) refresh.run();
                 else if (preview.change(strength, SystemClock.uptimeMillis()))
-                    AndroidFeedback.vibrate(GuideActivity.this, strength);
+                    KeyFeedback.vibrate(bar, strength);
             }
 
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 dragging = false;
                 if (preview.finish(SystemClock.uptimeMillis()))
-                    AndroidFeedback.vibrate(GuideActivity.this, vibration.read(settings));
+                    KeyFeedback.vibrate(bar, vibration.read(settings));
                 refresh.run();
             }
         });
@@ -884,21 +887,21 @@ public final class GuideActivity extends Activity {
         number.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         number.setText(String.valueOf(size.read(settings)));
         number.selectAll();
-        if (size == InputSettings.ROW_HEIGHT) {
+        if (size == InputSettings.ROW_HEIGHT || size == InputSettings.CANDIDATE_HEIGHT) {
             number.setSelectAllOnFocus(true);
             number.setImeOptions(EditorInfo.IME_ACTION_DONE);
             number.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
                 @Override public void afterTextChanged(Editable text) {
-                    InputSettings.editRowHeight(settings, text.toString(), false);
+                    size.editHeight(settings, text.toString(), false);
                     refresh.run();
                 }
             });
             AlertDialog live = show(dialog(title + "（" + range + "）").setView(content).setPositiveButton("完成", null));
             Runnable finish = () -> {
                 String input = number.getText().toString();
-                String actual = String.valueOf(InputSettings.editRowHeight(settings, input, true));
+                String actual = String.valueOf(size.editHeight(settings, input, true));
                 if (!actual.equals(input)) number.setText(actual);
                 refresh.run();
             };

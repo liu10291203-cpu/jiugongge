@@ -2,15 +2,16 @@ package app.jiugong.ime;
 
 /** Immutable palette selected from the system night-mode flag. */
 final class ThemeColors {
-    final int ink, muted, accent, surface, panel, alt, key, secondary, onAccent, candidateDivider, candidateStripe;
+    final int ink, muted, accent, danger, surface, panel, alt, key, secondary, onAccent, candidateDivider, candidateStripe;
     private final int pressedKey, pressedAccent;
 
-    private ThemeColors(int ink, int muted, int accent,
+    private ThemeColors(int ink, int muted, int accent, int danger,
                         int surface, int panel, int alt, int key, int secondary, int onAccent,
-                        int pressedKey, int pressedAccent, int candidateDivider, int candidateStripe) {
+                        int pressedKey, int pressedAccent, int candidateDivider) {
         this.ink = ink;
         this.muted = muted;
         this.accent = accent;
+        this.danger = danger;
         this.surface = surface;
         this.panel = panel;
         this.alt = alt;
@@ -20,17 +21,17 @@ final class ThemeColors {
         this.pressedKey = pressedKey;
         this.pressedAccent = pressedAccent;
         this.candidateDivider = candidateDivider;
-        this.candidateStripe = candidateStripe;
+        this.candidateStripe = key; // 展开候选的各行共用主输入键底色。
     }
 
     static ThemeColors forNight(boolean night) {
         return night
-                ? new ThemeColors(0xffe8f1f1, 0xffb4c5c7, 0xff66d9c8,
-                        0xff121a1c, 0xff1d2a2d, 0xff354447, 0xff263538, 0xff264b47, 0xff102523,
-                        0xff364f52, 0xff42b2a3, 0xff344447, 0xff2b3a3d)
-                : new ThemeColors(0xff172d31, 0xff52676e, 0xff006d63,
-                        0xfff4f7f7, 0xffe2e9eb, 0xffccd9dc, 0xffffffff, 0xffd9eee9, 0xffffffff,
-                        0xffafdfd9, 0xff004e46, 0xffeef0f2, 0xfff7f8fa);
+                ? new ThemeColors(0xffe6e8eb, 0xffaeb4be, 0xff8ab4f8, 0xfff2b8b5,
+                        0xff1a1c1f, 0xff202327, 0xff33373d, 0xff26292d, 0xff253c5c, 0xff0b2a4a,
+                        0xff3e4148, 0xffb4cdf7, 0xff35383d)
+                : new ThemeColors(0xff1e232b, 0xff6b7480, 0xff2e6bc5, 0xffb3261e,
+                        0xffeef1f5, 0xffe6eaf0, 0xffe3e8ef, 0xffffffff, 0xffebf2ff, 0xffffffff,
+                        0xffc9d3e0, 0xff2c63b0, 0xffe9ecf0);
     }
 
     int pressed(int background) {

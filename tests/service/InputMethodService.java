@@ -45,7 +45,8 @@ public class InputMethodService {
     public void onWindowHidden() {}
     public void onUpdateSelection(int oldStart, int oldEnd, int start, int end, int a, int b) {}
     public void onCreate() {}
-    public void onConfigurationChanged(Configuration configuration) {}
+    public int orientation = Configuration.ORIENTATION_PORTRAIT;
+    public void onConfigurationChanged(Configuration configuration) { orientation = configuration.orientation; }
     public int installedViews;
     public void setInputView(View view) { installedViews++; }
     public void onDestroy() {}
@@ -74,6 +75,11 @@ public class InputMethodService {
     }
     public final ClipboardManager clipboard = new ClipboardManager();
     private final java.util.Map<String,SharedPreferences> files = new java.util.HashMap<>();
+    // Only system clipboard data and saved preferences survive process death.
+    public void restoreAfterRestart(InputMethodService previous) {
+        clipboard.clip = previous.clipboard.clip;
+        previous.files.forEach((name, file) -> files.put(name, file.snapshot()));
+    }
     public SharedPreferences getSharedPreferences(String name, int mode) {
         if (mode != MODE_PRIVATE) throw new AssertionError("non-private file");
         return files.computeIfAbsent(name, k -> new SharedPreferences());

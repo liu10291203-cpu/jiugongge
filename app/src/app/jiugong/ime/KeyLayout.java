@@ -38,7 +38,7 @@ final class KeyLayout {
 
         boolean validGroup(List<Integer> cells) {
             return cells.size() > 1 && connected(cells.get(0), cells).equals(cells)
-                    && !new LayoutGeometry(id, 354, 62, 1).outline(cells).isEmpty();
+                    && !new LayoutGeometry(id, 354, KeyboardGrid.rowDp(false), 1).outline(cells).isEmpty();
         }
     }
 

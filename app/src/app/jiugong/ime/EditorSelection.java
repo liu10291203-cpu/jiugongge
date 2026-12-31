@@ -141,9 +141,19 @@ final class EditorSelection {
         return -1;
     }
 
+    private String context(InputConnection ic, boolean before, int at, int limit) {
+        String text = readContext(ic, before, at, limit);
+        if (text == null || text.isEmpty()) return text;
+        // The host or our UTF-16 limit can split a surrogate pair at the far edge.
+        if (before && Character.isLowSurrogate(text.charAt(0))) return text.substring(1);
+        if (!before && Character.isHighSurrogate(text.charAt(text.length() - 1)))
+            return text.substring(0, text.length() - 1);
+        return text;
+    }
+
     // The before/after APIs exclude the selection. Include its near edge when
     // crossing back towards the anchor, without changing the editor's selection.
-    private String context(InputConnection ic, boolean before, int at, int limit) {
+    private String readContext(InputConnection ic, boolean before, int at, int limit) {
         int low = Math.min(start, end), high = Math.max(start, end);
         int inside = before ? at - low : high - at;
         try {

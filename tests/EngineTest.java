@@ -29,6 +29,89 @@ public final class EngineTest {
         }
     }
 
+    private static List<String> strip(String head) {
+        return Arrays.asList(head.split(" "));
+    }
+
+    private static void stripGrades(Composition c) {
+        type(c, "5");
+        check(c.stripOptions().equals(strip("j k l 5 J K L")), "5 键左列只显示 j k l 5 J K L");
+        for (String hidden : Arrays.asList("hm", "ng")) {
+            String keys = c.digitsFor(hidden);
+            type(c, keys + "426");
+            check(!c.stripOptions().contains(hidden) && c.options().contains(hidden)
+                    && c.expansionOptions().contains(hidden), "较长串左列隐藏 " + hidden + "，解码与补查保留");
+            type(c, "24" + keys);
+            check(c.lock("ai") && !c.stripOptions().contains(hidden) && c.lock(hidden)
+                    && c.stripOptions().equals(Arrays.asList("ai", hidden)), "前段锁音后隐藏 " + hidden + "，全锁仍可按原位解锁");
+        }
+        for (String[] sample : new String[][]{
+                {"46", "g h i 4 G H I"}, {"9434", "xie zhe xi yi zi zhei w x y z 9 W X Y Z"},
+                {"534", "lei ke le kei j k l 5 J K L"}, {"834", "te tei t u v 8 T U V"},
+                {"56", "lo j k l 5 J K L"}, {"334", "dei fei de d e f 3 D E F"},
+                {"934", "wei zei ye ze w x y z 9 W X Y Z"}, {"7434", "shei pie qie she pi qi ri si p q r s 7 P Q R S"},
+                {"96", "wo yo w x y z 9 W X Y Z"}, {"342", "dia di ei d e f 3 D E F"}}) {
+            type(c, sample[0]);
+            check(c.stripOptions().equals(strip(sample[1])), sample[0] + " 左列按指定分级，字母和数字各一次");
+        }
+        type(c, "2446");
+        check(!c.lock("0") && !c.lock("1") && !c.lock("4") && !c.lock("22") && c.lockedCount() == 0
+                && "2446".equals(c.input()), "拒绝非当前键数字和多位数字");
+        check(c.lock("2") && "2'446".equals(c.input()) && c.stripOptions().equals(strip("g h i 4 G H I"))
+                && !c.lock("2") && c.lock("4")
+                && "2'4'46".equals(c.input()) && !c.stripOptions().contains("hm"), "本键数字锁逐位消费，剩余音节仍分级");
+        check(c.backspace() && "2'446".equals(c.input()) && c.backspace() && "2446".equals(c.input()),
+                "数字锁退格逐位恢复原键");
+        type(c, "2'64");
+        check(c.lock("2") && "2'64".equals(c.input()) && c.matchedEnd("你", null) == 4
+                && c.stripOptions().equals(strip("mi ni m n o 6 M N O")), "数字锁跨分词符仅占一键，候选按原偏移消费");
+        c.clear();
+    }
+
+    private static void stripChoices(Composition c) {
+        type(c, "644262");
+        check(c.lock("ni") && c.lock("hao") && "ni'hao'a".equals(c.display()),
+                "锁完 ni、hao 后，末段一键显示 a");
+        List<String> letters = strip("a b c 2 A B C");
+        List<String> matched = strip("ai bi ci a b c 2 A B C");
+        check(c.stripOptions().equals(letters), "ni'hao'a 剩 2，左列为小写、本键数字、大写");
+        check(c.lockLetter("B") && c.fullyLocked() && "ni'hao'B".equals(c.input())
+                && c.unlockFrom(2) && "ni'hao'2".equals(c.input()) && c.stripOptions().equals(letters),
+                "锁定末段字母再解锁，恢复单键字母、数字");
+        check(c.push('4') && c.stripOptions().equals(matched), "锁定前两段后仅按剩余 24 列出音节");
+        check(c.lock("bi") && c.stripOptions().equals(Arrays.asList("ni", "hao", "bi"))
+                && c.unlockFrom(2) && c.stripOptions().equals(matched), "全锁保留原顺序，解锁末段恢复 24 左列");
+        type(c, "24");
+        check(c.backspace() && "2".equals(c.input()) && c.stripOptions().equals(letters),
+                "无锁的 24 删回 2，立即移除 ai、bi、ci");
+        type(c, "2'4");
+        check(c.stripOptions().equals(letters) && !c.options().contains("ai")
+                && !c.lock("ai") && "2'4".equals(c.input()), "分词符后的 4 不能补全前段 2");
+        type(c, "2");
+        check(c.select('i', c.display()) && c.stripOptions().equals(letters)
+                && !c.lock("bi") && "2'i".equals(c.input()), "后续已锁 i 不能补全前段 2");
+        type(c, "42'6");
+        check(!c.stripOptions().contains("hao") && !c.lock("hao"), "两位段不借分词符后的键补全");
+        type(c, "64");
+        List<String> choices64 = strip("mi ni m n o 6 M N O");
+        check(c.stripOptions().equals(choices64), "64 左列为 mi、ni、小写、本键数字、大写");
+        check(c.options().contains("ng") && c.expansionOptions().contains("ng") && c.lock("ng"),
+                "隐藏 ng 不影响引擎选项、补查和锁音");
+        type(c, "64426");
+        check(!c.stripOptions().contains("ng") && c.stripOptions().contains("ni"), "较长输入的 64 前缀也隐藏 ng");
+        type(c, "2464");
+        check(c.lock("ai") && c.stripOptions().equals(choices64), "前段锁音后剩余 64 使用相同左列");
+        for (String[] sample : new String[][]{
+                {"744", "shi pi qi ri si p q r s 7 P Q R S"},
+                {"746", "pin qin pi qi ri si p q r s 7 P Q R S"},
+                {"24", "ai bi ci a b c 2 A B C"}}) {
+            type(c, sample[0]);
+            check(c.stripOptions().equals(strip(sample[1])),
+                    sample[0] + " 左列完整顺序，不含需补键的音节");
+        }
+        c.clear();
+    }
+
     private static void syllableChoices(Composition c, Path root) throws IOException {
         Set<String> allowed = new HashSet<>();
         for (String line : Files.readAllLines(root.resolve("spellings.tsv"))) {
@@ -36,14 +119,18 @@ public final class EngineTest {
             String keys = fields[0], syllable = fields[1];
             for (int n = 1; n <= keys.length(); n++) {
                 type(c, keys.substring(0, n));
-                if (!c.options().contains(syllable) || !c.lock(syllable))
+                boolean visible = n == keys.length() && !"ng".equals(syllable) && !"hm".equals(syllable);
+                List<String> strip = c.stripOptions();
+                if (strip.stream().filter(Composition::isStripDigit).count() != 1
+                        || !strip.contains(keys.substring(0, 1)) || strip.contains(syllable) != visible
+                        || !c.options().contains(syllable) || !c.expansionOptions().contains(syllable) || !c.lock(syllable))
                     throw new AssertionError("左列或锁定错误 " + syllable + " " + keys.substring(0, n));
             }
             allowed.add(syllable);
         }
         check(allowed.size() == 415 && allowed.containsAll(Arrays.asList("dei","gei","kei","tei","zei","shei","zhei",
                 "bei","fei","hei","lei","mei","nei","pei","wei","dia","fiao","hm","m","n","ng","lo","yo")),
-                "保留 415 音节，逐项检查全码及每个补全前缀");
+                "415 音节均可补查和锁定，左列只隐藏 hm、ng 和需补键的音节");
         for (String[] sample : new String[][]{{"9434", "zhei"}, {"334", "dei"}, {"534", "kei"},
                 {"834", "tei"}, {"934", "zei"}, {"7434", "shei"}, {"342", "dia"},
                 {"46", "hm"}, {"64", "ng"}, {"56", "lo"}, {"96", "yo"}}) {
@@ -52,7 +139,7 @@ public final class EngineTest {
             int low = choices.indexOf(sample[1]);
             check(low >= 0 && choices.subList(low, choices.size()).stream().allMatch(v ->
                     Arrays.asList("zhei", "dei", "kei", "tei", "zei", "shei", "dia", "hm", "ng", "lo", "yo").contains(v)),
-                    sample[1] + " 降权但仍可选 " + choices);
+                    sample[1] + " 引擎补查保留原优先级");
         }
         for (String[] sample : new String[][]{{"334","得"}, {"434","给"}, {"534","尅"}, {"834","忒"},
                 {"934","贼"}, {"7434","谁"}, {"9434","这"}}) {
@@ -92,6 +179,24 @@ public final class EngineTest {
     }
 
     private static void letterLocks(Composition c) {
+        type(c, "746");
+        List<String> engine = Arrays.asList("qin", "pin", "qi", "si", "ri", "pi", "qing", "shou", "ping", "qiong");
+        c.stripOptions();
+        check(engine.equals(c.expansionOptions()) && "qin".equals(c.display()),
+                "左列隐藏补全后保留引擎补查次序和临时预览");
+        for (char key = '2'; key <= '9'; key++) {
+            type(c, String.valueOf(key));
+            String letters = InitialFallback.letters(key);
+            List<String> choices = c.stripOptions();
+            check(choices.equals(Arrays.asList((letters + key + letters.toUpperCase(Locale.ROOT)).split(""))),
+                    key + " 单键左列小写、本键数字、大写各一次");
+            for (char ch : letters.toUpperCase(Locale.ROOT).toCharArray()) {
+                String upper = String.valueOf(ch);
+                if (!c.lockLetter(upper) || !c.fullyLocked() || !upper.equals(c.input())
+                        || !c.unlockFrom(0) || !String.valueOf(key).equals(c.input()))
+                    throw new AssertionError("大写字母锁定或解锁失败 " + upper);
+            }
+        }
         for (char ch = 'a'; ch <= 'z'; ch++) {
             c.clear();
             String letter = String.valueOf(ch);
@@ -502,7 +607,7 @@ public final class EngineTest {
             if (sample[0].equals("5")) {
                 check("了就看来将啦".equals(String.join("", Arrays.copyOf(words, 6)))
                         && c.options().subList(0, 4).equals(Arrays.asList("le","jiu","kan","lai"))
-                        && c.groups(words).get("le").contains("了"), "单键 5 仅截顶部，候选和完整左列、分组保留");
+                        && c.groups(words).get("le").contains("了"), "单键 5 保留原候选、引擎补查顺序和分组");
                 check(c.lock("le") && "le".equals(c.display()) && "le".equals(c.display(words))
                         && c.unlockFrom(0) && "l".equals(c.display()) && "l".equals(c.display(words)),
                         "单键 5 锁 le 和解锁均在回包前后显示正确");
@@ -764,6 +869,8 @@ public final class EngineTest {
                 && "泥".equals(mix.get(mix.size()-1)), "保留全拼前五、简拼词频排序、跨来源去重");
         c.clear();
         check(Rime.lookup("").length == 0, "空输入无候选");
+        stripGrades(c);
+        stripChoices(c);
         syllableChoices(c, root);
         sequentialLocks(c);
         letterLocks(c);
@@ -854,7 +961,7 @@ public final class EngineTest {
                 }
                 int viewport = CandidateBox.expandedBodyHeight(62, 7, CandidateBox.COLLAPSED_HEIGHT_DP,
                         CandidateBox.EXPANDED_HEADER_DP) - 4 - 62;
-                int minHeight = (flow.row + 1) * CandidateBox.CANDIDATE_ROW_DP;
+                int minHeight = (flow.row + 1) * CandidateBox.EXPANDED_ROW_DP;
                 check(minHeight > viewport, "40 项即使占满 360dp 宽也需纵滚，内容至少 "
                         + minHeight + "dp，滚动区 " + viewport + "dp");
                 Map<String, List<String>> unknown = c.groups(new String[]{"?", "亲信", "拼音", "!", "亲信"});

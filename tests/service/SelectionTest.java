@@ -155,8 +155,8 @@ final class SelectionTest {
         String[] first = {"了", "就", "看", "来", "将", "啦"};
         EngineWorker.deliver(first);
         check("l".equals(Keyboard.display) && Arrays.equals(first, Keyboard.shown)
-                && Keyboard.syllables.subList(0, 4).equals(Arrays.asList("le", "jiu", "kan", "lai")),
-                "一次 5 回包仍为 l，候选前六项与左列前四项保持完整");
+                && stripItems("j k l 5 J K L").equals(Keyboard.syllables),
+                "一次 5 回包仍为 l，保留候选前六项，左列有本键字母及本键数字");
         EngineWorker.deliverMore(k -> new String[0]);
         tap("候选切换");
         check(Keyboard.box.expanded() && "l".equals(Keyboard.display)
@@ -165,9 +165,13 @@ final class SelectionTest {
         check("了".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "短按一次 5 再空格只上屏首选了");
 
         fresh();
-        tap("5", "音/le");
+        tap("5");
+        check(stripItems("j k l 5 J K L").equals(Keyboard.syllables),
+                "等待时单键 5 也不显示任何补全");
+        // Exercise the engine lock command independently of what the strip offers.
+        tap("音/le");
         check("le".equals(Keyboard.display) && Keyboard.allLocked && "le".equals(EngineWorker.input),
-                "只按过 5，点左列后立即显示完整 le");
+                "只按过 5，服务仍接受补全锁音指令并显示完整 le");
         EngineWorker.deliver("了");
         check("le".equals(Keyboard.display), "单键锁定 le 回包不截短");
         tap("解锁/0");

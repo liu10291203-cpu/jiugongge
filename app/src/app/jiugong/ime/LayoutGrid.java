@@ -75,7 +75,7 @@ final class LayoutGrid {
 
     static List<Integer> neighbors(String id, int cell) {
         if (!NEIGHBORS.containsKey(id)) {
-            LayoutGeometry geometry = new LayoutGeometry(id, 354, 62, 1);
+            LayoutGeometry geometry = new LayoutGeometry(id, 354, KeyboardGrid.rowDp(false), 1);
             List<List<Integer>> links = new ArrayList<>();
             for (int from = 0; from < geometry.tiles.length; from++) {
                 List<Integer> adjacent = new ArrayList<>();

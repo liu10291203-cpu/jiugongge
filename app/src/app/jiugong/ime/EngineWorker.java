@@ -38,7 +38,7 @@ final class EngineWorker {
             try {
                 if (!opened) opened = prepare();
                 if (opened && id == revision)
-                    result = request.filterCandidates(Rime.lookup(request.input()));
+                    result = request.filterCandidates(Rime.lookup(request.decoderInput()));
             } catch (IOException | LinkageError | RuntimeException ignored) {
                 // A generic failure is shown by the keyboard. Never log a query.
             }

@@ -3,12 +3,16 @@ package app.jiugong.ime;
 /** State and layout arithmetic shared by the keyboard and host tests. */
 final class CandidateBox {
     static final int MIN_WORD_DP = 46;
-    static final int PINYIN_ROW_DP = 20;
-    static final int CANDIDATE_ROW_DP = 40;
+    static final int PINYIN_ROW_DP = 18;
+    static final int CANDIDATE_ROW_DP = 32;
     static final int COLLAPSED_HEIGHT_DP = PINYIN_ROW_DP + CANDIDATE_ROW_DP;
     static final int EXPANDED_HEADER_DP = 44;
     static final int EXPANDED_ROW_DP = 44;
     static final int ERASE_WIDTH_DP = 64, ERASE_HEIGHT_DP = 52, ERASE_MARGIN_DP = 6;
+
+    static int pinyinRowDp(int heightDp) {
+        return Math.round(heightDp * (float) PINYIN_ROW_DP / COLLAPSED_HEIGHT_DP);
+    }
 
     private boolean expanded, canExpand;
 

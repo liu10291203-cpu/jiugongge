@@ -81,7 +81,7 @@ final class ReadingStrip extends HorizontalScrollView {
         TextView first = (TextView) items.getChildAt(0);
         paint.set(first.getPaint());
         float w = paint.measureText("…");
-        paint.setColor(style.surface());
+        paint.setColor(style.panel());
         canvas.drawRect(x, 0, x + w, getHeight(), paint);
         paint.setColor(style.accent());
         canvas.drawText("…", x, first.getBaseline(), paint);

@@ -27,19 +27,20 @@ public final class PolicyTest {
         count++;
         int collapsed = CandidateBox.COLLAPSED_HEIGHT_DP;
         int header = CandidateBox.EXPANDED_HEADER_DP;
-        if (CandidateBox.PINYIN_ROW_DP != 20 || CandidateBox.CANDIDATE_ROW_DP != 40 || collapsed != 60)
+        if (CandidateBox.PINYIN_ROW_DP != 18 || CandidateBox.CANDIDATE_ROW_DP != 32 || collapsed != 50)
             throw new AssertionError("collapsed pinyin and candidate rows");
         System.out.println("PASS 折叠拼音 " + CandidateBox.PINYIN_ROW_DP + " + 候选 "
                 + CandidateBox.CANDIDATE_ROW_DP + " = " + collapsed + "dp");
         count++;
-        int emptyHeight = collapsed + 4 * 62 + 7;
-        int expandedHeight = header + CandidateBox.expandedBodyHeight(62, 7, collapsed, header);
-        int wideHeight = collapsed + 4 * 45 + 7;
+        int toolbar = KeyboardGrid.toolbarDp(false, collapsed);
+        int emptyHeight = toolbar + 4 * KeyboardGrid.rowDp(false) + 7;
+        int expandedHeight = header + CandidateBox.expandedBodyHeight(58, 7, toolbar, header);
+        int wideHeight = KeyboardGrid.toolbarDp(true, collapsed) + 4 * KeyboardGrid.rowDp(true) + 7;
         int wideExpanded = header + CandidateBox.expandedBodyHeight(45, 7, collapsed, header);
         CandidateBox box = new CandidateBox();
         box.update(false, 0);
         box.toggle();
-        if (box.expanded() || emptyHeight != 315 || wideHeight != 247)
+        if (box.expanded() || emptyHeight != 305 || wideHeight != 237)
             throw new AssertionError("idle candidate height");
         System.out.println("PASS 空组合竖屏 " + emptyHeight + "dp，横屏 " + wideHeight + "dp");
         count++;
@@ -62,18 +63,27 @@ public final class PolicyTest {
         System.out.println("PASS 空音节不滚动；四格差 1px 滚动、恰满不滚动、多 3px 均摊不留白");
         count++;
         for (boolean wide : new boolean[]{false, true}) {
-            int visible = wide ? 4 : 6;
+            int minimumRows = wide ? 4 : 5;
             for (int dpi = 120; dpi <= 640; dpi++) {
                 float scale = dpi / 160f;
                 int h = Math.round(KeyboardGrid.rowDp(wide) * scale);
+                int bar = Math.round(KeyboardGrid.toolbarDp(wide, collapsed) * scale);
+                int topRow = Math.round(CandidateBox.pinyinRowDp(collapsed) * scale);
+                int wordRow = Math.round(collapsed * scale) - topRow;
+                if (bar != Math.round((wide ? 50 : 66) * scale) || topRow + wordRow != Math.round(50 * scale)
+                        || Math.abs(wordRow - Math.round(32 * scale)) > 1)
+                    throw new AssertionError("候选行高度或工具栏留白错误 @" + dpi);
                 int padding = Math.round(KeyboardGrid.PAD_DP * scale) + Math.round(KeyboardGrid.BOTTOM_DP * scale);
                 int body = CandidateBox.expandedBodyHeight(h, padding,
-                        Math.round(collapsed * scale), Math.round(header * scale));
+                        bar, Math.round(header * scale));
                 int line = Math.round(CandidateBox.EXPANDED_ROW_DP * scale);
                 int viewport = CandidateBox.expandedViewport(body, line);
                 int remainder = body - viewport;
-                if (viewport != visible * line || remainder < 0 || remainder >= line
-                        || body + Math.round(header * scale) != 4 * h + padding + Math.round(collapsed * scale))
+                // Rounding row and padding dimensions independently can fit a sixth portrait row.
+                if (viewport < minimumRows * line || viewport > (wide ? 4 : 6) * line
+                        || (dpi == 160 && viewport != minimumRows * line)
+                        || viewport % line != 0 || remainder < 0 || remainder >= line
+                        || body + Math.round(header * scale) != 4 * h + padding + bar)
                     throw new AssertionError("expanded rows at " + dpi + "dpi, wide=" + wide);
                 int rightHeight = body - Math.min(Math.round(4 * scale), remainder);
                 int inset = Math.round(CandidateBox.ERASE_HEIGHT_DP * scale)
@@ -86,7 +96,7 @@ public final class PolicyTest {
                 int keyHeight = Math.round(CandidateBox.ERASE_HEIGHT_DP * scale);
                 int available = CandidateBox.syllableViewport(rightHeight - top, keyHeight, margin);
                 if (top + available + margin != deleteTop || available <= 0
-                        || (dpi == 160 && available != (wide ? 132 : 200)))
+                        || (dpi == 160 && available != (wide ? 122 : 190)))
                     throw new AssertionError("left return not aligned at " + dpi + "dpi, wide=" + wide);
                 checkSyllables(available, 1, line, false);
                 checkSyllables(available, 4, line, wide);
@@ -98,7 +108,7 @@ public final class PolicyTest {
                         throw new AssertionError("last candidate clipped at " + dpi + "dpi, rows=" + rows);
                 }
             }
-            System.out.println("PASS " + (wide ? "横屏四行" : "竖屏六行") + " 120–640dpi 逐档取满整行，顶部允许浮键覆盖，1–40 行滚到底末行完整且避开浮键");
+            System.out.println("PASS " + (wide ? "横屏四行" : "竖屏五至六行") + " 120–640dpi 逐档取满整行，顶部允许浮键覆盖，1–40 行滚到底末行完整且避开浮键");
             count++;
             System.out.println("PASS " + (wide ? "横屏" : "竖屏") + " 120–640dpi 返回与退格对齐，1/4/12 音节等分或按 44dp 滚动");
             count++;

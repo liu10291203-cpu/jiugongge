@@ -53,23 +53,23 @@ public final class KeyboardGridTest {
         check(keyWidth(grid, 1, false) == 77 && keyWidth(grid, 2, false) == 78
                         && keyWidth(grid, 3, false) == 77,
                 "360dp @1x 九键中三列按共边取整为 77、78、77，不丢余量");
-        check(grid.sideHeight() == 180 && grid.top(3) - grid.top(0) - grid.sideHeight() == 6,
-                "标点 180dp，与符号键相隔 6dp");
+        check(grid.sideHeight() == 171 && grid.top(3) - grid.top(0) - grid.sideHeight() == 3,
+                "标点 171dp，与符号键相隔 3dp");
         for (int i = 0; i < 4; i++) {
-            check(grid.cellHeight(i) == 45 && grid.cellHeight(i + 4) == 45,
-                    "标点格 " + i + " 含分隔线高 45dp");
-            check(grid.keyHeight() == 56 && grid.top(i) == 3 + i * 62,
-                    "右列第 " + (i + 1) + " 键高 56dp，行距 6dp");
+            check(grid.cellHeight(i) == (i == 0 ? 42 : 43) && grid.cellHeight(i + 4) == grid.cellHeight(i),
+                    "标点格 " + i + " 含分隔线高 42 或 43dp");
+            check(grid.keyHeight() == 55 && grid.top(i) == 1 + i * 58,
+                    "右列第 " + (i + 1) + " 键高 55dp，行距 3dp");
         }
         int right = keyWidth(grid, 4, false);
-        fits("重输", right, 56);
-        fits("符号", keyWidth(grid, 0, true), 56);
-        fits("下一项", keyWidth(grid, 4, true), 56);
-        fits("0", 21, right, 56);
-        fits("PQRS", 18, keyWidth(grid, 1, false), 56 - KeyboardGrid.hintDp(false) - 2);
-        fits("WXYZ", 18, keyWidth(grid, 3, false), 56 - KeyboardGrid.hintDp(false) - 2);
-        fits("123", keyWidth(grid, 1, true), 56);
-        fits("空格", keyWidth(grid, 2, true) - 2 * 13, 56);
+        fits("重输", right, 55);
+        fits("符号", keyWidth(grid, 0, true), 55);
+        fits("下一项", keyWidth(grid, 4, true), 55);
+        fits("0", 21, right, 55);
+        fits("PQRS", 18, keyWidth(grid, 1, false), 55 - KeyboardGrid.hintDp(false) - 2);
+        fits("WXYZ", 18, keyWidth(grid, 3, false), 55 - KeyboardGrid.hintDp(false) - 2);
+        fits("123", keyWidth(grid, 1, true), 55);
+        fits("空格", keyWidth(grid, 2, true) - 2 * 13, 55);
         int lang = keyWidth(grid, 3, true);
         fits("中", 16, lang - 12, 24);
         fits("英", 13, lang - 12, 20);
@@ -79,8 +79,8 @@ public final class KeyboardGridTest {
                 PinyinGrid g = new PinyinGrid(pitch, density);
                 int viewport = 0;
                 for (int i = 0; i < 4; i++) viewport += g.cellHeight(i);
-                check(viewport == 3 * pitch - Math.round(6 * density)
-                                && Math.abs(g.keyHeight() / density - (wide ? 39 : 56)) <= .5f,
+                check(viewport == 3 * pitch - Math.round(2.5f * density)
+                                && Math.abs(g.keyHeight() / density - (wide ? 42.5f : 55.5f)) <= .5f,
                         "横屏=" + wide + "，四格齐三行，键高正确 @" + density + "x");
                 for (int screen : new int[]{320, 360, 640}) {
                     int width = Math.round(screen * density);
@@ -163,37 +163,37 @@ public final class KeyboardGridTest {
                         && grid.numberLeft(4) == grid.left(4, true) && grid.numberRight(4) == grid.right(4, true),
                 "数字四行左右留白各 4，符号与回车的两条边均与中文底行对齐");
         for (int i = 0; i < 4; ++i) {
-            check(grid.top(i) == 3 + i * 62 && grid.keyHeight() == 56 && grid.cellHeight(i) == 45,
-                    "数字第 " + (i + 1) + " 行键高 56、行距 6，符号格高 45");
+            check(grid.top(i) == 1 + i * 58 && grid.keyHeight() == 55 && grid.cellHeight(i) == (i == 0 ? 42 : 43),
+                    "数字第 " + (i + 1) + " 行键高 55、行距 3，符号格高 42 或 43");
         }
-        PinyinGrid doubled = new PinyinGrid(124, 2);
+        PinyinGrid doubled = new PinyinGrid(116, 2);
         doubled.setWidth(2 * (360 - 2 * KeyboardGrid.PAD_DP));
         int[] doubledWidths = {100, 155, 154, 155, 100};
         for (int row = 0; row < 4; row++) {
             for (int col = 1; col <= 4; col++) {
                 int pixels = Math.round(doubled.numberRight(col)) - Math.round(doubled.numberLeft(col));
-                check(pixels == doubledWidths[col] && doubled.keyHeight() == 112 && doubled.top(row) == 6 + 124 * row,
+                check(pixels == doubledWidths[col] && doubled.keyHeight() == 111 && doubled.top(row) == 2 + 116 * row,
                         "360dp @2x 数字第 " + (row + 1) + " 行「" + KeyboardGrid.numberAction(row, col)
-                                + "」与主区对齐，尺寸 " + doubledWidths[col] + "×112px");
+                                + "」与主区对齐，尺寸 " + doubledWidths[col] + "×111px");
             }
         }
         int side = Math.round(grid.numberRight(0) - grid.numberLeft(0));
-        check(grid.sideHeight() == 180 && grid.top(3) - grid.top(0) - grid.sideHeight() == 6
-                        && side == 50 && grid.keyHeight() == 56,
-                "数字左列整块 180，与 50×56 符号键间隔 6");
-        check(grid.top(2) - grid.top(1) == grid.keyHeight() + 6
+        check(grid.sideHeight() == 171 && grid.top(3) - grid.top(0) - grid.sideHeight() == 3
+                        && side == 50 && grid.keyHeight() == 55,
+                "数字左列整块 171，与 50×55 符号键间隔 3");
+        check(grid.top(2) - grid.top(1) == grid.keyHeight() + 3
                         && "空格".equals(KeyboardGrid.numberAction(1,4))
                         && ":".equals(KeyboardGrid.numberAction(2,4)),
-                "冒号与空格同列，独立等高且相隔 6dp");
-        fits("符号", side, 56);
-        for (String mark : new String[]{"+","−","×","/","÷","*","#","-"}) fits(mark, 21, side, 45);
+                "冒号与空格同列，独立等高且相隔 3dp");
+        fits("符号", side, 55);
+        for (String mark : new String[]{"+","−","×","/","÷","*","#","-"}) fits(mark, 21, side, 42);
         int rightWidth = Math.round(grid.numberRight(4)) - Math.round(grid.numberLeft(4));
-        fits(":", 21, rightWidth, 56);
-        fits("0", 21, roundedWidths[2], 56);
-        fits(".", 21, roundedWidths[3], 56);
-        fits("返回", roundedWidths[1], 56);
-        fits("空格", rightWidth - 2 * 13, 56);
-        fits("下一项", rightWidth, 56);
+        fits(":", 21, rightWidth, 55);
+        fits("0", 21, roundedWidths[2], 55);
+        fits(".", 21, roundedWidths[3], 55);
+        fits("返回", roundedWidths[1], 55);
+        fits("空格", rightWidth - 2 * 13, 55);
+        fits("下一项", rightWidth, 55);
         for (boolean wide : new boolean[]{false, true}) {
             for (float density : new float[]{1, 2, 2.5f, 2.625f, 2.75f, 3, 5}) {
                 int pitch = Math.round(KeyboardGrid.rowDp(wide) * density);
@@ -204,7 +204,7 @@ public final class KeyboardGridTest {
                     g.setWidth(width - 2 * pad);
                     float scale = (width / density - 28) / 332;
                     float previous = 0;
-                    boolean aligned = g.keyHeight() == pitch - Math.round(6 * density);
+                    boolean aligned = g.keyHeight() == pitch - Math.round(2.5f * density);
                     boolean sameEdges = true;
                     for (int col = 0; col < 5; ++col) {
                         float left = (pad + g.numberLeft(col)) / density;
@@ -269,10 +269,10 @@ public final class KeyboardGridTest {
         }
         for (boolean wide : new boolean[]{false, true}) {
             int pitch = KeyboardGrid.rowDp(wide);
-            PinyinGrid rows = new PinyinGrid(pitch, 1);
+            PinyinGrid rows = new PinyinGrid(pitch, 1, true);
             int height = rows.keyHeight();
             for (int row = 0; row < 4; row++) {
-                check(height == (wide ? 39 : 56) && rows.top(row) == 3 + row * (height + 6),
+                check(height == (wide ? 39 : 52) && rows.top(row) == 3 + row * (height + 6),
                         "英文行高 " + height + "，行距 6，第 " + (row+1) + " 行");
             }
             int cap = KeyboardGrid.hintDp(wide);
@@ -300,6 +300,14 @@ public final class KeyboardGridTest {
             check(3 * digits < 30 && 1.3f * digits <= height, "英文 123 不越界，横屏=" + wide);
         }
         for (float density : new float[]{1, 2, 2.5f, 2.625f, 2.75f, 3, 5}) {
+            int pitch = Math.round(KeyboardGrid.rowDp(false) * density);
+            PinyinGrid nine = new PinyinGrid(pitch, density);
+            PinyinGrid letters = new PinyinGrid(pitch, density, true);
+            float mmPerPixel = 25.4f / (160 * density);
+            check(Math.abs(nine.keyHeight() * mmPerPixel - 8.8f) < .12f
+                            && Math.abs(letters.keyHeight() * mmPerPixel - 8.2f) < .12f
+                            && letters.top(3) - letters.top(0) == 3 * pitch,
+                    "默认九键和英文键帽高度及四行间距 @" + density);
             EnglishGrid g = new EnglishGrid(density);
             int pad = Math.round(KeyboardGrid.PAD_DP * density);
             for (int screen : new int[]{320, 360, 411, 640}) {
@@ -417,6 +425,8 @@ public final class KeyboardGridTest {
     }
 
     public static void main(String[] args) {
+        check(KeyboardGrid.rowDp(false) == 58 && KeyboardGrid.rowDp(true) == 45,
+                "默认竖屏行高 58dp，横屏 45dp");
         pinyin();
         numbers();
         english();
@@ -430,13 +440,17 @@ public final class KeyboardGridTest {
                 && Punctuation.items().length == 25, "标点首屏顺序与总数");
         for (boolean wide : new boolean[]{false, true}) {
             int row = KeyboardGrid.rowDp(wide);
-            int total = CandidateBox.COLLAPSED_HEIGHT_DP + 4 * row + KeyboardGrid.PAD_DP + KeyboardGrid.BOTTOM_DP;
-            check(CandidateBox.COLLAPSED_HEIGHT_DP == 60 && total == (wide ? 247 : 315), "含候选框高度 " + total);
-            int face = row - gap;
+            int toolbar = KeyboardGrid.toolbarDp(wide, CandidateBox.COLLAPSED_HEIGHT_DP);
+            check(row == (wide ? 45 : 58) && toolbar == (wide ? 50 : 66),
+                    "按键行高不变，默认工具栏高度 " + toolbar);
+            int total = toolbar + 4 * row + KeyboardGrid.PAD_DP + KeyboardGrid.BOTTOM_DP;
+            check(CandidateBox.COLLAPSED_HEIGHT_DP == 50 && total == (wide ? 237 : 305), "含候选框高度 " + total);
+            PinyinGrid base = new PinyinGrid(row, 1);
+            int face = base.keyHeight();
             int room = face - KeyboardGrid.hintDp(wide) - 2;
             check(room >= (wide ? 20 : 25), "角标下主标签可用高度 " + room);
-            int viewport = KeyboardGrid.SIDE_ROWS * row - gap;
-            check(viewport == 3 * face + 2 * gap, "左列与三行齐高 " + viewport);
+            int viewport = base.sideHeight();
+            check(viewport == 3 * face + 2 * (row - face), "左列与三行齐高 " + viewport);
             for (int density : new int[]{1, 2, 3}) {
                 int pixels = viewport * density, line = density;
                 int sum = 3 * line;
