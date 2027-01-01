@@ -1,0 +1,61 @@
+# Project-authored common spellings. First field is the estimated weight for
+# new words only. Existing words keep their original dictionary weight.
+12000 AMD CPU GPU USB WiFi iPhone
+10500 AI OK PC ID TV API GPS PDF VPN RAM SSD
+8800 NBA USA UK BBC CNN CEO ATM DIY VIP DNA UFO FAQ MBA IQ EQ
+6400 CTO KPI OKR PM PPT ASAP FYI UN EU NASA
+5700 GDP RMB USD CNY CCTV IPO ETF
+7000 SMS SIM NFC QR IP DNS URL HTTP HTTPS HTML CSS SQL JSON XML TCP LAN
+6200 ISP SDK UI UX IoT VR AR OS HDD HDMI
+5600 OLED LCD LED FPS RGB DVD CD
+5200 PNG JPG JPEG GIF SVG CSV ZIP APK LLM GPT
+4900 DJ KTV MVP FIFA NFL
+4600 BBQ KFC BMW BYD VW SUV EV IKEA DHL FedEx PhD IELTS TOEFL
+
+# Products, services, platforms and brands
+11000 Android Google DeepSeek Apple Huawei Xiaomi WeChat QQ Windows Microsoft
+9000 iPad iOS Mac MacBook AirPods Samsung Sony Tesla Intel NVIDIA OpenAI ChatGPT
+7800 WhatsApp Instagram Facebook Twitter TikTok YouTube Gmail Chrome Edge Safari
+7100 Amazon Netflix Spotify Zoom Discord Telegram GitHub Linux Java Python
+6800 OnePlus OPPO HONOR Lenovo ASUS Dell Nokia Qualcomm
+6100 Alibaba Tencent Baidu ByteDance Taobao Alipay Meituan Douyin Weibo Bilibili JD
+5700 Didi Ctrip Xiaohongshu Zhihu DingTalk
+5400 Firefox Ubuntu macOS iCloud iTunes iMac AirDrop Bluetooth
+5300 Docker Git TypeScript JavaScript Kotlin Swift MySQL
+5100 Excel PowerPoint Adobe Photoshop Canva Figma Notion
+4800 Gemini Claude Copilot Meta SpaceX PayPal eBay LinkedIn
+4600 Nintendo PlayStation Xbox Switch Steam Disney Marvel GoPro Canon Nikon
+4400 Panasonic IBM Oracle HP Redmi
+4300 Toyota Honda Ford Audi Mercedes Porsche Nissan
+4100 Nike Adidas Uniqlo Chanel Dior Gucci Rolex Starbucks Pepsi
+
+# Calendar, languages and regions
+5600 Monday Tuesday Wednesday Thursday Friday Saturday Sunday
+5400 January February March April May June July August September October November December
+5000 English Chinese Japanese Korean French German Spanish Russian Italian
+4800 Asia Europe Africa America Pacific
+6300 China Japan Korea India Singapore Australia Canada France Germany Russia Britain
+5200 England Italy Spain Brazil Thailand Malaysia Indonesia
+4700 Philippines Turkey Sweden Norway Finland
+4500 Denmark Netherlands Switzerland Austria
+4200 Dubai
+
+# Cities and places
+6500 Beijing Shanghai Shenzhen Guangzhou Chengdu Hangzhou Wuhan Nanjing Chongqing Tianjin
+5800 Suzhou Changsha Qingdao Xiamen Dalian Zhengzhou Harbin
+5200 Jinan Hefei Wuxi Kunming Fuzhou Shenyang
+5000 Zhuhai Haikou Sanya Hainan
+4700 Guangdong Jiangsu Zhejiang Shandong Sichuan
+6100 Taipei Taiwan Macau Tokyo Seoul Bangkok London Paris Berlin
+5000 Sydney Melbourne Toronto Vancouver Chicago Seattle Washington York
+4600 Manhattan California Moscow Rome Madrid
+4400 Amsterdam
+
+# Common given names and surnames
+4900 Jack Tom John James David Peter Michael Alex Alice Bob Mary Lucy Lily Anna Lisa
+4600 Tony Mike Eric Kevin Jason Andy Sam Daniel Robert
+4300 George Chris Steve Mark Harry
+4100 Adam Jim Jerry
+4800 Amy Linda Emma Julia Jane Grace Jenny Rose Kate Kelly Emily
+4200 Sophia
+4000 Smith Lee Wang Li Zhang Chen Liu

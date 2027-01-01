@@ -439,7 +439,7 @@ public final class JiugongService extends InputMethodService {
         expanded = engineMore = null;
         ranked = null;
         engineWords = primary = words = Associations.EMPTY;
-        matches = new PersonalWords.Matches();
+        matches.clear();
         pins = Collections.emptyList();
         loading = failed = false;
         if (keyboard != null) keyboard.clear();
@@ -720,6 +720,9 @@ public final class JiugongService extends InputMethodService {
         if (source.clipboard && history.indexOf(source.entry(index)) != index) {
             openPanel(true);
             return;
+        } else if (!source.clipboard && phrasesChanged) {
+            openPanel(false);
+            return;
         } else if (action == TextPanel.Action.SELECT) {
             commit(source.text(index));
             return;
@@ -749,7 +752,8 @@ public final class JiugongService extends InputMethodService {
         expanded = engineMore = null;
         ranked = null;
         engineWords = primary = words = Associations.EMPTY;
-        matches = new PersonalWords.Matches();
+        // Keep the previous container until the result callback clears and fills it.
+        // While loading, words and expanded are empty, so no old match can be selected.
         if (composition.isLiteral()) {
             engine.cancel();
             pins = Collections.emptyList();
@@ -782,7 +786,8 @@ public final class JiugongService extends InputMethodService {
 
     // Both worker callbacks and an immediate hide start from the untouched engine results.
     private void mergeCandidates() {
-        matches = failed ? new PersonalWords.Matches() : personal.match(composition, ordinaryText());
+        if (failed) matches.clear();
+        else matches = personal.match(composition, ordinaryText(), matches);
         String[] result = matches.prepend(engineWords);
         ExpandedCandidates ready = ExpandedCandidates.personalize(composition, engineWords, engineMore,
                 matches.exact, matches.abbreviated, matches.excluded);
@@ -792,16 +797,25 @@ public final class JiugongService extends InputMethodService {
     }
 
     private void rankCandidates() {
-        if (expanded != null) expanded = expanded.withPins(primary, pins);
-        String[] base = matches.visible(CandidatePins.rank(primary, expanded, pins));
+        // A bundled English pin must not suppress the decoder's folded correction.
+        List<String> enginePins = pins;
+        if (!pins.isEmpty()) {
+            enginePins = new ArrayList<>(pins);
+            enginePins.removeIf(word -> WordFrequency.isEnglish(word) && !matches.exact.contains(word));
+        }
+        if (expanded != null) expanded = expanded.withPins(primary, enginePins);
+        String[] base = matches.visible(CandidatePins.rank(primary, expanded, enginePins));
         boolean english = InputSettings.ENGLISH.read(settings);
-        if (english && !failed && englishIndex != null)
-            base = englishIndex.merge(composition, base, pins, matches);
+        EnglishIndex.Result hits = english && !failed && englishIndex != null
+                ? englishIndex.merge(composition, base, pins, matches) : null;
+        candidateBox.pairedEnglish = hits == null ? Collections.emptySet() : hits.pairedForms;
+        if (hits != null) base = hits.groups;
         ranked = useLearning() && !failed
                 ? new FrequencyRanking(frequency, composition, expanded, pins, base, matches.excluded,
                         InputSettings.limit(settings), InputSettings.THRESHOLD.read(settings), learning.previous(), english) : null;
         words = ranked == null ? base : ranked.folded();
         rankContext();
+        if (hits != null) words = hits.expand(words);
     }
 
     private void rankContext() {
@@ -870,7 +884,7 @@ public final class JiugongService extends InputMethodService {
         composition.clear();
         ranked = null;
         engineWords = primary = words = Associations.EMPTY;
-        matches = new PersonalWords.Matches();
+        matches.clear();
         pins = Collections.emptyList();
         loading = false;
         drawBar();
@@ -966,7 +980,8 @@ public final class JiugongService extends InputMethodService {
         int position = editor == null ? -1 : cursor(editor);
         if (editor != null && pendingDeleteFrom != null && position == pendingDeleteFrom) {
             dismissCalculation();
-            pendingDeleteFrom = position;
+            // At a collapsed document start, Backspace cannot have a delayed deletion.
+            if (position != 0) pendingDeleteFrom = position;
             return;
         }
         pendingDeleteFrom = null;
@@ -1057,7 +1072,7 @@ public final class JiugongService extends InputMethodService {
             deferred.clear();
             return false;
         }
-        if (confirmed && useLearning() && WordFrequency.isEnglish(text)
+        if (confirmed && useLearning() && WordFrequency.learnableEnglish(text)
                 && !personal.hiddenFor(WordFrequency.englishDigits(text)).contains(text)) {
             InputConnection editor = target();
             learning.committed(editor, cursor(editor), text, null, text, null, 6, true, false,
@@ -1604,7 +1619,8 @@ public final class JiugongService extends InputMethodService {
                     mergeCandidates();
                     drawBar();
                 } else if (pin) {
-                    if (WordFrequency.isEnglish(word) && !matches.exact.contains(word)) return;
+                    if (WordFrequency.isEnglish(word) && !matches.exact.contains(word)
+                            && !candidateBox.pairedEnglish.contains(word)) return;
                     pins = pinStore.toggle(composition.input(), word);
                     rankCandidates();
                     drawBar();

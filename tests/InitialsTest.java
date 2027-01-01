@@ -6,6 +6,39 @@ import java.util.*;
 
 /** Time lookup and folding separately, excluding Rime, disk access and painting. */
 public final class InitialsTest {
+    private static void repeatedMembership(Composition c, Associations index) {
+        c.clear();
+        c.push('6');
+        c.push('4');
+        String[] row = index.lookup("64");
+        String first = row[0], last = row[row.length - 1], other = index.lookup("65")[0];
+        if (!c.isInitialWord(first) || !c.isInitialWord(last) || c.isInitialWord(other)
+                || !c.separate() || c.isInitialWord(first) || !c.backspace() || !c.isInitialWord(first))
+            throw new AssertionError("initial membership across a break");
+        Composition copy = new Composition(c);
+        if (!c.backspace() || !c.push('5') || c.isInitialWord(first) || !c.isInitialWord(other)
+                || !copy.isInitialWord(first) || copy.isInitialWord(other))
+            throw new AssertionError("initial membership after replacing a digit");
+        c.clear();
+        if (c.isInitialWord(other)) throw new AssertionError("stale initials");
+        System.out.println("PASS 简拼判定区分手动分词、等长换键、查询副本和清空");
+
+        // Compare allocations on the same host, independent of scheduler and clock speed.
+        com.sun.management.ThreadMXBean bean = (com.sun.management.ThreadMXBean)
+                java.lang.management.ManagementFactory.getThreadMXBean();
+        long start = bean.getCurrentThreadAllocatedBytes();
+        for (int i = 0; i < 256; i++)
+            if (!Arrays.asList(index.lookup("64")).contains(last)) throw new AssertionError();
+        long parsed = bean.getCurrentThreadAllocatedBytes() - start;
+        start = bean.getCurrentThreadAllocatedBytes();
+        for (int i = 0; i < 256; i++)
+            if (!copy.isInitialWord(last)) throw new AssertionError();
+        long checked = bean.getCurrentThreadAllocatedBytes() - start;
+        System.out.println("Initial membership bytes=" + checked + " repeated lookup bytes=" + parsed);
+        if (checked >= parsed / 2) throw new AssertionError("repeated initial row allocation");
+        System.out.println("PASS 同码连续判定简拼的分配量低于逐词拆行的一半");
+    }
+
     public static void main(String[] args) throws IOException {
         Path root = Paths.get("build/out/assets");
         Path file = root.resolve("initials.tsv");
@@ -62,6 +95,7 @@ public final class InitialsTest {
         System.out.printf(Locale.ROOT, "Initials rows=%d load=%.3fms n=%d lookup median=%.3fus p95=%.3fus "
                 + "filter+merge median=%.3fus p95=%.3fus%n", codes.size(), loaded / 1e6, pos,
                 lookup[pos/2] / 1e3, lookup[pos*95/100] / 1e3, merged[pos/2] / 1e3, merged[pos*95/100] / 1e3);
-        System.out.println("InitialsTest passed=2");
+        repeatedMembership(c, index);
+        System.out.println("InitialsTest passed=4");
     }
 }

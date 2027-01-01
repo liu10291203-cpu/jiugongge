@@ -137,6 +137,15 @@ final class CalculationServiceChecks {
         check(showing("2+2=4"), "连删逐键重算");
         tap("退格");
         check(idle() && "2+".contentEquals(ime.text), "退到未完成算式恢复工具栏");
+        for (String text : new String[]{"2+2", "12/30"}) {
+            fresh();
+            ime.text.append(text);
+            ime.trailing = text.length();
+            tap("数字", "退格");
+            ime.trailing = 0;
+            ime.onUpdateSelection(0, 0, text.length(), text.length(), -1, -1);
+            check(idle() && text.contentEquals(ime.text), "文首退格后仅移光标不触发计算或日期 " + text);
+        }
         example();
         tap("+");
         ime.delayDelete = true;

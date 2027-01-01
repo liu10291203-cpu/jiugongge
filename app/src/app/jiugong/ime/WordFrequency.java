@@ -14,7 +14,8 @@ final class WordFrequency {
     private static final int FORMAT = 2;
     private static final int MAX_WRITE_ATTEMPTS = 3;
     private static final Pattern VALID = Pattern.compile("[一-鿿]{1,6}\\t[a-z]{1,6}( [a-z]{1,6}){0,5}");
-    private static final Pattern ENGLISH = Pattern.compile("[a-z]{2,32}");
+    private static final Pattern ENGLISH = Pattern.compile("[A-Za-z]{2,32}");
+    private static final Pattern LEARNABLE = Pattern.compile("[a-z]{2,32}");
     private static final Pattern HAN = Pattern.compile("[一-鿿]{1,6}");
     private static final Pattern CODE = Pattern.compile("[2-9]{1,36}");
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(task -> {
@@ -73,16 +74,18 @@ final class WordFrequency {
     int day() { return (int) (clock.getAsLong() / 86_400_000L); }
     static boolean han(String text) { return text != null && HAN.matcher(text).matches(); }
     static boolean isEnglish(String text) { return text != null && ENGLISH.matcher(text).matches(); }
+    static boolean learnableEnglish(String text) { return text != null && LEARNABLE.matcher(text).matches(); }
 
     static String englishDigits(String word) {
         StringBuilder code = new StringBuilder(word.length());
-        for (int index = 0; index < word.length(); index++) code.append(InitialFallback.keyOf(word.charAt(index)));
+        for (int index = 0; index < word.length(); index++)
+            code.append(InitialFallback.keyOf(Character.toLowerCase(word.charAt(index))));
         return code.toString();
     }
 
     static boolean valid(String key) {
         if (key == null) return false;
-        if (key.indexOf('\t') < 0) return isEnglish(key);
+        if (key.indexOf('\t') < 0) return learnableEnglish(key);
         if (!VALID.matcher(key).matches()) return false;
         int syllables = 1;
         for (int index = 0; index < key.length(); index++) if (key.charAt(index) == ' ') syllables++;

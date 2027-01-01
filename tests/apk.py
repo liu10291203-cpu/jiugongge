@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 
 src = Path("app/src/app/jiugong/ime")
-apk = Path("build/jiugong-ime-0.1.68-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.70-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -41,9 +41,9 @@ with tempfile.TemporaryDirectory(dir="build/tmp") as fixture:
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='69' versionName='0.1.68'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='71' versionName='0.1.70'" in badging, "包名和版本")
 check(all(apk.name in Path(name).read_text() for name in ('build/build.sh', 'build/package.py', 'build/README.md'))
-      and '（0.1.68 / 69）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
+      and '（0.1.70 / 71）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -227,7 +227,7 @@ check('new ScrollView(this)' in guide_source and 'setOnApplyWindowInsetsListener
       and not re.search(r'addView\(\w+, MATCH_PARENT, s.dp', guide_source)
       and 'row.setMinimumHeight' in guide_source, "引导页留系统内边距、可滚动，行高随文字增长")
 check(all(term in guide_source for term in ('打字更快','输入字母和数字','找标点和符号','改候选','移动光标',
-        '默认选数字','滑出选择带上下边界','转换整串','锁定一个字母','只删一个字符','输入右括号',
+        '默认选数字','按键附近也能横滑','高亮消失后松手','转换整串','锁定一个字母','只删一个字符','输入右括号',
         'Shift 状态不变','工具菜单','直输框按空格','移动光标、改变选区','只对当前编码生效')),
       "使用说明保留长按、滑选、退格条件及编码范围")
 help_copy, settings_pages = guide_source.split('private static final String VERSION', 1)
@@ -284,6 +284,7 @@ strip_binding = keyboard_source.split("private void highlight()", 1)[1].split("p
 check('boolean active = i == selection.selected();' in strip_binding
       and 'labels.substring(i, i + 1)' in strip_binding
       and 'new SelectionStrip(labels, view.getWidth(), bounds.centerX(),' in strip_binding
+      and 'getScaledTouchSlop(), bounds.bottom, s.dp(72), s.dp(5)' in strip_binding
       and strip_binding.index('highlight();') < strip_binding.index('view.getOverlay().add(overlay)')
       and 'if (selection.selected() != old) highlight();' in keyboard_source,
       "正式视图按选择带索引着色，初次展示与移动均刷新高亮")
@@ -298,6 +299,13 @@ check('if (!touching || !singleTouch || !v.isShown()) return true;' in keyboard_
       and all('closeStrip();' in keyboard_source.split(point,1)[1].split('}',1)[0]
               for point in ('if (!focused)', 'void stopTouch()', 'singleTouch = false;', 'choice = selection.finish(')),
       "失焦、隐藏、取消、多指、松手均清理选择带")
+touch = keyboard_source.split('boolean dispatchTouchEvent(MotionEvent event)', 1)[1].split('return handled;', 1)[0]
+cancel_strip = touch.split('if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN)', 1)[1].split('} else', 1)[0]
+check('String choice = null;' in touch and 'closeStrip();' in cancel_strip and 'choice =' not in cancel_strip
+      and 'listener.key(' not in cancel_strip and 'selection.finish(' not in cancel_strip
+      and 'else if (selection != null && action == MotionEvent.ACTION_UP)' in touch
+      and touch.count('selection.finish(') == 1 and touch.count('listener.key(choice)') == 1,
+      "系统取消无条件关闭选择带，只有松手取最终坐标并至多分派一次")
 check('if (c.empty() || c.isLiteral()) showPunctuation();' in keyboard_source
       and 'if (!barLiteral) candidateArrow(lower)' in keyboard_source
       and 'candidateBox.update(!c.empty() && !barLiteral' in keyboard_source
@@ -858,11 +866,12 @@ check('LinearLayout list = strip(top)' in associations_bar and '"联想/" + suff
       and 'lower.addView(candidates, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1))' in keyboard_source
       and 'candidateArrow(lower)' in keyboard_source and 'candidateArrow(top)' in keyboard_source,
       "候选栏无切换按钮，关联字横滚条占整行，普通栏伸展、两处展开箭头和引导切换保留")
-check('boolean canPin = !WordFrequency.isEnglish(word) || more != null && more.customExact.contains(word);' in keyboard_source
+check('boolean canPin = !WordFrequency.isEnglish(word) || candidateBox.pairedEnglish.contains(word)' in keyboard_source
       and 'if (canPin)' in keyboard_source
-      and 'if (WordFrequency.isEnglish(word) && !matches.exact.contains(word)) return;' in service_source
+      and 'if (WordFrequency.isEnglish(word) && !matches.exact.contains(word)' in service_source
+      and '&& !candidateBox.pairedEnglish.contains(word)) return;' in service_source
       and 'reading.isEmpty() ? ""' in frequency and 'data.delete(entry.key)' in guide_source,
-      "词库与学习英文仅可长按隐藏，管理行显示词和次数、不加空读音行，按原键删除")
+      "成对英文可按写法置顶，纯学习英文仍只能隐藏，管理行省略空读音并按原键删除")
 check('if (same && touching)' in bar and bar.index('pendingBar = () -> bar(') < bar.index('toolbar.removeAllViews()')
       and 'super.dispatchTouchEvent(event)' in keyboard_source and 'pendingBar.run()' in keyboard_source
       and 'if (!reuse)' in bar and 'reading.refill(reuse)' in keyboard_source
@@ -1293,9 +1302,20 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     table = z.read("assets/english.tsv")
     check(table == Path("engine/data/english.tsv").read_bytes(), "成品英文词表与源表逐字节相同")
     rows_en = table.decode("ascii").splitlines()
-    check(len(rows_en) >= 10000 and all(re.fullmatch(r"[a-z]{2,32}\t[1-9][0-9]*", row) for row in rows_en),
+    check(len(rows_en) >= 10000 and all(re.fullmatch(r"[a-zA-Z]{2,32}\t[1-9][0-9]*(?:\tnew)?", row) for row in rows_en),
           "英文表至少一万行，词形和正整数词频合法")
-    frequencies_en = {w: int(n) for w, n in (row.split("\t") for row in rows_en)}
+    frequencies_en = {w: int(n) for w, n, *_ in (row.split("\t") for row in rows_en)}
+    old_en = ''.join(f'{w.lower()}\t{n}\n' for w, n, *flag in (row.split("\t") for row in rows_en) if not flag)
+    check(hashlib.sha256(old_en.encode('ascii')).hexdigest() ==
+          'b71014b00c237c23cfad0ba866fafba3171b1b73144d88b348302815b34870af',
+          "剔除新增词后，原 10094 词的小写、权重及顺序逐字节不变")
+    forms = {word for line in Path('engine/provenance/english-case.txt').read_text().splitlines()
+             if line and not line.startswith('#') for word in line.split()[1:]}
+    check(200 <= len(forms) <= 700 and {w for w in frequencies_en if not w.islower()} == forms
+          and len({w.lower() for w in frequencies_en}) == len(rows_en)
+          and {'AMD', 'CPU', 'GPU', 'USB', 'AI', 'OK', 'WiFi', 'iPhone', 'Android', 'Google', 'DeepSeek',
+               'Monday', 'January', 'English', 'China', 'Beijing', 'Alice'} <= forms,
+          "大小写表与包内词形一致，每个小写键一组，覆盖缩写、品牌、日历、地名、人名")
     check(len(frequencies_en) == len(rows_en) and list(frequencies_en.values()) ==
           sorted(frequencies_en.values(), reverse=True) and {"hello", "milk", "test"} <= frequencies_en.keys(),
           "英文词条唯一、词频降序且含回放样词")
@@ -1319,7 +1339,7 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     check('arrow.setImageResource(R.drawable.direction)' in tool_body
           and all(hashlib.sha256(z.read('res/drawable/' + name + '.xml')).hexdigest() == digest
                   for name, digest in selection_icons.items()), "选择入口、方向盘和退格图标与 0.1.49 成品逐字节一致")
-    check("版本 0.1.68  ·  69".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.70  ·  71".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
     check(all(value.encode() in dex for value in ("算式自动计算", "auto_calculate", "计算/日期/", "计算/替换/", "计算/追加/")),
           "成品包含计算开关及日期、结果和等式动作")
     check(all(value.encode() in dex for value in ('帮助与关于', '满几次生效', 'learning_threshold', '恢复全部默认设置',

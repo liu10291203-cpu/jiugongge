@@ -84,6 +84,7 @@ final class FeedbackChecks {
         key.touch(MotionEvent.ACTION_UP);
         key.touch(MotionEvent.ACTION_DOWN);
         check(motor.calls == 2 && motor.last == initial, "相同振幅复用强档脉冲且抬手不补震");
+        check(key.context.lookups == 1, "连续按键复用震动服务句柄");
         check(amplitude.save(settings, "87") && !amplitude.save(settings, "0") && !amplitude.save(settings, "256")
                 && !amplitude.save(settings, "1.5") && amplitude.read(settings) == 87, "振幅只接收 1 至 255 的整数");
         key.touch(MotionEvent.ACTION_DOWN);

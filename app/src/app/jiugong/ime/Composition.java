@@ -48,6 +48,8 @@ final class Composition {
     private final TreeMap<Integer, Lock> later = new TreeMap<>();
     private final byte[] common;
     private final Associations initials;
+    private String initialKey;
+    private List<String> initialWords;
     private final Abbreviations abbreviations;
     private final InitialFallback initialFallback;
     private Map<String, String> generated = Collections.emptyMap();
@@ -629,8 +631,15 @@ final class Composition {
     boolean isInitialWord(String word) {
         if (word.length() < 2 || word.length() > digitCount) return false;
         String key = shortcutKey();
-        return key != null && (abbreviations.display(key, word) != null
-                || word.length() == digitCount && Arrays.asList(initials.lookup(key)).contains(word));
+        if (key == null) return false;
+        if (abbreviations.display(key, word) != null) return true;
+        if (word.length() != digitCount) return false;
+        // Ranking checks many words against the same bundled row. Keep one per composition.
+        if (!key.equals(initialKey)) {
+            initialWords = Arrays.asList(initials.lookup(key));
+            initialKey = key;
+        }
+        return initialWords.contains(word);
     }
 
     private void resetFallback() {
@@ -1105,6 +1114,8 @@ final class Composition {
     boolean empty() { return raw.length() == 0; }
 
     void clear() {
+        initialKey = null;
+        initialWords = null;
         segmented = false;
         state = State.PINYIN;
         literal.setLength(0);

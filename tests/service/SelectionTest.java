@@ -324,7 +324,7 @@ final class SelectionTest {
     }
 
     static SelectionStrip strip(String labels, int width, int center) {
-        return new SelectionStrip(labels, width, center, 60, 44, 46, center, 94, 8);
+        return new SelectionStrip(labels, width, center, 60, 44, 46, center, 8, 126, 72, 5);
     }
 
     private static void cancelOutside(String labels) {
@@ -334,18 +334,78 @@ final class SelectionTest {
         JiugongService.Mode mode = Keyboard.mode;
         boolean upper = Keyboard.uppercase, locked = Keyboard.locked;
         int queries = EngineWorker.queries;
-        for (int releaseY : new int[]{13, 60, 94}) {
+        for (int releaseY : new int[]{14 - 100, 126 + 100}) {
             SelectionStrip s = strip(labels, 360, 180);
             int x = s.edge(1) + 1;
             s.move(x, 32);
             check(s.selected() == 1, "取消前确已滑入第二格 " + labels + "/" + releaseY);
             String action = s.finish(x, releaseY);
             if (action != null) tap(action);
-            check(action == null && s.selected() == -1 && Keyboard.mode == mode && Keyboard.state == state
+            check(action == null && s.selected() == -1 && s.finish(180, 94) == null
+                    && Keyboard.mode == mode && Keyboard.state == state
                     && Keyboard.uppercase == upper && Keyboard.locked == locked && raw.equals(Keyboard.raw)
                     && display.equals(Keyboard.display) && Arrays.equals(shown, Keyboard.shown)
                     && host.contentEquals(ime.text) && EngineWorker.queries == queries,
                     "滑出后松手无动作，状态、顶部、候选和宿主保持 " + mode + "/" + state + "/" + releaseY);
+        }
+    }
+
+    private static void sliding(String labels) {
+        int mid = labels.length() / 2;
+        String prefix = mid == 1 ? "英文长按/" : "长按/";
+        SelectionStrip s = strip(labels, 360, 180);
+        int boundary = s.edge(mid + 1);
+        s.move(boundary + 8, 94);
+        check(s.selected() == mid + 1, "按键行向右一格 " + labels);
+        s.move(boundary - 4, 114);
+        check(s.selected() == mid + 1, "向左跨界 4dp 和向下 20dp 不跳格 " + labels);
+        s.move(boundary - 6, 74);
+        check(s.selected() == mid, "向左跨界 6dp 换格且向上 20dp 不取消 " + labels);
+        s.move(boundary + 4, 60);
+        check(s.selected() == mid, "反向防抖 " + labels);
+        s.move(boundary + 6, 32);
+        check(s.selected() == mid + 1, "反向跨界 6dp 换格 " + labels);
+        s.move(-30, 94);
+        check(s.selected() == 0, "按键行横滑多格，左端钳制 " + labels);
+        s.move(400, 13);
+        check(s.selected() == labels.length() - 1, "斜滑至带上方一像素，右端钳制 " + labels);
+        for (int y : new int[]{14 - 72, 126 + 72}) {
+            s.move(400, y);
+            check(s.selected() == labels.length() - 1, "容许范围含边界 " + labels + "/" + y);
+            s.move(400, y < 0 ? 14 - 100 : 126 + 100);
+            check(s.selected() == -1, "离开范围无高亮 " + labels + "/" + y);
+            s.move(0, 94);
+            check(s.selected() == 0, "滑回按键行恢复 " + labels + "/" + y);
+        }
+        check((prefix + labels.charAt(labels.length() - 1)).equals(s.finish(400, 114))
+                && s.finish(400, 114) == null, "松手重新落格，只产生一次动作 " + labels);
+    }
+
+    private static void edgeKey(String labels, int width, int center) {
+        SelectionStrip s = strip(labels, width, center);
+        int mid = labels.length() / 2;
+        String id = width + " " + labels;
+        check(s.left >= 0 && s.edge(labels.length()) <= width
+                && s.left == Math.max(0, Math.min(width - s.width, center - s.width / 2))
+                && s.finish(center, 94).endsWith(labels.substring(mid, mid + 1)), "边缘键默认 " + id);
+        s = strip(labels, width, center);
+        s.move(center + 8, 114);
+        check(s.selected() == mid && s.finish(center - 8, 32).endsWith(labels.substring(mid, mid + 1)),
+                "触摸容差内斜移仍选默认 " + id);
+        if (center < s.edge(mid) - 5 || center > s.edge(mid + 1) + 5) {
+            s = strip(labels, width, center);
+            s.move((s.edge(mid) + s.edge(mid + 1)) / 2f, 94);
+            s.move(center, 94);
+            check(s.selected() != mid, "横滑启动后经过起点仍按实际格映射 " + id);
+        }
+        // Derive the expected cells from drawn edges, even when a key lies under a different cell.
+        for (int i = 0; i < labels.length(); i++) {
+            float x = (s.edge(i) + s.edge(i + 1)) / 2f;
+            if (Math.abs(x - center) <= 8) x = center < x ? s.edge(i + 1) - 1 : s.edge(i) + 1;
+            s = strip(labels, width, center);
+            s.move(x, 94);
+            check(s.selected() == i && s.finish(x, 74).endsWith(labels.substring(i, i + 1)),
+                    "边缘按键横滑按实际格子命中 " + id + "/" + i);
         }
     }
 
@@ -361,19 +421,20 @@ final class SelectionTest {
                     && s.top == 14 && s.left * 2 + s.width == 360
                     && (prefix + expected[i].charAt(s.selected())).equals(s.finish(180, 94)),
                     "逐字顺序、居中、默认高亮和原地松手 " + expected[i]);
+            sliding(labels);
+            s = strip(labels, 360, 180);
             s.move(s.edge(0) + 1, 94);
             check(s.selected() == 0, "原键横滑按横坐标落格 " + labels);
             for (int j = 0; j < labels.length(); ++j) {
-                s.move(s.edge(j), s.top);
-                check(s.selected() == j && (prefix + expected[i].charAt(j)).equals(
-                        s.finish(s.edge(j + 1) - 0.1f, 59)), "向右滑过边界第 " + j + " 格 " + labels);
+                s.move(s.edge(j) + 6, s.top);
+                check(s.selected() == j, "向右滑过边界第 " + j + " 格 " + labels);
             }
             for (int j = labels.length() - 1; j >= 0; --j) {
                 s.move((s.edge(j) + s.edge(j+1)) / 2f, 32);
                 check(s.selected() == j, "向左滑回第 " + j + " 格 " + labels);
             }
-            check(s.finish(180, 13) == null && s.selected() == -1 && s.finish(180, 60) == null,
-                    "滑出上下边界不产生动作 " + labels);
+            check(s.finish(180, 60).equals(prefix + labels.charAt(labels.length() / 2)),
+                    "选择带下沿仍可选择 " + labels);
         }
         check(strip(expected[5], 360, 180).width / 9 < strip(expected[3], 360, 180).width / 7,
                 "九格自适应收窄");
@@ -383,17 +444,17 @@ final class SelectionTest {
             EnglishGrid e = new EnglishGrid(1);
             p.setWidth(width - 2 * pad);
             e.setWidth(width - 2 * pad);
-            for (int n : new int[]{2, 9, 0, 1}) {
-                int col = n >= 2 ? (n-1) % 3 + 1 : n * 9;
-                int center = pad + Math.round(n >= 2 ? (p.left(col, false) + p.right(col, false)) / 2
-                        : (e.left(0, col) + e.right(0, col)) / 2);
-                String labels = n >= 2 ? SelectionStrip.nine((char)('0' + n))
-                        : SelectionStrip.english(EnglishGrid.letter(0, col, false), EnglishGrid.hold(0, col));
-                SelectionStrip s = strip(labels, width, center);
-                check(s.left >= 0 && s.edge(labels.length()) <= width
-                        && s.left == Math.max(0, Math.min(width - s.width, center - s.width / 2))
-                        && s.finish(center, 94).endsWith(labels.substring(labels.length()/2,labels.length()/2+1)),
-                        "边缘键不出界且原地松手仍选中间 " + width + " " + labels);
+            for (int n : new int[]{2, 3, 4, 7, 9}) {
+                int col = (n-1) % 3 + 1;
+                int center = pad + Math.round((p.left(col, false) + p.right(col, false)) / 2);
+                edgeKey(SelectionStrip.nine((char)('0' + n)), width, center);
+            }
+            for (int row = 0; row <= 1; row++) {
+                for (int col : new int[]{0, EnglishGrid.letterCount(row) - 1}) {
+                    int center = pad + Math.round((e.left(row, col) + e.right(row, col)) / 2);
+                    String key = EnglishGrid.letter(row, col, false);
+                    edgeKey(SelectionStrip.english(key, EnglishGrid.hold(row, col)), width, center);
+                }
             }
         }
 

@@ -201,6 +201,13 @@ final class PersonalWords {
         final Map<String, String> readings = new HashMap<>();
         Set<String> excluded = Collections.emptySet();
 
+        void clear() {
+            exact.clear();
+            abbreviated.clear();
+            readings.clear();
+            excluded = Collections.emptySet();
+        }
+
         String[] prepend(String[] engine) {
             if (exact.isEmpty()) return engine;
             Set<String> ordered = new LinkedHashSet<>(exact);
@@ -228,7 +235,12 @@ final class PersonalWords {
     }
 
     Matches match(Composition c, boolean ordinary) {
-        Matches result = new Matches();
+        return match(c, ordinary, null);
+    }
+
+    Matches match(Composition c, boolean ordinary, Matches reuse) {
+        Matches result = reuse == null ? new Matches() : reuse;
+        result.clear();
         if (c.empty() || c.isLiteral()) return result;
         String code = c.input();
         result.excluded = hiddenFor(code);

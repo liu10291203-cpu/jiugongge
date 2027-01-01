@@ -8,10 +8,27 @@ down	16075
 position	15408
 resources	12749
 categories	12529
+AMD	12000	new
+CPU	12000	new
+GPU	12000	new
+USB	12000	new
+WiFi	12000	new
+iPhone	12000	new
 video	11411
 domain	11368
 life	11019
+DeepSeek	11000	new
+Huawei	11000	new
+Xiaomi	11000	new
+WeChat	11000	new
+QQ	11000	new
 to	10602
+API	10500	new
+GPS	10500	new
+PDF	10500	new
+VPN	10500	new
+RAM	10500	new
+SSD	10500	new
 entertainment	10289
 service	10238
 light	10226
@@ -19,8 +36,33 @@ business	10137
 in	9620
 left	9442
 common	9244
+iPad	9000	new
+iOS	9000	new
+Mac	9000	new
+MacBook	9000	new
+AirPods	9000	new
+Samsung	9000	new
+Tesla	9000	new
+Intel	9000	new
+NVIDIA	9000	new
+OpenAI	9000	new
+ChatGPT	9000	new
 countries	8816
 back	8816
+NBA	8800	new
+USA	8800	new
+BBC	8800	new
+CNN	8800	new
+CEO	8800	new
+ATM	8800	new
+DIY	8800	new
+VIP	8800	new
+DNA	8800	new
+UFO	8800	new
+FAQ	8800	new
+MBA	8800	new
+IQ	8800	new
+EQ	8800	new
 experience	8751
 is	8729
 world	8567
@@ -28,24 +70,129 @@ default	8461
 code	8242
 homepage	8120
 status	8010
+WhatsApp	7800	new
+Instagram	7800	new
+Facebook	7800	new
+TikTok	7800	new
+YouTube	7800	new
+Gmail	7800	new
+Safari	7800	new
 you	7735
 media	7268
+Netflix	7100	new
+Spotify	7100	new
+Discord	7100	new
+Telegram	7100	new
+GitHub	7100	new
+Java	7100	new
+Python	7100	new
 understanding	7010
+SMS	7000	new
+SIM	7000	new
+NFC	7000	new
+QR	7000	new
+IP	7000	new
+DNS	7000	new
+URL	7000	new
+HTTP	7000	new
+HTTPS	7000	new
+CSS	7000	new
+SQL	7000	new
+XML	7000	new
+TCP	7000	new
+LAN	7000	new
 questions	6871
+OnePlus	6800	new
+OPPO	6800	new
+Lenovo	6800	new
+ASUS	6800	new
+Nokia	6800	new
+Qualcomm	6800	new
 data	6795
+Shenzhen	6500	new
+Guangzhou	6500	new
+Chengdu	6500	new
+Hangzhou	6500	new
+Wuhan	6500	new
+Nanjing	6500	new
+Chongqing	6500	new
+Tianjin	6500	new
 disambiguation	6432
 himself	6408
+CTO	6400	new
+KPI	6400	new
+OKR	6400	new
+PPT	6400	new
+ASAP	6400	new
+FYI	6400	new
+UN	6400	new
+EU	6400	new
+France	6300	new
+Germany	6300	new
+Britain	6300	new
 it	6282
 events	6227
+ISP	6200	new
+SDK	6200	new
+UI	6200	new
+UX	6200	new
+IoT	6200	new
+VR	6200	new
+AR	6200	new
+OS	6200	new
+HDD	6200	new
+HDMI	6200	new
 white	6165
 for	6104
+Alibaba	6100	new
+Tencent	6100	new
+Baidu	6100	new
+ByteDance	6100	new
+Taobao	6100	new
+Alipay	6100	new
+Meituan	6100	new
+Douyin	6100	new
+Weibo	6100	new
+Bilibili	6100	new
+JD	6100	new
+Taipei	6100	new
+Taiwan	6100	new
+Macau	6100	new
+Tokyo	6100	new
+Seoul	6100	new
+Bangkok	6100	new
 security	6013
 show	6006
 close	5939
+Suzhou	5800	new
+Changsha	5800	new
+Qingdao	5800	new
+Xiamen	5800	new
+Dalian	5800	new
+Zhengzhou	5800	new
+Harbin	5800	new
 details	5728
 equipment	5728
+GDP	5700	new
+RMB	5700	new
+USD	5700	new
+CNY	5700	new
+CCTV	5700	new
+IPO	5700	new
+ETF	5700	new
+Didi	5700	new
+Ctrip	5700	new
+Xiaohongshu	5700	new
+Zhihu	5700	new
+DingTalk	5700	new
 master	5622
 on	5601
+OLED	5600	new
+LCD	5600	new
+FPS	5600	new
+RGB	5600	new
+DVD	5600	new
+CD	5600	new
 only	5573
 are	5559
 black	5552
@@ -54,27 +201,150 @@ site	5532
 content	5511
 system	5422
 as	5402
+Ubuntu	5400	new
+macOS	5400	new
+iCloud	5400	new
+iTunes	5400	new
+iMac	5400	new
+AirDrop	5400	new
+Bluetooth	5400	new
 city	5335
+Docker	5300	new
+Git	5300	new
+TypeScript	5300	new
+Kotlin	5300	new
+Swift	5300	new
+MySQL	5300	new
 community	5289
+PNG	5200	new
+JPG	5200	new
+JPEG	5200	new
+GIF	5200	new
+SVG	5200	new
+CSV	5200	new
+APK	5200	new
+LLM	5200	new
+GPT	5200	new
+England	5200	new
+Indonesia	5200	new
+Jinan	5200	new
+Hefei	5200	new
+Wuxi	5200	new
+Kunming	5200	new
+Fuzhou	5200	new
+Shenyang	5200	new
 right	5165
+Excel	5100	new
+PowerPoint	5100	new
+Photoshop	5100	new
+Canva	5100	new
+Figma	5100	new
+Notion	5100	new
 action	5076
 applications	5013
+Russian	5000	new
+Italian	5000	new
+Zhuhai	5000	new
+Haikou	5000	new
+Sanya	5000	new
+Hainan	5000	new
+Sydney	5000	new
+Melbourne	5000	new
+Toronto	5000	new
+Vancouver	5000	new
+Chicago	5000	new
+Washington	5000	new
 be	4969
 open	4957
 standard	4926
+DJ	4900	new
+KTV	4900	new
+MVP	4900	new
+FIFA	4900	new
+NFL	4900	new
+Tom	4900	new
+Michael	4900	new
+Alice	4900	new
+Bob	4900	new
+Lucy	4900	new
+Anna	4900	new
+Lisa	4900	new
 support	4871
-javascript	4853
+JavaScript	4853
 small	4841
 at	4805
+Gemini	4800	new
+Claude	4800	new
+Copilot	4800	new
+Meta	4800	new
+SpaceX	4800	new
+PayPal	4800	new
+eBay	4800	new
+LinkedIn	4800	new
+Africa	4800	new
+Pacific	4800	new
+Amy	4800	new
+Linda	4800	new
+Emma	4800	new
+Julia	4800	new
+Jane	4800	new
+Grace	4800	new
+Jenny	4800	new
+Kate	4800	new
+Kelly	4800	new
+Emily	4800	new
 just	4769
+Philippines	4700	new
+Norway	4700	new
+Finland	4700	new
+Guangdong	4700	new
+Jiangsu	4700	new
+Zhejiang	4700	new
+Shandong	4700	new
+Sichuan	4700	new
 available	4629
+BBQ	4600	new
+KFC	4600	new
+BMW	4600	new
+BYD	4600	new
+VW	4600	new
+SUV	4600	new
+EV	4600	new
+IKEA	4600	new
+DHL	4600	new
+FedEx	4600	new
+PhD	4600	new
+IELTS	4600	new
+TOEFL	4600	new
+Nintendo	4600	new
+PlayStation	4600	new
+Disney	4600	new
+Marvel	4600	new
+GoPro	4600	new
+Nikon	4600	new
+Manhattan	4600	new
+Moscow	4600	new
+Madrid	4600	new
+Jason	4600	new
+Sam	4600	new
+Daniel	4600	new
+Robert	4600	new
 banner	4560
 books	4543
 transparent	4537
+Denmark	4500	new
+Netherlands	4500	new
+Austria	4500	new
 administration	4470
 campaign	4442
 like	4409
 or	4409
+Panasonic	4400	new
+IBM	4400	new
+Oracle	4400	new
+HP	4400	new
+Redmi	4400	new
+Amsterdam	4400	new
 started	4376
 by	4376
 conditions	4360
@@ -82,15 +352,42 @@ free	4360
 okay	4349
 place	4327
 remove	4317
+Toyota	4300	new
+Honda	4300	new
+Audi	4300	new
+Mercedes	4300	new
+Porsche	4300	new
+Nissan	4300	new
+George	4300	new
+Chris	4300	new
 highlight	4279
 message	4279
 features	4200
 we	4200
+Dubai	4200	new
+Sophia	4200	new
 work	4153
 configuration	4132
 music	4127
 information	4122
+Nike	4100	new
+Adidas	4100	new
+Uniqlo	4100	new
+Chanel	4100	new
+Dior	4100	new
+Gucci	4100	new
+Rolex	4100	new
+Starbucks	4100	new
+Pepsi	4100	new
+Jim	4100	new
+Jerry	4100	new
 scroll	4056
+Lee	4000	new
+Wang	4000	new
+Li	4000	new
+Zhang	4000	new
+Chen	4000	new
+Liu	4000	new
 welcome	3971
 an	3951
 text	3947
@@ -220,7 +517,7 @@ were	2526
 style	2501
 objects	2482
 days	2479
-may	2470
+May	2470
 been	2470
 characters	2467
 death	2467
@@ -270,9 +567,9 @@ dear	2219
 about	2210
 done	2194
 horizontal	2191
-mark	2188
+Mark	2188
 registration	2183
-switch	2178
+Switch	2178
 two	2172
 infrastructure	2167
 network	2143
@@ -324,7 +621,7 @@ privacy	1961
 social	1951
 times	1947
 next	1944
-ok	1942
+OK	1942
 pretty	1934
 large	1932
 active	1922
@@ -863,7 +1160,7 @@ ice	1026
 generally	1024
 human	1024
 suddenly	1023
-chrome	1022
+Chrome	1022
 egg	1020
 laws	1019
 tracking	1019
@@ -1028,7 +1325,7 @@ period	900
 room	899
 showed	899
 slowly	899
-zip	898
+ZIP	898
 grandparent	898
 month	896
 understood	896
@@ -1118,8 +1415,8 @@ puts	852
 toggle	851
 jump	850
 negative	849
-switzerland	849
-uk	847
+Switzerland	849
+UK	847
 very	847
 baby	847
 lives	845
@@ -1127,17 +1424,17 @@ village	845
 places	845
 putting	845
 thus	845
-tv	844
+TV	844
 class	844
 formation	843
 dark	843
-pc	842
+PC	842
 programs	841
 device	840
 layer	839
 card	839
 improve	838
-pm	837
+PM	837
 analysis	837
 entry	836
 file	834
@@ -1244,7 +1541,7 @@ yo	784
 species	784
 experimental	784
 hearing	784
-id	783
+ID	783
 receive	783
 turn	782
 upper	781
@@ -1269,7 +1566,7 @@ customer	774
 every	774
 reputation	773
 section	773
-ai	772
+AI	772
 brings	772
 causes	772
 fell	772
@@ -1277,7 +1574,7 @@ referrer	771
 speculation	771
 during	771
 passenger	770
-rose	770
+Rose	770
 trust	770
 brought	769
 leader	769
@@ -1497,7 +1794,7 @@ expansion	685
 studies	685
 interactive	685
 ground	684
-john	684
+John	684
 promise	684
 publications	683
 sat	683
@@ -1555,7 +1852,7 @@ champion	667
 cover	666
 concentration	665
 provide	665
-apple	665
+Apple	665
 loses	665
 motion	665
 philosophy	665
@@ -1726,7 +2023,7 @@ offered	627
 raise	627
 royal	627
 volunteer	627
-monday	627
+Monday	627
 wolf	627
 closed	627
 district	626
@@ -1740,7 +2037,7 @@ song	623
 annotation	623
 journalist	622
 topics	622
-tuesday	621
+Tuesday	621
 whole	621
 winning	620
 critical	620
@@ -1749,14 +2046,14 @@ politician	620
 arrive	620
 mountains	619
 particularly	619
-wednesday	619
+Wednesday	619
 kind	619
 stock	619
 drives	618
 father	618
 fundamental	617
 rows	617
-thursday	617
+Thursday	617
 wives	616
 capital	616
 drove	616
@@ -1765,7 +2062,7 @@ purposes	615
 tool	615
 faith	614
 prince	614
-friday	614
+Friday	614
 knives	614
 claim	614
 font	613
@@ -1776,7 +2073,7 @@ heart	612
 princess	612
 mail	611
 requires	611
-saturday	611
+Saturday	611
 driving	611
 empty	611
 enemy	611
@@ -1789,7 +2086,7 @@ election	610
 star	610
 boss	609
 shelves	609
-sunday	609
+Sunday	609
 escape	609
 connect	609
 maps	609
@@ -1800,7 +2097,7 @@ scope	607
 chosen	606
 core	606
 eats	606
-january	606
+January	606
 selection	605
 expert	605
 inspiration	605
@@ -1810,7 +2107,7 @@ rain	604
 justification	604
 ate	604
 church	604
-february	604
+February	604
 teeth	604
 flow	603
 introduced	602
@@ -1824,7 +2121,7 @@ transmission	600
 album	600
 examination	600
 feet	600
-march	599
+March	599
 academic	599
 span	599
 decades	598
@@ -1834,7 +2131,7 @@ eating	598
 reader	598
 reason	598
 involve	596
-april	596
+April	596
 mice	595
 blood	595
 listener	595
@@ -1853,7 +2150,7 @@ arts	593
 beginner	593
 major	593
 geese	593
-june	593
+June	593
 caught	593
 cause	592
 explanation	591
@@ -1867,8 +2164,8 @@ real	590
 catching	590
 heroes	589
 iframe	588
-july	588
-canon	587
+July	588
+Canon	587
 recognise	587
 wiki	587
 release	587
@@ -1878,14 +2175,14 @@ heat	587
 police	586
 sell	585
 union	585
-august	585
+August	585
 potatoes	585
 step	584
 mum	584
 models	584
 sells	584
 accident	584
-september	584
+September	584
 tomatoes	584
 trip	584
 dimensions	584
@@ -1893,7 +2190,7 @@ valid	584
 solve	583
 husbands	583
 mommy	583
-october	583
+October	583
 stone	583
 lake	582
 methods	582
@@ -1901,13 +2198,13 @@ selling	582
 daddy	582
 weak	582
 halves	582
-november	582
+November	582
 document	582
 offers	582
 relations	582
 toddler	582
 analyses	582
-december	581
+December	581
 chooses	580
 considered	580
 pet	580
@@ -1972,7 +2269,7 @@ reproduction	568
 slow	568
 changes	567
 fight	567
-edge	566
+Edge	566
 autumn	566
 browse	566
 therefore	566
@@ -2078,7 +2375,7 @@ forget	545
 lightning	545
 combination	545
 perform	544
-zoom	544
+Zoom	544
 corresponding	544
 toolbar	544
 conversation	544
@@ -2111,7 +2408,7 @@ doubt	538
 discovery	538
 elected	538
 forgetting	538
-russia	538
+Russia	538
 init	538
 async	538
 eliminated	538
@@ -2127,7 +2424,7 @@ pepper	536
 extent	536
 learns	536
 finance	536
-jack	535
+Jack	535
 resistance	535
 shipping	535
 learned	535
@@ -2193,7 +2490,7 @@ arrangement	525
 occasionally	525
 theory	525
 cotton	525
-james	525
+James	525
 benefits	525
 lots	524
 weapons	524
@@ -2283,7 +2580,7 @@ weeks	513
 buildings	513
 corn	513
 draws	512
-ford	512
+Ford	512
 pancake	512
 purpose	512
 earn	511
@@ -2361,14 +2658,14 @@ typically	499
 cucumber	499
 texts	498
 beef	498
-english	497
+English	497
 adjust	497
 shuts	497
 stars	497
 vegetable	496
 vision	496
 pull	496
-chinese	496
+Chinese	496
 pork	496
 salad	496
 terminology	496
@@ -2378,7 +2675,7 @@ confirm	496
 little	495
 shutting	495
 verification	494
-french	494
+French	494
 ham	494
 idea	494
 beat	494
@@ -2387,7 +2684,7 @@ adopt	494
 sausage	494
 thing	494
 bacon	494
-german	494
+German	494
 beats	493
 huge	493
 advance	493
@@ -2397,7 +2694,7 @@ spot	493
 beaten	493
 beauty	493
 meat	493
-spanish	493
+Spanish	493
 multi	493
 fund	493
 websites	493
@@ -2407,7 +2704,7 @@ burn	492
 difficulties	492
 president	492
 themes	491
-japanese	491
+Japanese	491
 seafood	491
 href	491
 networks	491
@@ -2415,28 +2712,28 @@ opening	491
 banana	491
 advise	491
 cell	490
-korean	490
+Korean	490
 pasta	490
 initially	490
 pear	490
 registered	490
 although	490
 keys	490
-china	489
+China	489
 garlic	489
 token	489
 affect	489
 tick	488
 anchor	488
 controversial	488
-led	488
+LED	488
 technique	488
 exploration	488
 entirely	488
 lemon	487
 solid	487
 ginger	487
-japan	487
+Japan	487
 afford	487
 capabilities	487
 loss	486
@@ -2444,7 +2741,7 @@ lime	486
 ordered	486
 fuel	486
 memorial	485
-korea	485
+Korea	485
 frequently	485
 grape	485
 loaded	485
@@ -2452,7 +2749,7 @@ recognition	485
 aim	485
 cherry	485
 ships	485
-america	485
+America	485
 candy	484
 lets	484
 messages	484
@@ -2464,7 +2761,7 @@ staff	483
 strawberry	483
 predecessor	483
 letting	482
-canada	482
+Canada	482
 vanilla	482
 blueberry	482
 existence	481
@@ -2472,7 +2769,7 @@ tried	481
 aged	481
 analyze	480
 string	480
-australia	480
+Australia	480
 calls	480
 peach	480
 grey	480
@@ -2483,7 +2780,7 @@ fully	480
 plum	480
 announce	479
 demonstration	479
-india	479
+India	479
 costing	479
 ease	479
 facts	479
@@ -2492,21 +2789,21 @@ somewhat	479
 whether	478
 aims	478
 apologize	478
-europe	478
+Europe	478
 watermelon	478
 income	478
 defined	478
 victoria	478
 coconut	477
 cream	477
-london	477
+London	477
 aids	477
 supply	476
 telephone	476
 publication	476
 pineapple	476
 meant	476
-paris	476
+Paris	476
 yogurt	476
 admin	476
 approve	476
@@ -2518,7 +2815,7 @@ itemscope	475
 grid	475
 orders	475
 avocado	475
-berlin	475
+Berlin	475
 egypt	475
 jam	475
 argue	475
@@ -2535,7 +2832,7 @@ rides	473
 specialized	472
 wars	472
 advantage	472
-beijing	472
+Beijing	472
 contract	472
 lady	471
 mainstream	471
@@ -2546,12 +2843,12 @@ rode	470
 assume	469
 cars	469
 beer	469
-shanghai	469
+Shanghai	469
 ridden	469
 visitors	469
 uniform	469
 alcohol	469
-york	468
+York	468
 island	468
 riding	468
 dessert	467
@@ -2560,7 +2857,7 @@ hell	467
 progressive	467
 attempt	467
 blogs	467
-california	467
+California	467
 popularity	466
 soda	466
 tall	466
@@ -2568,7 +2865,7 @@ sidebar	466
 whom	466
 flies	465
 providing	465
-brazil	465
+Brazil	465
 attract	465
 employment	465
 noted	465
@@ -2578,7 +2875,7 @@ united	465
 collaboration	465
 democracy	465
 award	464
-amazon	463
+Amazon	463
 flown	463
 bottle	463
 hall	463
@@ -2706,10 +3003,10 @@ bite	448
 downloads	448
 fought	448
 nearly	448
-smith	448
+Smith	448
 breathe	447
 manual	447
-eric	447
+Eric	447
 flavor	447
 honest	447
 multimedia	447
@@ -2722,7 +3019,7 @@ guid	446
 official	446
 cafe	446
 factors	446
-peter	446
+Peter	446
 seeks	446
 suspected	445
 bell	445
@@ -2759,7 +3056,7 @@ shook	441
 cent	441
 prior	440
 import	440
-microsoft	440
+Microsoft	440
 shaken	440
 apartment	440
 affairs	440
@@ -2771,7 +3068,7 @@ gradually	439
 furniture	439
 regard	439
 criticized	439
-html	439
+HTML	439
 roman	439
 discussed	438
 hides	438
@@ -2845,7 +3142,7 @@ hills	431
 terrible	430
 literally	430
 combined	430
-nasa	430
+NASA	430
 package	430
 sang	430
 teams	429
@@ -3004,7 +3301,7 @@ successes	414
 resizable	414
 studied	414
 woken	414
-mary	414
+Mary	414
 updates	414
 beach	414
 labor	414
@@ -3047,7 +3344,7 @@ deny	410
 loader	410
 prop	410
 quiet	410
-malaysia	410
+Malaysia	410
 kingdom	410
 blowing	410
 provision	410
@@ -3071,7 +3368,7 @@ encouraged	408
 steals	408
 surviv	408
 amounts	408
-andy	408
+Andy	408
 maintain	408
 cloud	408
 could	407
@@ -3160,7 +3457,7 @@ supplies	400
 courage	399
 component	399
 forgives	399
-rome	399
+Rome	399
 advertises	399
 developing	399
 planet	399
@@ -3275,7 +3572,7 @@ airplane	390
 deliberately	390
 lie	389
 mechanism	389
-adam	389
+Adam	389
 apparent	389
 gross	389
 estate	389
@@ -3287,7 +3584,7 @@ applied	388
 remote	388
 taxi	388
 friendship	388
-json	388
+JSON	388
 acquire	388
 offensive	388
 boat	388
@@ -3315,7 +3612,7 @@ signal	386
 sponsored	386
 motorbike	386
 refer	386
-asia	386
+Asia	386
 formal	385
 acquisition	385
 artistic	385
@@ -3366,7 +3663,7 @@ improved	381
 papers	381
 processes	381
 tears	381
-mike	381
+Mike	381
 bitter	381
 mild	381
 spaces	381
@@ -3481,7 +3778,7 @@ evolved	370
 careless	370
 drawer	370
 mastered	370
-google	370
+Google	370
 lent	370
 cabinet	370
 whose	370
@@ -3508,7 +3805,7 @@ evolution	368
 israel	368
 shoots	368
 blanket	368
-linux	368
+Linux	368
 golf	368
 jones	368
 towel	368
@@ -3541,7 +3838,7 @@ ensure	366
 rang	366
 whoever	366
 creation	366
-david	366
+David	366
 matters	366
 oven	365
 highlighted	365
@@ -3553,7 +3850,7 @@ scholarship	365
 wherever	364
 clock	364
 horse	364
-dell	364
+Dell	364
 musical	364
 quantity	364
 scrolled	364
@@ -3591,7 +3888,7 @@ visibility	362
 audiences	362
 doubles	362
 paths	361
-xbox	361
+Xbox	361
 concept	361
 fitting	361
 installation	361
@@ -3632,7 +3929,7 @@ setup	358
 regions	358
 archives	358
 pleased	358
-italy	358
+Italy	358
 piano	358
 freezing	358
 researched	358
@@ -3694,7 +3991,7 @@ strongly	354
 subscribed	354
 collected	354
 struck	354
-alex	353
+Alex	353
 clubs	353
 county	353
 striking	353
@@ -3720,7 +4017,7 @@ traveled	352
 looked	352
 quitting	352
 saws	352
-tony	352
+Tony	352
 totals	352
 weights	352
 emergency	352
@@ -3747,7 +4044,7 @@ difference	350
 labels	350
 queue	350
 risky	350
-turkey	350
+Turkey	350
 besides	350
 energies	349
 certificate	349
@@ -3814,7 +4111,7 @@ footer	344
 handling	344
 kings	344
 waits	344
-windows	344
+Windows	344
 attributes	344
 comfortable	344
 marked	344
@@ -3897,7 +4194,7 @@ lawrence	338
 establishment	338
 claimed	338
 especial	338
-spain	338
+Spain	338
 surprise	338
 translations	338
 elaborate	338
@@ -3930,7 +4227,7 @@ threaten	336
 gifts	336
 handed	336
 mozilla	335
-steve	335
+Steve	335
 behaviors	335
 forums	335
 labs	335
@@ -3986,7 +4283,7 @@ unfortunately	332
 dads	332
 debates	332
 listens	332
-sony	331
+Sony	331
 provinces	331
 guys	331
 measurement	331
@@ -4263,7 +4560,7 @@ tours	313
 southwest	313
 bags	313
 proposal	313
-sweden	313
+Sweden	313
 stayed	313
 asian	313
 grandmothers	313
@@ -4271,7 +4568,7 @@ persistent	313
 gyms	312
 targeting	312
 commit	312
-adobe	312
+Adobe	312
 fixes	312
 grandfathers	312
 phoning	312
@@ -4309,7 +4606,7 @@ misses	310
 trained	310
 resort	310
 substantially	310
-kevin	310
+Kevin	310
 conserve	310
 waited	310
 anybody	310
@@ -4355,7 +4652,7 @@ colonization	307
 convey	307
 fired	307
 completing	307
-harry	307
+Harry	307
 stations	306
 towns	306
 worries	306
@@ -4515,7 +4812,7 @@ receives	298
 requests	298
 scarf	298
 suggestion	297
-twitter	297
+Twitter	297
 emphasize	297
 phenomena	297
 ruled	297
@@ -4765,7 +5062,7 @@ pressing	284
 repeated	284
 wished	284
 atlantic	284
-singapore	284
+Singapore	284
 injure	284
 searching	284
 rapid	284
@@ -4867,7 +5164,7 @@ streamed	280
 arming	280
 hospitals	280
 speeches	280
-thailand	280
+Thailand	280
 prisoners	280
 champions	280
 compromise	280
@@ -6175,7 +6472,7 @@ celebrates	232
 insufficient	232
 candle	231
 analyzed	231
-android	231
+Android	231
 disagreeing	231
 safer	231
 stylesheet	231
@@ -6335,7 +6632,7 @@ balcony	226
 banned	226
 calmest	226
 sweeter	226
-firefox	226
+Firefox	226
 ceiling	226
 animated	226
 casually	226
@@ -6620,7 +6917,7 @@ gentlest	219
 hesitate	219
 formulas	219
 creek	219
-honor	218
+HONOR	218
 attendance	218
 glacier	218
 assisting	218
@@ -6692,7 +6989,7 @@ flatter	216
 heaviest	216
 sunrise	216
 complained	216
-steam	216
+Steam	216
 venture	216
 sunset	216
 baking	216
@@ -7910,7 +8207,7 @@ grain	188
 patrol	188
 ivy	188
 prohibit	188
-lily	188
+Lily	188
 commits	188
 maple	188
 resist	188
@@ -8533,7 +8830,7 @@ utilizes	175
 porters	175
 cavalry	175
 dealers	175
-seattle	175
+Seattle	175
 traders	175
 accumulates	175
 astronauts	175

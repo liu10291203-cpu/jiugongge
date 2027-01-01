@@ -890,6 +890,23 @@ public final class ServiceTest {
                 "常用语上屏保持打开且不触发联想");
         tap("常用语");
         check(Keyboard.panel == null && "ab".contentEquals(ime.text), "再点常用语返回不提交");
+        tap("常用语");
+        TextPanel beforeEdit = Keyboard.panel;
+        phrases.edit(0, "c");
+        act(TextPanel.Action.SELECT, 0);
+        check("ab".contentEquals(ime.text) && Keyboard.panel != beforeEdit && "c".equals(Keyboard.panel.text(0)),
+                "常用语编辑后点旧条目只刷新面板，不提交旧文或替换后的内容");
+        Keyboard.actions.click(beforeEdit, TextPanel.Action.SELECT, 0);
+        act(TextPanel.Action.SELECT, 0);
+        check("abc".contentEquals(ime.text) && Keyboard.panel != null,
+                "旧面板迟到的点选失效，新面板条目正常上屏一次");
+        Runnable restorePhrase = phrases.delete(0);
+        act(TextPanel.Action.SELECT, 0);
+        check("abc".contentEquals(ime.text) && Keyboard.panel.size() == phrases.size(),
+                "常用语删除后点原位置不提交已删条目或递补条目");
+        restorePhrase.run();
+        phrases.edit(0, "b");
+        tap("常用语");
         fresh();
         tap("6","4","剪贴板","常用语","选择");
         check(!Keyboard.tools && Keyboard.activeTool == null && Keyboard.raw.equals("64") && ime.text.length()==0,

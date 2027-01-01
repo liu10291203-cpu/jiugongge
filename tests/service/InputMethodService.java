@@ -20,9 +20,10 @@ public class InputMethodService {
     public boolean rejectDelete;
     public boolean delayDelete;
     public int prefixLimit = Integer.MAX_VALUE, suffixLimit = Integer.MAX_VALUE, prefixReads;
-    public boolean disconnected, ignoreDelete;
+    public int maxSuffixRequest = Integer.MAX_VALUE;
+    public boolean disconnected, ignoreDelete, ignoreCommit, forceCommitEnd;
     public boolean ignoreRange, unsupportedSelection, selectFirstMatch;
-    public boolean deferSelection;
+    public boolean deferSelection, deferDelete;
     public String selectionSnapshot;
     public boolean handlesAction;
     public boolean hidden;
@@ -116,6 +117,7 @@ public class InputMethodService {
     private InputConnection createConnection() {
         return new InputConnection() {
             private int pendingStart = -1, pendingEnd;
+            private Runnable pendingDelete;
 
             public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
                 if (unknownCursor) return null;
@@ -131,7 +133,11 @@ public class InputMethodService {
             }
             public boolean beginBatchEdit() { batchDepth++; edits++; return true; }
             public boolean endBatchEdit() {
-                if (--batchDepth == 0 && pendingStart >= 0) {
+                if (--batchDepth == 0 && pendingDelete != null) {
+                    pendingDelete.run();
+                    pendingDelete = null;
+                }
+                if (batchDepth == 0 && pendingStart >= 0) {
                     setSelection(pendingStart, pendingEnd);
                     pendingStart = -1;
                 }
@@ -144,6 +150,7 @@ public class InputMethodService {
                 return noContext ? null : text.substring(Math.max(0, low() - length), low());
             }
             public CharSequence getTextAfterCursor(int length, int flags) {
+                if (length > maxSuffixRequest) return "";
                 length = Math.min(length, suffixLimit);
                 return noContext ? null : text.substring(high(), Math.min(text.length(), high() + length));
             }
@@ -188,16 +195,25 @@ public class InputMethodService {
                 if (rejectDelete) return false;
                 if (ignoreDelete) return true;
                 int end = text.length() - trailing;
+                if (deferDelete && batchDepth > 0) {
+                    pendingDelete = () -> {
+                        text.delete(end - before, end + after);
+                        trailing = text.length() - (end - before);
+                    };
+                    return true;
+                }
                 text.delete(end - before, end + after);
                 return true;
             }
             public boolean commitText(CharSequence word, int cursor) {
                 int attempt = commitAttempts++;
                 if (rejectCommit || (rejectSecondCommit && attempt == 1)) return false;
+                if (ignoreCommit) return true;
                 removeRange();
                 int start = text.length() - trailing;
                 text.insert(start, word);
                 // Positive offsets count from the end minus one. Others count from the start.
+                if (forceCommitEnd) cursor = 1;
                 int pos = start + (cursor > 0 ? word.length() + cursor - 1 : cursor);
                 trailing = text.length() - Math.max(0, Math.min(pos, text.length()));
                 return true;

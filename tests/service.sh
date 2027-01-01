@@ -5,7 +5,7 @@ jdk="$HOME/workspace/tools/jdk-21"
 android="$HOME/workspace/tools/android-toolchain/android.jar"
 out="$PWD/build/test-output/service"
 if [[ ${1:-} == --context-accuracy || ${1:-} == --abbrev-accuracy || ${1:-} == --english-accuracy ]]; then bash tests/prepare-host.sh; fi
-if [[ ${1:-} == --symbol-columns || ${1:-} == --calculation || ${1:-} == --build066 || ${1:-} == --abbrev || ${1:-} == --feedback || ${1:-} == --delete-swipe || ${1:-} == --auto-evolve ]]; then
+if [[ ${1:-} == --symbol-columns || ${1:-} == --calculation || ${1:-} == --build066 || ${1:-} == --abbrev || ${1:-} == --feedback || ${1:-} == --delete-swipe || ${1:-} == --auto-evolve || ${1:-} == --latency ]]; then
     mkdir -p "$out"
     if [[ ${1:-} == --auto-evolve && ! -f build/out/assets/rime/spellings.tsv ]]; then
         mkdir -p build/out/assets/rime
@@ -27,6 +27,9 @@ if [[ ${1:-} == --abbrev ]]; then
 fi
 if [[ ${1:-} == --feedback ]]; then
     exec "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.FeedbackChecks
+fi
+if [[ ${1:-} == --latency ]]; then
+    exec "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.LatencyChecks
 fi
 if [[ ${1:-} == --delete-swipe ]]; then
     exec "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.DeleteSwipeChecks

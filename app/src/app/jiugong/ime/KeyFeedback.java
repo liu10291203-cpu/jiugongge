@@ -19,6 +19,10 @@ final class KeyFeedback {
     private static final int STRONG_DURATION_MS = 18; // 18 <= 20
     private final SharedPreferences settings;
     private final IntConsumer play;
+    // A key press stays on the same keyboard Context. Resolve its vibrator once
+    // instead of repeating a system-service lookup on every strong press.
+    private Context vibratorContext;
+    private Vibrator cachedVibrator;
     private long lastSound = -50;
 
     KeyFeedback(SharedPreferences settings, IntConsumer play) {
@@ -36,6 +40,15 @@ final class KeyFeedback {
 
     static void vibrate(View target, int strength, SharedPreferences settings) {
         if (level(strength) == 3 && strong(target, settings)) return;
+        standard(target, strength);
+    }
+
+    private void vibrate(View target, int strength) {
+        if (level(strength) == 3 && strong(cachedVibrator(target), settings)) return;
+        standard(target, strength);
+    }
+
+    private static void standard(View target, int strength) {
         int preset;
         switch (level(strength)) {
             case 1: preset = HapticFeedbackConstants.CLOCK_TICK; break;
@@ -56,7 +69,28 @@ final class KeyFeedback {
         try {
             Context context = target.getContext();
             if (context == null) return false;
-            Vibrator vibrator = context.getSystemService(Vibrator.class);
+            return strong(context.getSystemService(Vibrator.class), settings);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private Vibrator cachedVibrator(View target) {
+        try {
+            Context context = target.getContext();
+            if (context != vibratorContext) {
+                vibratorContext = context;
+                cachedVibrator = context == null ? null : context.getSystemService(Vibrator.class);
+            }
+        } catch (RuntimeException unavailable) {
+            vibratorContext = null;
+            cachedVibrator = null;
+        }
+        return cachedVibrator;
+    }
+
+    private static boolean strong(Vibrator vibrator, SharedPreferences settings) {
+        try {
             if (vibrator == null || !vibrator.hasVibrator()) return false;
             int amplitude = vibrator.hasAmplitudeControl() ? InputSettings.STRONG_AMPLITUDE.read(settings)
                     : VibrationEffect.DEFAULT_AMPLITUDE;
@@ -94,7 +128,7 @@ final class KeyFeedback {
         target.setHapticFeedbackEnabled(false);
         target.setOnTouchListener((button, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN && button.isClickable()) {
-                vibrate(button, InputSettings.VIBRATION.read(settings), settings);
+                vibrate(button, InputSettings.VIBRATION.read(settings));
                 if (sound != null) sound.run();
             }
             return gesture != null && gesture.onTouch(button, event);

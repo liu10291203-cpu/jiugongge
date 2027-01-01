@@ -15,19 +15,107 @@ final class EnglishChecks {
 
     private static boolean hasEnglish() { return bar().stream().anyMatch(WordFrequency::isEnglish); }
 
+    private static void pair(List<String> words, String form, String label) {
+        String lower = form.toLowerCase(Locale.ROOT);
+        int at = words.indexOf(form);
+        check(at >= 0 && words.indexOf(lower) == at + 1 && Collections.frequency(words, form) == 1
+                && Collections.frequency(words, lower) == 1
+                && words.stream().filter(form::equalsIgnoreCase).count() == 2, label + " " + form);
+    }
+
+    private static void spellings(SharedPreferences settings, WordFrequency data) throws Exception {
+        InputSettings.UPPER.save(settings, true);
+        for (String[] row : new String[][]{{"263","AMD"}, {"278","CPU"}, {"474663","iPhone"},
+                {"9434","WiFi"}, {"2345464","Beijing"}, {"666329","Monday"}, {"33377335","DeepSeek"}}) {
+            String code = row[0], form = row[1], lower = form.toLowerCase(Locale.ROOT);
+            lookup(code);
+            pair(bar(), form, "原写法与小写相邻，句首无第三种写法");
+            check(WordFrequency.englishDigits(form).equals(code) && bar().indexOf(form) < 5,
+                    "九键按小写编码，指定写法前五可见 " + form);
+            if (code.equals("263")) {
+                check(bar().contains("and") && bar().contains("播放") && !bar().contains("Amd"),
+                        "263 保留 and、中文和 AMD 组");
+                EnglishIndex table;
+                try (InputStream stream = ime.getAssets().open("english.tsv")) {
+                    table = new EnglishIndex(stream);
+                }
+                EnglishIndex.Result hits = table.merge(EngineWorker.request, new String[]{"播放"},
+                        Collections.emptyList(), new PersonalWords.Matches());
+                check(hits != null && !Arrays.asList(hits.groups).contains("AMD")
+                        && Collections.frequency(Arrays.asList(hits.groups), "amd") == 1
+                        && "AMD".equals(hits.preferred.get("amd")), "263 混排仅使用一个 amd 名次");
+            }
+            if (code.equals("278")) check(bar().get(0).equals("出去"), "CPU 不抢同码中文首选");
+            if (code.equals("2345464")) check(bar().get(0).equals("北京"), "Beijing 保留北京首选");
+            if (code.equals("474663")) check(!bar().contains("IPhone"), "句首保留 iPhone 的小写 i");
+            if (code.equals("9434")) check(!bar().contains("Wifi"), "句首保留 WiFi 的大写 F");
+            tap("候选切换");
+            pair(Keyboard.expandedWords, form, "展开同序无重复");
+            tap("展开词/" + code.length() + "/" + form);
+            check(form.contentEquals(ime.text) && Keyboard.raw.isEmpty(), "句首展开点选保留指定写法 " + form);
+            lookup(code);
+            tap("词/" + lower);
+            check(lower.contentEquals(ime.text) && Keyboard.raw.isEmpty(), "句首折叠点选保留小写 " + lower);
+        }
+        check(data.size() == 0, "点选两种写法都不新增学习记录");
+        lookup("2");
+        check(!hasEnglish(), "一键不召回英文词");
+        lookup("26");
+        check(bar().contains("and") && !bar().contains("AMD") && !bar().contains("amd"),
+                "二键保留旧词前缀，不挤入新增词补全");
+        lookup("4746");
+        pair(bar(), "iPhone", "新增词长前缀补全");
+        lookup("474");
+        String samples = "iPhone\t5000\tnew\nGrin\t4000\tnew\nGrip\t3000\tnew\ngrinning\t500\n";
+        EnglishIndex partial = new EnglishIndex(new ByteArrayInputStream(samples.getBytes(StandardCharsets.US_ASCII)));
+        EnglishIndex.Result limited = partial.merge(EngineWorker.request, new String[]{"试"},
+                Collections.emptyList(), new PersonalWords.Matches());
+        check(limited.preferred.size() == 1 && limited.preferred.containsKey("iphone")
+                && Arrays.asList(limited.groups).contains("grinning"), "短前缀至多补一组新增词，保留原表补全");
+        lookup("9426");
+        check(bar().get(0).equals("小") && bar().contains("Xiaomi"), "只有新增词补全时保持中文原首选");
+        lookup("263");
+        tap("置顶/AMD");
+        check(Keyboard.pins.equals(List.of("AMD")) && bar().get(0).equals("AMD")
+                && bar().indexOf("amd") > bar().indexOf("and"), "置顶只移动 AMD，amd 保留混排名次");
+        lookup("263");
+        check(bar().get(0).equals("AMD") && Collections.frequency(bar(), "AMD") == 1, "重查恢复 AMD 置顶且不重复");
+        tap("隐藏/AMD");
+        check(!bar().contains("AMD") && bar().contains("amd") && bar().contains("and")
+                && Keyboard.pins.isEmpty(), "隐藏 AMD 仅撤销自身置顶并保留 amd 和 and");
+        lookup("9434");
+        tap("置顶/wifi");
+        check(Keyboard.pins.equals(List.of("wifi")) && bar().get(0).equals("wifi")
+                && bar().get(1).equals("一个") && bar().indexOf("WiFi") > 1, "小写可独立置顶且保留中文纠错");
+        tap("隐藏/wifi");
+        check(!bar().contains("wifi") && bar().contains("WiFi") && Keyboard.pins.isEmpty(), "隐藏小写保留 WiFi");
+        for (int i = 0; i < 3; i++) data.add("cpu");
+        lookup("278");
+        pair(bar(), "CPU", "小写学习晋升整组");
+        tap("候选切换");
+        pair(Keyboard.expandedWords, "CPU", "学习后展开仍只有两种写法");
+        check(new LearnedPage(data.entries(), "CPU", 0).rows.size() == 1 && data.count("cpu") == 3,
+                "学到的词仍按小写查找与计数");
+        InputSettings.ENGLISH.save(settings, false);
+        check(!hasEnglish() && Keyboard.expandedWords.stream().noneMatch(WordFrequency::isEnglish),
+                "关闭英文同时撤下大小写与学习候选");
+        InputSettings.ENGLISH.reset(settings);
+        data.clear();
+    }
+
     private static void ordering() throws Exception {
         // Deliberately unrelated to the real word frequencies. No first-place or per-language quota.
         String rows = "hello\t3000000\nhell\t2000000\nhelp\t1\n";
         EnglishIndex index = new EnglishIndex(new ByteArrayInputStream(rows.getBytes(StandardCharsets.US_ASCII)));
         Composition c = EngineWorker.request;
-        String[] result = index.merge(c, new String[]{"好", "我", "你"}, Collections.emptyList(), new PersonalWords.Matches());
+        String[] result = index.merge(c, new String[]{"好", "我", "你"}, Collections.emptyList(), new PersonalWords.Matches()).groups;
         check(Arrays.equals(result, new String[]{"hello", "hell", "我", "你", "好"}),
                 "高频英文可连续占据前两位，中英文按词频总量混排，排除异码");
-        result = index.merge(c, new String[]{"好", "的"}, Collections.emptyList(), new PersonalWords.Matches());
+        result = index.merge(c, new String[]{"好", "的"}, Collections.emptyList(), new PersonalWords.Matches()).groups;
         check(Arrays.equals(result, new String[]{"的", "hello", "hell", "好"}), "高频中文与英文按同一比较规则排序");
         check(c.totalWeight("的") > c.weight("的"), "同一词的多读音词频相加，原中文解码权重保留");
         EnglishIndex low = new EnglishIndex(new ByteArrayInputStream("hello\t1\n".getBytes(StandardCharsets.US_ASCII)));
-        result = low.merge(c, new String[]{"的"}, Collections.singletonList("hello"), new PersonalWords.Matches());
+        result = low.merge(c, new String[]{"的"}, Collections.singletonList("hello"), new PersonalWords.Matches()).groups;
         check(result.length > 0 && "hello".equals(result[0]), "置顶的随包英文即使词频低也应排在中文候选前");
     }
 
@@ -38,6 +126,7 @@ final class EnglishChecks {
         SharedPreferences settings = ime.getSharedPreferences("settings", 0);
         WordFrequency data = WordFrequency.get(ime.getNoBackupFilesDir());
         try {
+            spellings(settings, data);
             lookup("4355");
             check(!settings.getAll().containsKey(InputSettings.ENGLISH.key)
                     && InputSettings.ENGLISH.read(settings) && bar().indexOf("hello") >= 0 && bar().indexOf("hello") < 5, "九键英文默认开启，四键前缀补全 hello");
@@ -147,6 +236,8 @@ final class EnglishChecks {
                     i == 1 ? "on" : "off", n, top[i], top[i] * 100.0 / n, five[i], five[i] * 100.0 / n, missing[i]);
         System.out.printf("mixed=%d english_first=%d changed=%d gained=%d lost=%d%n",
                 mixed, englishFirst, changed, gained, lost);
-        if (n != 1454 || top[1] - top[0] != gained - lost || mixed == 0) throw new AssertionError("全拼统计异常");
+        if (n != 1454 || top[1] - top[0] != gained - lost || mixed == 0
+                || top[1] < 1324 || five[1] < 1451 || missing[1] != 0 || lost > 1 || changed > 1)
+            throw new AssertionError("全拼统计异常或低于 0.1.69 基线");
     }
 }

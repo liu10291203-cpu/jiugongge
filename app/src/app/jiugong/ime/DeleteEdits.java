@@ -9,6 +9,8 @@ final class DeleteEdits {
     private InputConnection owner;
     private String before, after;
     private int original, pendingFrom, pendingTo, pendingRangeStart = -1;
+    private int pendingProbeEnd = -1;
+    private int restorePosition, pendingRestores;
     private boolean holding, pendingWhole;
 
     void clear() {
@@ -16,7 +18,8 @@ final class DeleteEdits {
         owner = null;
         before = after = null;
         pendingFrom = pendingTo = 0;
-        pendingRangeStart = -1;
+        pendingRestores = 0;
+        pendingRangeStart = pendingProbeEnd = -1;
         holding = pendingWhole = false;
     }
 
@@ -27,7 +30,10 @@ final class DeleteEdits {
     private void checkPosition(int position) {
         DeleteHistory.Step step = history.peek();
         // 整段删除后的光标在零位，保存的原位置只用于撤回。
-        if (step != null && (step.whole ? 0 : step.position) != position) history.clear();
+        if (step != null && (step.whole ? 0 : step.position) != position) {
+            history.clear();
+            pendingRestores = 0;
+        }
     }
 
     private boolean pendingSelection(InputConnection editor, int from, int to) {
@@ -48,6 +54,31 @@ final class DeleteEdits {
         if (start < 0 || start != end) {
             clear();
             return;
+        }
+        // 上滑未删成时，批末的文末通知可能在光标已复位后才送达。
+        if (pendingProbeEnd >= 0) {
+            int probeEnd = pendingProbeEnd;
+            pendingProbeEnd = -1;
+            DeleteHistory.Step step = history.peek();
+            if (start == probeEnd && oldStart == oldEnd && step != null && !step.whole
+                    && oldStart == step.position && cursor(editor) == oldStart) return;
+        }
+        // 连续上下滑时，上次整段撤回的 0 → 原光标通知可能晚于下一次清空。
+        if (pendingRestores > 0 && oldStart == 0 && oldEnd == 0 && start == restorePosition) {
+            pendingRestores--;
+            DeleteHistory.Step step = history.peek();
+            if (step != null && step.position == start) {
+                try {
+                    // 后一轮可能已清空，甚至也已撤回。保留紧随其后的原光标 → 0，
+                    // 等归零通知到达时再由 pendingSelection 核对实际光标。
+                    if (step.whole ? empty(editor) : pendingRestores > 0 && cursor(editor) == start) {
+                        pendingFrom = pendingTo = start;
+                        pendingWhole = true;
+                        return;
+                    }
+                } catch (UnsupportedOperationException ignored) {
+                }
+            }
         }
         // 选区退格从较大端点向左删除。只接纳与实际删除的两个端点都吻合的通知。
         int from = Math.max(oldStart, oldEnd);
@@ -71,6 +102,8 @@ final class DeleteEdits {
 
     void begin(InputConnection editor, boolean repeating) {
         connected(editor);
+        pendingProbeEnd = -1;
+        pendingRestores = 0;
         if (editor == null || (holding && repeating)) return;
         finish(editor);
         try {
@@ -153,9 +186,11 @@ final class DeleteEdits {
 
     boolean deleteAll(InputConnection editor, Composition composition) {
         finish(editor);
+        pendingProbeEnd = -1;
         if (editor == null || before != null) return false;
         editor.beginBatchEdit();
         int restore = -1;
+        boolean batchOpen = true;
         try {
             int position = cursor(editor);
             checkPosition(position);
@@ -164,19 +199,25 @@ final class DeleteEdits {
             if (suffix == null) return false;
             int end = position + suffix.length();
             if (!history.canPush(end) || (end == 0 && composition == null)) return false;
-            // 宿主可能只返回一部分后文。先核对末尾，再从末尾取完整快照。
             if (end != position) {
                 restore = position;
                 if (!editor.setSelection(end, end) || !collapsed(editor, end)) return false;
-                CharSequence rest = editor.getTextAfterCursor(1, 0);
-                if (rest == null || rest.length() != 0) return false;
             }
+            // 大范围读取可能被截成空串，即使没移动光标也要在删除前复核末尾。
+            CharSequence rest = editor.getTextAfterCursor(1, 0);
+            if (rest == null || rest.length() != 0) return false;
             CharSequence all = editor.getTextBeforeCursor(end + 1, 0);
             if (all == null || all.length() != end) return false;
             String text = all.toString();
             Composition saved = composition == null ? null : new Composition(composition);
             if (end > 0 && !editor.deleteSurroundingText(end, 0)) return false;
-            if (!empty(editor)) return false;
+            // 有些宿主在批末才执行删除，此前读到的仍是原文。
+            batchOpen = false;
+            editor.endBatchEdit();
+            if (!empty(editor)) {
+                if (restore >= 0 && history.peek() != null && cursor(editor) == end) pendingProbeEnd = end;
+                return false;
+            }
             restore = -1;
             owner = editor;
             pendingFrom = Math.max(pendingFrom, position);
@@ -191,13 +232,26 @@ final class DeleteEdits {
                 if (restore >= 0) editor.setSelection(restore, restore);
             } catch (UnsupportedOperationException ignored) {
             } finally {
-                editor.endBatchEdit();
+                if (batchOpen) editor.endBatchEdit();
             }
+        }
+    }
+
+    private static void ensureStart(InputConnection editor, int length) {
+        try {
+            CharSequence suffix = editor.getTextAfterCursor(1, 0);
+            if (suffix == null || suffix.length() != 0) return;
+            // 宿主可能固定落在文末，或仍在等批末写入。把补定位排在同一批内。
+            int position = cursor(editor);
+            if (position == length || position == 0) editor.setSelection(0, 0);
+        } catch (UnsupportedOperationException ignored) {
+            // 补定位不可用时仍以批末实际光标和正文为准。
         }
     }
 
     DeleteHistory.Step undo(InputConnection editor) {
         finish(editor);
+        pendingProbeEnd = -1;
         DeleteHistory.Step step = history.peek();
         if (editor == null || step == null || before != null) return null;
         editor.beginBatchEdit();
@@ -207,8 +261,10 @@ final class DeleteEdits {
                 return null;
             }
             if (!step.text.isEmpty()) {
-                if (!editor.commitText(step.text, 1)) return null;
-                if (step.whole && step.position != step.text.length()
+                boolean atStart = step.whole && step.position == 0;
+                if (!editor.commitText(step.text, atStart ? 0 : 1)) return null;
+                if (atStart) ensureStart(editor, step.text.length());
+                else if (step.whole && step.position != step.text.length()
                         && !editor.setSelection(step.position, step.position)) return null;
             }
         } catch (UnsupportedOperationException unsupported) {
@@ -219,9 +275,25 @@ final class DeleteEdits {
         }
         // Some editors apply setSelection only when the batch ends.
         int expected = step.whole ? step.position : step.position + step.text.length();
-        if (!step.text.isEmpty() && cursor(editor) != expected) return null;
+        if (!step.text.isEmpty()) {
+            if (cursor(editor) != expected) return null;
+            // 文首回填被宿主全部过滤时光标仍在零位，须确认批末已有正文。
+            if (expected == 0) {
+                try {
+                    CharSequence suffix = editor.getTextAfterCursor(1, 0);
+                    if (suffix == null || suffix.length() == 0) return null;
+                } catch (UnsupportedOperationException unsupported) {
+                    return null;
+                }
+            }
+        }
         if (history.peek() != step) return null;
         history.pop();
+        if (step.whole && expected > 0) {
+            if (restorePosition != expected) pendingRestores = 0;
+            restorePosition = expected;
+            pendingRestores++;
+        } else pendingRestores = 0;
         return step;
     }
 }

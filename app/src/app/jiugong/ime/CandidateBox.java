@@ -15,6 +15,7 @@ final class CandidateBox {
     }
 
     private boolean expanded, canExpand;
+    java.util.Set<String> pairedEnglish = java.util.Collections.emptySet();
 
     void update(boolean composing, int count) {
         canExpand = composing && count > 0;
@@ -22,7 +23,10 @@ final class CandidateBox {
         if (!composing) expanded = false;
     }
 
-    void clear() { update(false, 0); }
+    void clear() {
+        pairedEnglish = java.util.Collections.emptySet();
+        update(false, 0);
+    }
 
     void toggle() {
         if (expanded || canExpand) expanded = !expanded;

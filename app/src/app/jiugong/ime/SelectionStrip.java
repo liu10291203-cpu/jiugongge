@@ -15,21 +15,23 @@ final class SelectionStrip {
 
     final String labels;
     final int left, top, width, height;
-    private final float startX, startY;
-    private final int slop;
-    private boolean entered;
+    private final float startX;
+    private final int slop, minY, maxY, hysteresis;
+    private boolean tracking, finished;
     private int selected;
 
     SelectionStrip(String labels, int keyboardWidth, int center, int bottom, int cell, int height,
-                   float startX, float startY, int slop) {
+                   float startX, int slop, int keyBottom, int cancelMargin, int hysteresis) {
         this.labels = labels;
         this.startX = startX;
-        this.startY = startY;
         this.slop = slop;
+        this.hysteresis = hysteresis;
         width = Math.min(keyboardWidth, Math.min(7, labels.length()) * cell);
         this.height = Math.min(height, bottom);
         left = Math.max(0, Math.min(keyboardWidth - width, center - width / 2));
         top = bottom - this.height;
+        minY = top - cancelMargin;
+        maxY = keyBottom + cancelMargin;
         selected = labels.length() / 2;
     }
 
@@ -37,21 +39,29 @@ final class SelectionStrip {
     int selected() { return selected; }
 
     void move(float x, float y) {
-        // A stationary release (also on a clamped edge key) selects the default.
-        // Once the finger enters the strip only its actual vertical span is active.
-        if (y >= top && y < top + height) entered = true;
-        else if (entered || Math.abs(y - startY) > slop) {
+        if (finished) return;
+        if (y < minY || y > maxY) {
+            tracking = false;
             selected = -1;
             return;
         }
-        selected = labels.length() / 2;
-        if (!entered && Math.abs(x - startX) <= slop) return;
+        // The default may be far from the finger on a shifted edge strip.
+        if (!tracking && Math.abs(x - startX) <= slop) {
+            selected = labels.length() / 2;
+            return;
+        }
+        // First movement maps directly. Subsequent moves must clear the
+        // previous cell's edge, including on the final ACTION_UP.
+        if (tracking && x >= edge(selected) - hysteresis && x < edge(selected + 1) + hysteresis) return;
+        tracking = true;
         selected = 0;
         while (selected + 1 < labels.length() && x >= edge(selected + 1)) selected++;
     }
 
     String finish(float x, float y) {
+        if (finished) return null;
         move(x, y);
+        finished = true;
         if (selected < 0) return null;
         return (labels.length() == 3 ? "英文长按/" : "长按/") + labels.charAt(selected);
     }

@@ -454,8 +454,8 @@ final class Keyboard {
             if (bottom <= 0 || view.getWidth() <= 0) return true;
             closeStrip();
             SelectionStrip strip = new SelectionStrip(labels, view.getWidth(), bounds.centerX(),
-                    bottom, s.dp(44), s.dp(46), fingerX, fingerY,
-                    ViewConfiguration.get(s.context).getScaledTouchSlop());
+                    bottom, s.dp(44), s.dp(46), fingerX,
+                    ViewConfiguration.get(s.context).getScaledTouchSlop(), bounds.bottom, s.dp(72), s.dp(5));
             selection = strip;
             overlay = new LinearLayout(s.context);
             overlay.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -1898,7 +1898,8 @@ final class Keyboard {
 
     private void bindPin(TextView view, String word, List<String> pins, ExpandedCandidates more) {
         boolean pinned = pins.contains(word);
-        boolean canPin = !WordFrequency.isEnglish(word) || more != null && more.customExact.contains(word);
+        boolean canPin = !WordFrequency.isEnglish(word) || candidateBox.pairedEnglish.contains(word)
+                || more != null && more.customExact.contains(word);
         if (pinned) view.setText("★" + word);
         view.setContentDescription(word + (pinned ? "，已置顶" : "") + "，长按打开候选菜单");
         view.setOnLongClickListener(v -> {
