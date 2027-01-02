@@ -13,12 +13,14 @@ final class EvolveReplay {
         for (int event = 0; event < 8; event++) {
             fresh();
             type("2426426", "长", "长安");
-            if (rank("长按") > 0 && rank("长按") <= 5) scores[0]++;
+            if (data.count(AUTO) >= 3 && rank("长按") > 0 && rank("长按") <= 5) scores[0]++;
             segment();
             if (event == 0) {
                 for (int burst = 0; burst < 6; burst++) {
                     fresh(); type("2426426", "长", "长安");
-                    if (rank("长按") > 0) scores[1]++;
+                    if (data.count(AUTO) >= 3) scores[1]++;
+                    if (enabled && burst >= 2 && rank("长按") <= 0)
+                        throw new AssertionError("达到门槛的同码词频应独立召回");
                     segment();
                 }
             }

@@ -73,6 +73,19 @@ public final class BackupTest {
         BackupData data = sample();
         save(data, null);
         check(load(null).same(data), "明文全类别往返");
+        BackupData old = sample();
+        old.clips.set(1, new AbstractMap.SimpleImmutableEntry<>("测试\n😀", true));
+        old.clips.add(new AbstractMap.SimpleImmutableEntry<>("置顶样本", true));
+        old.learned.put("海鸥核问题\t424684393684", 2);
+        save(old, null);
+        BackupData restored = load(null);
+        check(restored.clips.size() == 3 && restored.clips.get(0).getKey().equals("置顶样本")
+                && restored.clips.get(1).getKey().equals("测试\n😀")
+                && restored.clips.stream().noneMatch(Map.Entry::getValue), "旧剪贴板真标记解码后只清标，保留同文条目");
+        BackupData imported = BackupData.merge(new BackupData(), restored).target;
+        check(imported.clips.equals(restored.clips) && BackupData.merge(imported, restored).target.clips.equals(imported.clips),
+                "旧标记与同文条目导入不丢失，重复导入不增加副本");
+        check(imported.learned.get("海鸥核问题\t424684393684") == 2, "同码整句由现有学习分区往返和合并");
         save(data, SECRET);
         BackupFile.Header header = BackupFile.inspect(archive);
         check(header.locked && header.time == NOW && header.app.equals("0.1.56"), "加锁预览仅头部元信息");
@@ -164,7 +177,8 @@ public final class BackupTest {
         check(result.words.size() == 2 && result.hidden.size() == 2, "我的词语和隐藏按二元组去重");
         check(result.phrases.equals(phrases("合成短语", "一\n二", "新条目")), "常用语本机在前去重追加");
         check(!((Boolean) result.settings.get("auto_upper")) && plan.restored == 1 && plan.kept == 3, "保留已设键且恢复缺失侧栏");
-        check(result.clips.size() == 3 && result.clips.get(1).getValue(), "剪贴板置顶取并集");
+        check(result.clips.size() == 4 && result.clips.get(1).getKey().equals(result.clips.get(2).getKey())
+                && result.clips.stream().noneMatch(Map.Entry::getValue), "剪贴板跨来源逐条匹配同文副本并去旧标记");
         check(BackupData.merge(new BackupData(), incoming).target.phrases.equals(incoming.phrases), "未初始化不插入默认语");
         BackupData hidden = new BackupData();
         hidden.hidden.add("demo\t" + WordFrequency.englishDigits("demo"));
@@ -192,8 +206,8 @@ public final class BackupTest {
         check(plan.lostWords == 2 && plan.target.learned.size() == 5000 && plan.target.learned.containsKey("bbb")
                 && !plan.target.learned.containsKey("aaa") && !plan.target.learned.containsKey("zz" + letters(4999)), "五千条同次数本机优先再字典序");
         check(plan.lostPhrases == 1 && plan.target.phrases.equals(local.phrases), "百条常用语截断计数");
-        check(plan.lostClips == 1 && plan.target.clips.get(0).getKey().equals("新置顶")
-                && plan.target.clips.get(99).getKey().equals("样本98"), "剪贴板优先置顶截断");
+        check(plan.lostClips == 1 && plan.target.clips.get(0).getKey().equals("样本0")
+                && plan.target.clips.get(99).getKey().equals("样本99"), "剪贴板合并按稳定顺序截断");
     }
 
     private static String letters(int index) {
@@ -280,6 +294,11 @@ public final class BackupTest {
         invalid(data, "次数", "零次数");
         data = sample(); data.learned.put("a!", 1);
         invalid(data, "已学词", "非法学习键");
+        data = sample(); data.learned.put("啊".repeat(65) + "\t" + "2".repeat(65), 1);
+        invalid(data, "已学词", "旧式次数表拒绝六十五字记录");
+        data.evolution = new WordFrequency.Snapshot(20000, new WordFrequency.Config(true, 5, 1));
+        data.evolution.addLegacy(data.learned);
+        invalid(data, "学习数据", "学习分区拒绝六十五字记录");
         data = sample(); data.words.add("甲\txyz");
         invalid(data, "拼音", "未知音节");
         data = sample(); data.words.add("甲乙\tjia");
@@ -355,6 +374,17 @@ public final class BackupTest {
         check(!store.needsRecovery() && !store.hasUndo() && store.snapshot(true).same(new BackupData()), "超限不启动事务");
     }
 
+    private static void fullSentencePool() throws Exception {
+        BackupData full = new BackupData();
+        String suffix = "甲".repeat(63) + "\t" + "2".repeat(96);
+        for (int i = 0; i < WordFrequency.LIMIT; i++)
+            full.learned.put((char) (0x4e00 + i) + suffix, i + 1);
+        full.evolution = new WordFrequency.Snapshot(20000, new WordFrequency.Config(true, 5, 1));
+        full.evolution.addLegacy(full.learned);
+        save(full, null);
+        check(load(null).same(full), "五千条六十四字九十六键的整句满池备份完整往返");
+    }
+
     private static void evolution() throws Exception {
         File directory = Files.createTempDirectory(root.toPath(), "evolve-").toFile();
         long day = 86_400_000L;
@@ -364,7 +394,7 @@ public final class BackupTest {
         BackupStore store = new BackupStore(directory, new SharedPreferences(), settings,
                 new SharedPreferences(), new SharedPreferences(), "0.1.56");
         try {
-            settings.edit().putInt(InputSettings.LIMIT, 4).putBoolean(WordFrequency.ENABLED, true).commit();
+            settings.edit().putInt(InputSettings.THRESHOLD.key, 3).putInt(InputSettings.LIMIT, 4).putBoolean(WordFrequency.ENABLED, true).commit();
             data.add("冷\tleng");
             now[0] += 125 * day;
             String auto = "长按\tchang an";
@@ -373,17 +403,26 @@ public final class BackupTest {
                 now[0] += 601_000;
             }
             data.add("时\tshi");
+            String sentence = "啊我".repeat(32) + "\t" + "296".repeat(32);
+            String oldExact = "你郝\t64426";
+            data.add(oldExact);
+            data.add(oldExact);
+            data.add(sentence);
             data.correct("744", "是", true);
             data.learn(null, "草稿\tcao gao", 2, true, "不", "带", 3);
             BackupData original = store.snapshot(false);
             original.validate(table);
             save(original, SECRET);
             BackupData incoming = load(SECRET);
-            check(incoming.evolution.records.size() == 4 && incoming.learned.size() == 2
+            try (DataInputStream rows = new DataInputStream(new ByteArrayInputStream(incoming.evolution.encode()))) {
+                check(BackupFile.inspect(archive).formatVersion == 4 && "schema_version".equals(rows.readUTF())
+                        && rows.readInt() == 2, "长句备份仍为容器四和学习二");
+            }
+            check(incoming.evolution.records.size() == 6 && incoming.learned.size() == 4
                     && !incoming.learned.containsKey("冷\tleng") && incoming.evolution.config.limit == 4,
                     "加锁导出正式造词、词频、搭配和降权，不泄漏草稿和休眠记录");
             data.clear();
-            settings.edit().clear().commit();
+            settings.edit().clear().putInt(InputSettings.THRESHOLD.key, 3).commit();
             now[0] += day * 100;
             data.learn(null, "本地\tben di", 2, true, "已有", "草稿", 3);
             BackupData before = store.snapshot(true);
@@ -394,6 +433,8 @@ public final class BackupTest {
                     && data.tier("744", "是") == 1 && data.associations("你好").containsKey("市"),
                     "跨百天导入恢复配置、词频、降权和搭配，未按在途时间衰减");
             WordFrequency disk = new WordFrequency(directory, () -> now[0]);
+            check(disk.count(sentence) == 1 && disk.count(oldExact) == 2 && disk.count("时\tshi") == 1,
+                    "加锁备份恢复并重启后，六十四字九十六键、旧数字键和拼音键计数均保留");
             Composition query = new Composition(new ByteArrayInputStream("24264\tchang\n26\tan\n744\tshi\n".getBytes("UTF-8")),
                     null, new ByteArrayInputStream(new byte[(0xa000 - 0x4e00) / 8]));
             for (char digit : "2426426".toCharArray()) query.push(digit);
@@ -483,10 +524,20 @@ public final class BackupTest {
         clips.edit().clear().commit();
         clips.edit().putLong("time0", 123L).commit();
         settings.edit().putString("unrelated", "keep").commit();
+        String toolbar = "收起,-剪贴板,选择,菜单";
+        settings.edit().putString(InputSettings.TOOLBAR, toolbar).commit();
         LocalTexts.History live = LocalTexts.History.shared(clips);
         int[] refresh = {0};
         store.frequency.onManage(() -> refresh[0]++);
+        settings.edit().putBoolean("log_detailed", true).putLong("log_detailed_until", 123456L).apply();
+        File logs = new File(root, "logs");
+        logs.mkdirs();
+        File logFile = new File(logs, "log-2027-01-01-000.txt");
+        java.nio.file.Files.write(logFile.toPath(), "D|日志内容".getBytes("UTF-8"));
         BackupData empty = store.snapshot(true), data = sample();
+        check(!empty.settings.containsKey("log_detailed") && !empty.settings.containsKey("log_detailed_until"),
+                "日志开关和到期时间均不进入手动备份快照");
+        check(!empty.settings.containsKey(InputSettings.TOOLBAR), "本机工具栏顺序和隐藏项不进入备份快照");
         phrases.edit().putString("abbr1", "old").commit();
         data.phrases.add(BackupData.phrase("常用甲", "cy"));
         data.phrases.add(BackupData.phrase("常用乙", "cy"));
@@ -499,9 +550,11 @@ public final class BackupTest {
         store.commit(empty, data, false);
         check(!phrases.getAll().containsKey("abbr1") && store.snapshot(true).phrases.equals(data.phrases),
                 "导入无绑定条目不继承原条数范围外的残留缩写");
+        check(logFile.isFile() && settings.getBoolean("log_detailed", false)
+                && settings.getLong("log_detailed_until", 0) == 123456L, "导入不覆盖本机日志及诊断状态");
         check(store.snapshot(true).same(data) && refresh[0] == 1, "同步写全类并通知运行中输入法");
         check(store.snapshot(false).clips == null && store.snapshot(true).clips.size() == 2, "默认排除剪贴板仅勾选包含");
-        check(live.size() == 2 && live.pinned(0), "剪贴板活动缓存已刷新");
+        check(live.size() == 2 && !clips.getAll().containsKey("pin0"), "剪贴板活动缓存已刷新");
         save(store.snapshot(true), null);
         String exported = new String(Files.readAllBytes(archive.toPath()), java.nio.charset.StandardCharsets.ISO_8859_1);
         check(Arrays.asList("schema_version", "exported_day", "config", "terms", "bigrams").stream().allMatch(exported::contains),
@@ -512,6 +565,7 @@ public final class BackupTest {
         check(!phrases.getAll().containsKey("abbr2") && !phrases.getAll().containsKey("abbr4"), "撤销导入不遗留缩写键");
         check(!store.hasUndo() && store.snapshot(true).same(empty) && live.size() == 0, "撤销还原缺失键及未初始化状态");
         check(clips.getLong("time0", 0) == 123L && settings.getString("unrelated", "").equals("keep"), "不改动未参与合并的旧键");
+        check(toolbar.equals(settings.getString(InputSettings.TOOLBAR, "")), "导入和撤销保留本机工具栏配置");
         BackupData restored = BackupData.merge(empty, load(null)).target;
         prepare(store, empty, restored);
         store.commit(empty, restored, false);
@@ -547,8 +601,8 @@ public final class BackupTest {
         check(store.snapshot(true).same(before), "畸形文件整包拒绝本机不变");
         live.edit(live.entry(1), live.text(0));
         BackupData duplicate = store.snapshot(true);
-        check(duplicate.clips.size() == 3 && duplicate.clips.get(0).getValue() && !duplicate.clips.get(1).getValue(),
-                "编辑产生同文条目，快照保留原顺序和逐条置顶态");
+        check(duplicate.clips.size() == 3 && !duplicate.clips.get(0).getValue() && !duplicate.clips.get(1).getValue(),
+                "编辑产生同文条目，快照保留原顺序且无置顶");
         prepare(store, duplicate, empty);
         store.commit(duplicate, empty, false);
         check(store.previous(table).same(duplicate), "撤销快照不提前去重");
@@ -593,6 +647,7 @@ public final class BackupTest {
         table = new PersonalWords.Readings(new ByteArrayInputStream("542\tjia\n94\tyi\n".getBytes("UTF-8")), new ByteArrayInputStream(new byte[0]));
         try {
             codec();
+            fullSentencePool();
             delivery();
             versions();
             merge();

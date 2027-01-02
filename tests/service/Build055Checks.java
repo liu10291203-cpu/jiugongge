@@ -156,7 +156,7 @@ final class Build055Checks {
             check(ime.text.length() == 0 && Keyboard.raw.equals("33464"), "拒绝未展示的消费位置 #" + end);
             CandidatePanel.Item selected = variants.stream().filter(h -> h.end == end).findFirst().orElseThrow();
             tap(selected.action());
-            check("得".contentEquals(ime.text) && "33464".substring(end).equals(Keyboard.raw),
+            check(ime.text.length() == 0 && "得".equals(Keyboard.staged) && "33464".substring(end).equals(Keyboard.raw),
                     "同文点选按实际读音消费并保留余码 #" + end);
         }
     }

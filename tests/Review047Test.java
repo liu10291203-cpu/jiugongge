@@ -54,24 +54,21 @@ public final class Review047Test {
         SharedPreferences clipStore = new SharedPreferences();
         LocalTexts.History history = new LocalTexts.History(clipStore);
         int writes = clipStore.writes;
-        history.toggle(-1);
-        history.toggle(0);
+        history.used(null);
         history.delete(-1);
         history.delete(0);
         check(history.size() == 0 && clipStore.writes == writes,
-                "LocalTexts.History 空列表越界 toggle/delete 不崩溃且不写盘");
+                "LocalTexts.History 空列表越界 used/delete 不崩溃且不写盘");
 
         history.add("第一条");
         writes = clipStore.writes;
-        history.toggle(-1);
-        history.toggle(1);
-        history.toggle(99);
+        history.used(null);
         history.delete(-1);
         history.delete(1);
         history.delete(99);
-        check(history.size() == 1 && history.text(0).equals("第一条") && !history.pinned(0)
+        check(history.size() == 1 && history.text(0).equals("第一条")
                 && clipStore.writes == writes,
-                "LocalTexts.History 非空列表越界 toggle/delete 不崩溃且不脏写");
+                "LocalTexts.History 非空列表越界 used/delete 不崩溃且不脏写");
 
         SharedPreferences phraseStore = new SharedPreferences();
         LocalTexts.Phrases phrases = new LocalTexts.Phrases(phraseStore);
@@ -110,8 +107,8 @@ public final class Review047Test {
                 && keyboardSrc.contains("basePaint.measureText(text)"),
                 "Keyboard.setEnterLabel 与 fitLabel 已改为按当前文本动态重测与重算字号");
         String menu = keyboardSrc.substring(keyboardSrc.indexOf("void showToolMenu()"), keyboardSrc.indexOf("void showOverview()"));
-        String[] actions = {"剪贴板", "常用语", "选择", "功能速览", "清除剪贴板历史", "清除最近符号", "键盘调节", "设置"};
-        String[] icons = {"clip", "phrases", "select", "overview", "clear_clip", "clear_symbols", "adjust", "settings"};
+        String[] actions = {"剪贴板", "常用语", "选择", "功能速览", "清除剪贴板历史", "清除最近符号", "键盘调节", "设置", "标记问题"};
+        String[] icons = {"clip", "phrases", "select", "overview", "clear_clip", "clear_symbols", "adjust", "settings", "mark"};
         int previous = -1;
         for (int index = 0; index < actions.length; index++) {
             String entry = "grid.addView(new MenuCard(\"" + actions[index] + "\", R.drawable.tool_" + icons[index] + ", " + actions[index].startsWith("清除") + "))";
@@ -119,8 +116,8 @@ public final class Review047Test {
             check(position > previous, "菜单卡片顺序、图标与确认类型：" + actions[index]);
             previous = position;
         }
-        check(menu.split("grid\\.addView\\(").length == 9 && !menu.contains("\"工具\"") && !menu.contains("new Space"),
-                "工具网格无标题、无补位视图，八张卡片填满两行");
+        check(menu.split("grid\\.addView\\(").length == 10 && !menu.contains("\"工具\"") && !menu.contains("new Space"),
+                "工具网格无标题、无补位视图，九张卡片分三行");
         check(menu.contains("setBackground(s.key(s.keySurface(), 12))") && menu.contains("icon.setColorFilter(s.accent())")
                 && menu.contains("setGravity(Gravity.CENTER)") && menu.indexOf("addView(icon, image)") < menu.indexOf("addView(label,")
                 && menu.contains("label = s.text(action, MenuGrid.LABEL_SP, s.ink())") && !menu.contains("setEllipsize"),
@@ -133,29 +130,29 @@ public final class Review047Test {
     }
 
     private static void testMenuGrid() {
-        check(Keyboard.MenuGrid.COLUMNS == 4 && Keyboard.MenuGrid.ROWS == 2 && Keyboard.MenuGrid.GAP_DP == 8,
-                "工具菜单固定四列两行，内外间距 8dp");
+        check(Keyboard.MenuGrid.COLUMNS == 4 && Keyboard.MenuGrid.ROWS == 3 && Keyboard.MenuGrid.GAP_DP == 8,
+                "工具菜单固定四列三行，内外间距 8dp");
         for (int width : new int[]{280, 320, 360, 393, 480, 720}) {
             boolean even = true, fits = true;
             for (int row : new int[]{36, 45, 50, 58, 62, 78}) {
                 int height = 4 * row + KeyboardGrid.PAD_DP + KeyboardGrid.BOTTOM_DP;
                 Keyboard.MenuGrid grid = new Keyboard.MenuGrid(width, height, 1f);
-                for (int index = 0; index < 8; index++) {
+                for (int index = 0; index < 9; index++) {
                     even &= grid.left(index) == grid.left(0) + index % 4 * (grid.cardWidth + 8)
                             && grid.top(index) == grid.top(0) + index / 4 * (grid.cardHeight + 8);
                 }
                 even &= grid.left(0) >= 8 && grid.top(0) >= 8
                         && Math.abs(width - grid.left(3) - grid.cardWidth - grid.left(0)) <= 1
-                        && Math.abs(height - grid.top(7) - grid.cardHeight - grid.top(0)) <= 1;
+                        && Math.abs(height - grid.top(8) - grid.cardHeight - grid.top(0)) <= 1;
                 for (float scale : new float[]{1f, 1.5f, 2f}) {
                     float base = Keyboard.MenuGrid.LABEL_SP * scale;
-                    for (String action : new String[]{"剪贴板", "常用语", "选择", "功能速览", "清除剪贴板历史", "清除最近符号", "键盘调节", "设置"}) {
+                    for (String action : new String[]{"剪贴板", "常用语", "选择", "功能速览", "清除剪贴板历史", "清除最近符号", "键盘调节", "设置", "标记问题"}) {
                         int length = action.length();
                         float size = grid.fit(base, base * length, base * 1.2f, 1);
                         boolean split = action.startsWith("清除") && Keyboard.MenuGrid.wrap(size, base);
                         if (split) size = grid.fit(base, base * (length - 2), base * 1.2f, 2);
                         fits &= size > 0 && size * (split ? length - 2 : length) <= grid.cardWidth - 4
-                                && size * 1.2f * (split ? 2 : 1) <= grid.cardHeight - 32;
+                                && size * 1.2f * (split ? 2 : 1) <= grid.labelHeight && grid.labelHeight >= 24;
                         if (width == 360 && row == 62 && scale == 1 && length == 7) fits &= split && size == 14;
                         if (width == 720 && scale == 1) fits &= !split;
                     }

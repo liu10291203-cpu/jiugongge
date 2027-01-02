@@ -21,7 +21,7 @@ final class BackupData {
 
     void addClip(String text, boolean pinned) {
         if (clips == null) clips = new ArrayList<>();
-        clips.add(new AbstractMap.SimpleImmutableEntry<>(text, pinned));
+        clips.add(new AbstractMap.SimpleImmutableEntry<>(text, false));
     }
 
     boolean same(BackupData other) {
@@ -168,7 +168,7 @@ final class BackupData {
         orderedPins.forEach((hash, group) -> { if (!group.isEmpty()) result.pins.put(hash, new ArrayList<>(group)); });
         result.learned.keySet().removeIf(key -> {
             int tab = key.indexOf('\t');
-            return tab > 0 && removed.contains(key.substring(0, tab + 1) + WordFrequency.englishDigits(key.substring(tab + 1).replace(" ", "")));
+            return tab > 0 && removed.contains(key.substring(0, tab + 1) + WordFrequency.readingDigits(key.substring(tab + 1)));
         });
         if (result.learned.size() > WordFrequency.LIMIT) {
             List<String> ranked = new ArrayList<>(result.learned.keySet());
@@ -215,14 +215,25 @@ final class BackupData {
         }
         if (incoming.clips == null) result.clips = local.clips;
         else {
-            Map<String, Boolean> merged = new LinkedHashMap<>();
-            for (BackupData source : Arrays.asList(local, incoming)) if (source.clips != null)
-                for (Map.Entry<String, Boolean> clip : source.clips)
-                    merged.merge(clip.getKey(), clip.getValue(), Boolean::logicalOr);
+            // Edits can deliberately produce duplicate texts. Match copies one for one
+            // across backups, without collapsing distinct rows within either list.
+            List<String> merged = new ArrayList<>();
+            Map<String, Integer> copies = new HashMap<>();
+            if (local.clips != null) for (Map.Entry<String, Boolean> clip : local.clips) {
+                merged.add(clip.getKey());
+                copies.merge(clip.getKey(), 1, Integer::sum);
+            }
+            for (Map.Entry<String, Boolean> clip : incoming.clips) {
+                String text = clip.getKey();
+                int n = copies.getOrDefault(text, 0);
+                if (n > 0) copies.put(text, n - 1);
+                else merged.add(text);
+            }
             result.clips = new ArrayList<>();
-            for (boolean pinned : new boolean[]{true, false}) merged.forEach((text, pin) -> {
-                if (pin == pinned && result.clips.size() < LocalTexts.History.LIMIT) result.addClip(text, pin);
-            });
+            for (String text : merged) {
+                if (result.clips.size() == LocalTexts.History.LIMIT) break;
+                result.addClip(text, false);
+            }
             plan.lostClips = merged.size() - result.clips.size();
         }
         return plan;

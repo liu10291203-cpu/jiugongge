@@ -41,4 +41,4 @@ mapfile -t classes < <(find "$out/classes" -name '*.class' | sort)
 sha256sum -c --quiet "$out/app.sha256"
 sha256sum "$out/dex/classes.dex" "$out/lib/arm64-v8a/libjiugong.so" >> "$out/app.sha256"
 python3 build/package.py
-sha256sum build/jiugong-ime-0.1.70-arm64-v8a-unsigned.apk
+sha256sum build/jiugong-ime-0.1.74-arm64-v8a-unsigned.apk

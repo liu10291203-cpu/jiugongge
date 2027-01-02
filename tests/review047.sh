@@ -32,6 +32,7 @@ public final class R {
         public static final int tool_clear_symbols = 20;
         public static final int tool_adjust = 21;
         public static final int tool_settings = 22;
+        public static final int tool_mark = 30;
     }
     public static final class string {
         public static final int app_name = 17;

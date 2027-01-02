@@ -101,7 +101,7 @@ final class Build058Checks {
             check(expected.equals(String.join(" ", Keyboard.syllables)),
                     sample[0] + " 展开左列完整顺序与折叠时相同");
             tap("空格");
-            check(sample[1].contentEquals(ime.text), sample[0] + " 空格仍提交原首选");
+            check(Keyboard.raw.isEmpty() ? sample[1].contentEquals(ime.text) : sample[1].equals(Keyboard.staged) && ime.text.length() == 0, sample[0] + " 空格仍选原首选");
         }
         lookup("64");
         check(Arrays.asList(Keyboard.shown).containsAll(Arrays.asList("那个", "嗯")), "64 折叠候选保留那个和嗯");
@@ -109,7 +109,7 @@ final class Build058Checks {
         check("那个".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "64 简拼那个消耗两键");
         lookup("64");
         tap("词/嗯");
-        check("嗯".contentEquals(ime.text) && "4".equals(Keyboard.raw), "64 折叠点嗯仍按 n 消耗一键");
+        check(ime.text.length() == 0 && "嗯".equals(Keyboard.staged) && "4".equals(Keyboard.raw), "64 折叠点嗯仍按 n 消耗一键");
         lookup("64");
         tap("候选切换");
         CandidatePanel.Item ng = Keyboard.expandedItems.stream()
@@ -177,8 +177,8 @@ final class Build058Checks {
         check("P'7'8'644267".equals(Keyboard.raw) && Keyboard.locks == 3
                 && Arrays.asList(Keyboard.shown).contains("你好"), "展开连续混锁后按余码出候选");
         tap("词/你好");
-        check("P78你好".contentEquals(ime.text) && "7".equals(Keyboard.raw) && Keyboard.locks == 0,
-                "数字与大写按锁定次序随词上屏，保留未消费尾键");
+        check(ime.text.length() == 0 && "P78你好".equals(Keyboard.staged) && "7".equals(Keyboard.raw) && Keyboard.locks == 0,
+                "数字与大写按锁定次序随词暂存，保留未消费尾键");
 
         lookup("649426");
         choose("ni");
@@ -191,7 +191,7 @@ final class Build058Checks {
         choose("ni");
         choose("9");
         tap("词/你");
-        check("你".contentEquals(ime.text) && "9'426".equals(Keyboard.raw) && Keyboard.locks == 1,
+        check(ime.text.length() == 0 && "你".equals(Keyboard.staged) && "9'426".equals(Keyboard.raw) && Keyboard.locks == 1,
                 "先选前一个字时，后面的数字锁留在组合中");
         finishLookup();
         tap("词/好");
@@ -242,7 +242,7 @@ final class Build058Checks {
         tap("6", "4", "4", "2", "6", "7");
         finishLookup();
         tap("词/你好");
-        check("P你好".contentEquals(ime.text) && "7".equals(Keyboard.raw) && Keyboard.locks == 0,
+        check(ime.text.length() == 0 && "P你好".equals(Keyboard.staged) && "7".equals(Keyboard.raw) && Keyboard.locks == 0,
                 "锁 P 选中文候选后只消费匹配前缀，余码仍可继续输入");
     }
 
@@ -272,7 +272,7 @@ final class Build058Checks {
         check("你看看".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "混拼展开点选整词不留尾码");
         lookup("6455");
         tap("词/你");
-        check("你".contentEquals(ime.text) && "55".equals(Keyboard.raw), "同码短候选保留未消费的尾码");
+        check(ime.text.length() == 0 && "你".equals(Keyboard.staged) && "55".equals(Keyboard.raw), "同码短候选保留未消费的尾码");
         lookup("776946");
         check("拼音".equals(Keyboard.shown[0]) && "q'po'xin".equals(Keyboard.display), "容错保留原串切分");
         confirm("qpoxin", "容错回车不改成纠正词读音");
@@ -320,8 +320,8 @@ final class Build058Checks {
             choose("shi");
             check("这是".equals(Keyboard.shown[0]), "94374486536 锁定前段后真实候选有「这是」");
             tap("词/这是");
-            check(prefix.contentEquals(ime.text) && "86536".equals(Keyboard.raw) && Keyboard.locks == 0,
-                    "点选「这是」已提交汉字，只消费前六键");
+            check(ime.text.length() == 0 && prefix.equals(Keyboard.staged) && "86536".equals(Keyboard.raw) && Keyboard.locks == 0,
+                    "点选「这是」暂存汉字，只消费前六键");
             finishLookup();
         }
         check("t'n'ken".equals(Keyboard.display) && Keyboard.syllables.equals(stripItems("t u v 8 T U V")),
@@ -330,7 +330,7 @@ final class Build058Checks {
         choose("t");
         choose("o");
         choose("ken");
-        check(Keyboard.allLocked && "t'o'ken".equals(Keyboard.display) && prefix.contentEquals(ime.text),
+        check(Keyboard.allLocked && "t'o'ken".equals(Keyboard.display) && ime.text.length() == 0 && prefix.equals(Keyboard.staged),
                 prefix + "token 三段全锁且选音未提交");
         confirm(prefix + "token", prefix + "token 精确上屏且状态清空");
         tap("退格");
@@ -352,8 +352,8 @@ final class Build058Checks {
         finishLookup();
         confirm("米hao", "退格重输再选汉字，回车只取未消费的 hao");
         tap("退格");
-        check("米ha".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.size() == 2
-                && data.count("米\tmi") == 1 && data.count("hao") == 1,
+        check("米ha".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.size() == 1
+                && data.count("米\tmi") == 0 && data.count("hao") == 1,
                 "回车独立记余段 hao，不学混合词、不重复记米、不恢复选字");
         enter("64'426");
         tap("音/ni", "音/hao", "退格", "音/gao");

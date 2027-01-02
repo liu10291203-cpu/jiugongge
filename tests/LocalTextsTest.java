@@ -30,7 +30,7 @@ public final class LocalTextsTest {
         h = new History(data);
         h.add("new");
         h = new History(data);
-        check(h.size() == 2 && h.text(1).equals("old") && !h.pinned(1) && !data.getAll().containsKey("time0"),
+        check(h.size() == 2 && h.text(1).equals("old") && !data.getAll().containsKey("time0"),
                 "旧版未置顶记录跨天和重载都不过期，保存时移除旧时间戳");
         h.clear();
         h.add("a");
@@ -39,36 +39,30 @@ public final class LocalTextsTest {
         h.add("a");
         check(h.size() == 3 && h.text(0).equals("a") && h.text(1).equals("c") && h.text(2).equals("b"),
                 "重复复制移到最前，消除旧位置，其余顺序不变");
-        h.toggle(0);
-        h.add("b");
+        data.edit().putBoolean("pin0", true).putBoolean("pin2", true).apply();
+        h = new History(data);
+        check(h.size() == 3 && h.text(0).equals("a") && h.text(1).equals("c") && h.text(2).equals("b")
+                && !data.getAll().containsKey("pin0") && !data.getAll().containsKey("pin2"), "旧置顶只移除标记，原序和条数不变");
+        History.Entry b = h.entry(2);
+        h.used(b);
+        check(h.entry(0) == b && new History(data).text(0).equals("b"), "点用置前并保存身份");
         int writes = data.writes;
         h.add("b");
-        h = new History(data);
-        check(h.size() == 3 && h.pinned(0) && h.text(0).equals("a") && h.text(1).equals("b")
-                && h.text(2).equals("c") && data.writes == writes,
-                "重复复制排在置顶下方第一位，相同首条补收不重复写盘");
-        h.toggle(1);
-        h.add("a");
-        check(h.size() == 3 && h.pinned(0) && h.pinned(1) && h.text(0).equals("a") && h.text(1).equals("b"),
-                "重复制置顶内容仍在置顶区且仅保留一条");
+        check(data.writes == writes && h.entry(0) == b, "重复补收首条不写盘");
+        h.edit(h.entry(2), "新");
+        check(new History(data).text(0).equals("新") && h.entry(1) == b, "编辑保存置前持久化");
         for (int i=0; i<97; i++) h.add("#"+i);
-        check(h.size() == 100 && h.text(2).equals("#96") && h.text(99).equals("c"), "含置顶满 100 条时尚未淘汰");
+        check(h.size() == 100 && h.text(0).equals("#96") && h.text(99).equals("a"), "满 100 条时尚未淘汰");
         h.add("#0");
-        check(h.size() == 100 && h.text(2).equals("#0") && h.text(99).equals("c"), "满额重复复制不误删末条");
+        check(h.size() == 100 && h.text(0).equals("#0") && h.text(99).equals("a"), "满额重复复制不误删末条");
         h.add("#97");
         h = new History(data);
-        check(h.size()==100 && h.pinned(0) && h.pinned(1) && h.text(2).equals("#97") && h.text(3).equals("#0")
-                && h.text(99).equals("#1"), "第 101 条淘汰最旧未置顶并排在置顶区下方");
-        for (int i=2; i<100; i++) h.toggle(i);
-        java.util.Map<String, ?> pinned = data.getAll();
-        check(!h.add("x") && h.size()==100 && h.pinned(99) && data.getAll().equals(pinned),
-                "100 条全置顶时拒收新条，原记录不变");
-        h.toggle(0);
-        check(!h.pinned(99) && h.pinned(98), "取消置顶移至普通区首条");
+        check(h.size()==100 && h.text(0).equals("#97") && h.text(1).equals("#0")
+                && h.text(99).equals("b"), "第 101 条淘汰末条并排首位");
         h.delete(99);
         check(new History(data).size()==99, "删除持久化");
         h.clear();
-        check(new History(data).size()==0, "清空包含置顶且持久化");
+        check(new History(data).size()==0, "清空所有历史且持久化");
         data = new SharedPreferences();
         Phrases p = new Phrases(data);
         check(p.size()>=3 && p.size()<=5, "首次使用预置少量常用语");

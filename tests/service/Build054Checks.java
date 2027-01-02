@@ -16,6 +16,7 @@ final class Build054Checks {
         data = WordFrequency.get(ime.getNoBackupFilesDir());
         preferences();
         erasing();
+        InputSettings.THRESHOLD.save(settings, "3");
         enable(true);
         receipts();
         segments();
@@ -142,13 +143,14 @@ final class Build054Checks {
         tap("词/你");
         EngineWorker.deliver("好", "郝");
         tap("词/郝");
-        check(data.count("你\tni") == 1 && data.count("郝\thao") == 0 && data.count("你郝\tni hao") == 0,
-                "分段继续输入确认前段，末段和整词同槽等待");
+        check("你郝".contentEquals(ime.text) && Keyboard.staged.isEmpty() && data.size() == 0,
+                "分段选完立即写宿主，学习仍可撤销");
         tap("退格");
-        check("426".equals(Keyboard.raw) && ime.text.length() == 1 && data.size() == 1
-                && data.count("你\tni") == 1, "恢复末段只撤销该段和整词，保留先前计数");
-        tap("退格");
-        check("42".equals(Keyboard.raw) && data.size() == 1, "撤销凭据仅生效一次");
+        check("64426".equals(Keyboard.raw) && Keyboard.staged.isEmpty() && ime.text.length() == 0
+                && data.size() == 0, "自动上屏后退格恢复整句原码并取消学习");
+        EngineWorker.deliver("你好", "你");
+        tap("词/你", "退格");
+        check("64426".equals(Keyboard.raw) && ime.text.length() == 0 && data.size() == 0, "还有余码时退格恢复已选段");
         data.clear();
     }
 
@@ -169,7 +171,7 @@ final class Build054Checks {
         for (int n = 1; n <= 3; n++) {
             first(n == 3 ? "空格" : "词/长");
             finish(n == 2 ? "空格" : "词/按");
-            check(data.size() == 1 && data.count(KEY) == n && WORD.contentEquals(ime.text),
+            check(data.count(WORD + "\t" + CODE) == n && data.count(KEY) == n && WORD.contentEquals(ime.text),
                     "同串分段含首选且至少一次点选，整词计数 #" + n);
             enter(CODE);
             EngineWorker.deliver("长安", "长");
@@ -198,19 +200,23 @@ final class Build054Checks {
         first("词/长"); ime.replaceConnection(); finish("词/按");
         first("词/长"); enter("26"); finish("词/按");
         first("词/长"); EngineWorker.deliver("按"); tap("英文","中文","2","6"); finish("词/按");
-        check(data.size() == 0, "删改、重输、移光标再折返、换连接、换框、切模式均中断整串");
+        check(data.count(KEY) == 0, "删改、重输、移光标再折返、换连接、换框、切模式均中断自动造词");
+        data.clear();
         first("词/长"); ime.rejectCommit = true; finish("词/按"); ime.rejectCommit = false;
-        check(data.size() == 0 && ime.text.length() == 1, "末段提交失败整词不计数");
+        check(data.size() == 0 && ime.text.length() == 0 && WORD.equals(Keyboard.staged), "整句拒收时保留待上屏且不计数");
+        tap("清空");
         enable(false); first("词/长"); enable(true); finish("词/按");
         first("词/长"); enable(false); enable(true); finish("词/按");
-        check(data.size() == 0, "关闭学习时不暂存，中途关闭再开不接续");
+        check(data.count(KEY) == 0, "关闭学习时不暂存造词，中途关闭再开不接续");
+        data.clear();
         enter("2426464"); EngineWorker.deliver("长"); tap("词/长"); EngineWorker.deliver("你好"); tap("词/你好");
         check(data.size() == 0, "简拼不拼入整词");
+        tap("清空");
         enter("242642"); EngineWorker.deliver("长"); tap("词/长"); EngineWorker.deliver("按"); tap("词/按");
-        // 常常 (chang'c) now covers all six keys. Tapping the non-leading
-        // fully typed 长 may learn that character alone, never 长按.
-        check(data.size() == 1 && data.count("长\tchang") == 1 && data.count(KEY) == 0,
-                "混拼整词前移后只学主动点选的完整前段，未打完的补全不拼入整词");
+        settle();
+        check(data.count("长按\t242642") == 1 && data.size() == 1 && "长按".contentEquals(ime.text),
+                "混拼自动上屏只记整句原码，不拆记前段或补全词");
+        tap("清空");
         data.clear();
         enter("24264746646");
         EngineWorker.deliver("长"); tap("词/长");
@@ -219,7 +225,7 @@ final class Build054Checks {
         tap("候选切换", "词/拼音");
         settle();
         check("长拼音".contentEquals(ime.text) && data.count("长拼音\tchang pin yin") == 1
-                && data.count("拼音\tpin yin") == 1 && data.size() == 2, "纠正末段按完整读音拼入整词");
+                && data.count("拼音\tpin yin") == 0 && data.count("长拼音\t24264746646") == 1, "纠正末段只计原码整句，造词沿用完整读音");
         data.clear();
         for (int n : new int[]{7,6}) {
             enter("24264".repeat(n));
@@ -228,20 +234,24 @@ final class Build054Checks {
                 tap("词/长");
             }
             settle();
-            check(ime.text.length() == n && data.size() == (n == 6 ? 1 : 0), "整词六字边界 #" + n);
+            String word = "长".repeat(n);
+            check(ime.text.length() == n && data.count(word + "\t" + "24264".repeat(n)) == 1,
+                    "跨过六字仍按原码学习整句 #" + n);
+            check(data.count(word + "\t" + "chang ".repeat(n - 1) + "chang") == (n == 6 ? 1 : 0),
+                    "分段自动造词仍限六字 #" + n);
         }
         data.clear();
         first("词/长"); EngineWorker.deliver("安","按"); tap("置顶/按", "词/按");
         settle();
-        check(data.count(KEY) == 1 && data.size() == 1, "全拼可靠的置顶段参与整词，不另学置顶词");
+        check(data.count(KEY) == 1 && data.count(WORD + "\t" + CODE) == 1, "全拼可靠的置顶段参与整词，不另学置顶词");
         personal.edit().clear().apply();
         personal.edit().putString("words_v1", "按\tan").apply();
         first("词/长"); EngineWorker.deliver("安"); tap("词/按");
         settle();
-        check(data.count(KEY) == 2 && data.size() == 1, "自定义全拼段按显式读音参与整词");
+        check(data.count(KEY) == 2 && data.count(WORD + "\t" + CODE) == 2, "自定义全拼段按显式读音参与整词");
         personal.edit().putString("words_v1", "按\tan\n按\tbo").apply();
         first("词/长"); EngineWorker.deliver("安"); tap("词/按");
-        check(data.count(KEY) == 2 && data.size() == 1 && WORD.contentEquals(ime.text),
+        check(data.count(KEY) == 2 && data.count(WORD + "\t" + CODE) == 2 && WORD.contentEquals(ime.text),
                 "同码自定义多读音无法唯一确认，照常提交但不拼词");
         personal.edit().clear().apply();
         data.clear();
@@ -309,7 +319,7 @@ final class Build054Checks {
         check(Arrays.equals(order.folded(), new String[]{"长","长安","长按","长案","厂","常"})
                 && order.expanded().corrections[0].equals("长安"), "容错重合保持原位置与身份且不占名额");
         check(new FrequencyRanking(data, c, null, Collections.emptyList(), new String[0],
-                Collections.emptySet(), 50).folded().length == 0, "原结果为空时不产生学习首选");
+                Collections.emptySet(), 50).folded().length > 0, "原结果为空时仍能召回同码学习词");
         String[] ordinary = {"长","厂","场","常"};
         data.clear();
         learn(WORD, "chang an", 3);

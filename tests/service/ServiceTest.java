@@ -3,6 +3,7 @@ package app.jiugong.ime;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -57,7 +58,7 @@ final class Keyboard {
     static boolean night;
     boolean themeChanged(int uiMode) { return night != ((uiMode & 0x30) == 0x20); }
     void loadLayouts(android.content.SharedPreferences settings) {}
-    interface Listener { void key(String action); }
+    interface Listener { void key(String action); default boolean canForget(String word) { return false; } }
     static Listener dispatch;
     static BackspaceRepeat repeat;
     static Runnable next;
@@ -65,36 +66,52 @@ final class Keyboard {
     static Composition.State state;
     static String[] shown;
     static String[] suggestions = {};
+    static List<String> quickSymbols = Collections.emptyList();
     static Calculation calculation;
     static List<LocalTexts.Phrases.Entry> abbreviations;
     static Consumer<LocalTexts.Phrases.Entry> chooseAbbreviation;
     static ExpandedCandidates more;
     static java.util.List<String> expandedWords;
     static java.util.List<CandidatePanel.Item> expandedItems = java.util.Collections.emptyList();
-    static String display;
+    static String display, staged;
     String readingText() { return display; }
     static java.util.List<String> syllables;
     static JiugongService.Mode mode;
     static String enterLabel;
     static CandidateBox box;
     static boolean tools;
+    static List<String> shortcuts = Collections.emptyList();
+    static String confirmation;
     static String activeTool;
     static String[] marks;
     static boolean extending, canCopy;
     static TextPanel panel;
     static TextPanel.Listener actions;
-    static android.inputmethodservice.InputMethodService local;
+    static android.inputmethodservice.InputMethodService local, abbreviation;
+    static Consumer<Boolean> focusEdit;
     static Consumer<String> finishEdit;
     static String feedback;
-    android.view.inputmethod.InputConnection beginClipEdit(String text, Consumer<String> finish) {
+    static int revealIndex;
+    android.view.inputmethod.InputConnection beginTextEdit(String text, String abbr, boolean inAbbr,
+            Consumer<Boolean> focus, Consumer<String> finish) {
         local = new android.inputmethodservice.InputMethodService();
         local.text.append(text);
+        if (abbr != null) {
+            abbreviation = new android.inputmethodservice.InputMethodService();
+            abbreviation.text.append(abbr);
+        }
+        focusEdit = focus;
         finishEdit = finish;
-        return local.getCurrentInputConnection();
+        return editorConnection(inAbbr);
     }
-    String clipDraft() { return local.text.toString(); }
-    void endClipEdit() { local = null; finishEdit = null; }
-    void clipKey(int code) { local.sendDownUpKeyEvents(code); }
+    android.view.inputmethod.InputConnection editorConnection(boolean inAbbr) {
+        return (inAbbr ? abbreviation : local).getCurrentInputConnection();
+    }
+    String textDraft() { return local.text.toString(); }
+    String abbreviationDraft() { return abbreviation == null ? null : abbreviation.text.toString(); }
+    void focusField(boolean inAbbr) { focusEdit.accept(inAbbr); }
+    void endTextEdit() { local = abbreviation = null; finishEdit = null; focusEdit = null; }
+    void localKey(int code, boolean inAbbr) { (inAbbr ? abbreviation : local).sendDownUpKeyEvents(code); }
     void feedback(String message) { feedback = message; }
     static boolean swipeEnabled;
     static String deleteHint;
@@ -103,14 +120,24 @@ final class Keyboard {
     void openTool(String name) {
         if (!tools) throw new AssertionError("tool without toolbar");
         repeat.stop();
+        confirmation = null;
         activeTool = name;
         panel = null;
     }
-    void showTexts(TextPanel content, TextPanel.Listener listener) {
+    void showTexts(TextPanel content, TextPanel.Listener listener, int reveal) {
         panel = content;
         actions = listener;
+        revealIndex = reveal;
     }
     void showToolMenu() {}
+    void showToolbarEditor() {
+        if (!"工具库".equals(activeTool)) throw new AssertionError("工具库必须独立打开");
+    }
+    void confirmClear(String action) { confirmation = action; }
+    void refreshTools(String active) {
+        shortcuts = tools ? new InputSettings.Tools(service.getSharedPreferences("settings", 0)).visible()
+                : Collections.emptyList();
+    }
     static String heightText;
     static boolean fillingHeight;
     void showHeightPanel(String text, boolean filling) {
@@ -146,7 +173,7 @@ final class Keyboard {
         next = null;
         task.run();
     }
-    void clear() { activeTool=null; panel=null; tools=false; repeat.stop(); raw=""; shown=new String[0]; suggestions=new String[0]; display=""; syllables=new java.util.ArrayList<>(); locks=0; allLocked=false; enterLabel="回车"; }
+    void clear() { activeTool=confirmation=null; shortcuts=quickSymbols=Collections.emptyList(); panel=null; tools=false; repeat.stop(); raw=""; shown=new String[0]; suggestions=new String[0]; display=""; syllables=new java.util.ArrayList<>(); locks=0; allLocked=false; enterLabel="回车"; }
     static boolean uppercase, locked;
     static boolean phone;
     static int rowHeight, candidateHeight, candidateSize, layoutCount;
@@ -182,7 +209,7 @@ final class Keyboard {
     void toggleCandidates() { box.toggle(); }
     boolean expanded() { return box.expanded(); }
     void bar(JiugongService.Mode m, Composition c, String[] words, ExpandedCandidates expanded,
-             boolean loading, boolean failed, String[] next, boolean available, java.util.List<String> marked,
+             boolean loading, boolean failed, String[] next, List<String> symbols, boolean available, java.util.List<String> marked,
              FrequencyRanking ranking, Calculation current, List<LocalTexts.Phrases.Entry> matches,
              Consumer<LocalTexts.Phrases.Entry> choose) {
         abbreviations = matches;
@@ -190,11 +217,15 @@ final class Keyboard {
         calculation = current;
         pins = marked;
         if (activeTool != null) repeat.stop();
+        confirmation = null;
         activeTool = null;
         tools = available;
+        refreshTools(null);
         panel = null;
         suggestions = next;
+        quickSymbols = symbols;
         raw = c.input();
+        staged = c.pendingText();
         state = c.state();
         shown = words;
         more = expanded;
@@ -339,11 +370,12 @@ public final class ServiceTest {
             tap("音/zai");
             EngineWorker.deliver("现在","现");
             tap("词/现");
-            check("现".contentEquals(ime.text) && "zai'94343".equals(EngineWorker.input)
+            check(ime.text.length() == 0 && "现".equals(Keyboard.staged) && "zai'94343".equals(EngineWorker.input)
                     && Keyboard.locks == 1 && Keyboard.syllables.contains("zhe") && Keyboard.box.expanded() == expanded,
-                    "部分上屏保留后续锁定及面板 expanded=" + expanded);
+                    "分段待上屏保留后续锁定及面板 expanded=" + expanded);
             EngineWorker.deliver("在这个", "在這个");
             tap("空格");
+            check(Keyboard.staged.isEmpty(), "空格选完末段清除暂存 expanded=" + expanded);
             check("现在这个".contentEquals(ime.text) && Keyboard.raw.isEmpty() && Keyboard.locks == 0
                     && !Keyboard.box.expanded(), "空格提交剩余整句并收起 expanded=" + expanded);
         }
@@ -370,8 +402,8 @@ public final class ServiceTest {
                 && Arrays.asList(Keyboard.shown).containsAll(Arrays.asList("月黑风高", "一狠二狠", "问官答花")),
                 "折叠候选不能点选兜底的喆");
         tap("候选切换","词/喆");
-        check("喆".contentEquals(ime.text) && "4".equals(EngineWorker.input) && Keyboard.box.expanded(),
-                "展开点选兜底的喆，部分上屏保留余码 4");
+        check(ime.text.length() == 0 && "喆".equals(Keyboard.staged) && "4".equals(EngineWorker.input) && Keyboard.box.expanded(),
+                "展开点选兜底的喆，分段待上屏保留余码 4");
         ime.text.setLength(0);
         start(TYPE_CLASS_TEXT);
         Function<String, String[]> lookup = k -> new String[]{"給","溼","和","个","黑你","给","给你"};
@@ -387,25 +419,25 @@ public final class ServiceTest {
         check(Keyboard.more.groups.get("he").contains("和") && Keyboard.more.groups.get("ge").contains("个"),
                 "展开使用补查分组");
         tap("词/和", "词/和");
-        check("和".contentEquals(ime.text) && "464".equals(EngineWorker.input)
-                && Keyboard.more == null && Keyboard.box.expanded(), "展开点补充的和仅上屏一次，保留 464 与展开状态");
+        check(ime.text.length() == 0 && "和".equals(Keyboard.staged) && "464".equals(EngineWorker.input)
+                && Keyboard.more == null && Keyboard.box.expanded(), "展开点补充的和仅暂存一次，保留 464 与展开状态");
         tap("重输","4","3","4","6","4","空格","6","4");
         EngineWorker.deliver("给你","给");
-        check("和给你".contentEquals(ime.text) && "64".equals(EngineWorker.input),
+        check("给你".contentEquals(ime.text) && "64".equals(EngineWorker.input),
                 "空格及后续按键不等补查，按原首选和队列顺序执行");
         tap("重输","4","3","4","6","4");
         EngineWorker.deliver("给你","给");
         tap("候选切换");
         EngineWorker.deliverMore(lookup);
         tap("候选切换","候选切换","空格");
-        check("和给你给你".contentEquals(ime.text) && EngineWorker.supplement == null && Keyboard.more == null,
+        check("给你给你".contentEquals(ime.text) && EngineWorker.supplement == null && Keyboard.more == null,
                 "展开中收到补查，再收放和空格仍提交给你并取消迟到补查");
         tap("4","3","4","6","4","音/gei");
         EngineWorker.deliver("给你","给");
         EngineWorker.deliverMore(k -> { throw new AssertionError(k); });
         tap("候选切换","词/和","词/给");
-        check("和给你给你给".contentEquals(ime.text) && "64".equals(EngineWorker.input),
-                "锁音后不使用旧补查，原候选部分上屏正常");
+        check("给你给你".contentEquals(ime.text) && "给".equals(Keyboard.staged) && "64".equals(EngineWorker.input),
+                "锁音后不使用旧补查，原候选分段待上屏正常");
         ime.text.setLength(0);
         start(TYPE_CLASS_TEXT);
     }
@@ -757,7 +789,7 @@ public final class ServiceTest {
         tap("6","4","4","2","6");
         EngineWorker.deliver("你","你好");
         tap("词/你");
-        check("426".equals(Keyboard.raw) && Keyboard.suggestions.length == 0, "部分上屏不出联想");
+        check("426".equals(Keyboard.raw) && Keyboard.suggestions.length == 0, "分段待上屏不出联想");
         fresh();
         birthday();
         tap("空格");
@@ -789,7 +821,7 @@ public final class ServiceTest {
 
     static void testTools() {
         fresh();
-        tap("清除剪贴板历史");
+        tap("菜单", "清除剪贴板历史");
         check(Keyboard.tools && ime.clipboard.listener != null && ime.clipboard.reads > 0,
                 "普通框空闲显示入口，监听启动时主动读取");
         tap("剪贴板");
@@ -804,7 +836,9 @@ public final class ServiceTest {
         tap("剪贴板", "剪贴板");
         check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals("x") && ime.clipboard.reads == reads + 1,
                 "监听漏收时重新打开面板补收当前敏感文字，关闭不读取");
+        act(TextPanel.Action.MENU, 0);
         act(TextPanel.Action.DELETE, 0);
+        act(TextPanel.Action.CONFIRM_DELETE, 0);
         check(Keyboard.panel.size() == 0 && ime.clipboard.reads == reads + 1, "删除当前条目后刷新不立即补回");
         StringBuilder sample = new StringBuilder("sample");
         ime.clipboard.copy(sample, true);
@@ -825,49 +859,36 @@ public final class ServiceTest {
         String prefix = "字".repeat(255);
         String longClip = prefix + "🙂\n第二行";
         ime.clipboard.copy(longClip, false);
-        act(TextPanel.Action.TOGGLE, 0);
-        act(TextPanel.Action.PIN, 0);
-        act(TextPanel.Action.TOGGLE, 0);
-        check(Keyboard.panel.label(0).equals("● " + prefix + "…") && Keyboard.panel.triangle(0).equals("▼")
-                && ime.text.length() == 0, "置顶长文展开保留圆点，预览省略不截半个表情，三角不上屏");
+        check(Keyboard.panel.label(0).equals(prefix + "…"), "长文本预览有界且无置顶标记");
         act(TextPanel.Action.SELECT, 0);
-        check(longClip.contentEquals(ime.text) && Keyboard.panel.expanded(0), "展开中点省略预览上屏原文，保持展开");
-        act(TextPanel.Action.TOGGLE, 0);
-        check(Keyboard.panel.triangle(0).equals("▶") && Keyboard.panel.pinned(0) && longClip.contentEquals(ime.text),
-                "展开后再点同一三角收起，置顶不变且不重复上屏");
+        check(longClip.contentEquals(ime.text), "短按省略预览仍上屏原文");
+        fresh();
         resetClipboardPanel();
-        ime.text.setLength(0);
         ime.clipboard.copy("a", false);
         ime.clipboard.copy("b", false);
-        check(Keyboard.panel.size() == 2 && android.os.Handler.pending == null, "复制触发在屏刷新，不调度过期清理");
-        check(!Keyboard.panel.expanded(0) && Keyboard.panel.triangle(1).equals("▶"), "剪贴板初始收起");
-        act(TextPanel.Action.TOGGLE, 0);
-        check(Keyboard.panel.expanded(0) && Keyboard.panel.triangle(0).equals("▼")
-                && Keyboard.panel.description(0).contains("未置顶，已展开"), "三角形展开并朗读状态");
-        act(TextPanel.Action.TOGGLE, 0);
-        check(!Keyboard.panel.expanded(0) && ime.text.length() == 0, "再点收起不触发上屏");
-        act(TextPanel.Action.TOGGLE, 0);
-        act(TextPanel.Action.TOGGLE, 1);
-        check(!Keyboard.panel.expanded(0) && Keyboard.panel.expanded(1), "另一条展开时旧条收起");
         TextPanel old = Keyboard.panel;
-        act(TextPanel.Action.PIN, 1);
+        ime.rejectCommit = true;
+        act(TextPanel.Action.SELECT, 1);
+        ime.rejectCommit = false;
+        check(old == Keyboard.panel && old.text(0).equals("b"), "剪贴板拒收不排序");
+        act(TextPanel.Action.SELECT, 1);
         Keyboard.actions.click(old, TextPanel.Action.SELECT, 0);
-        check(Keyboard.panel.pinned(0) && ime.text.length() == 0, "置顶移到列表顶部，旧行点击失效");
-        check(!Keyboard.panel.expanded(1) && Keyboard.panel.label(0).equals("● " + Keyboard.panel.text(0))
-                && Keyboard.panel.description(0).contains("已置顶，已收起"), "置顶重绘收起并保留圆点和朗读标记");
-        act(TextPanel.Action.TOGGLE, 0);
-        check(Keyboard.panel.label(0).startsWith("● ") && Keyboard.panel.description(0).contains("已置顶，已展开"),
-                "展开时保留置顶标记");
-        tap("剪贴板","剪贴板");
-        check(!Keyboard.panel.expanded(0) && Keyboard.panel.pinned(0) && ime.text.length() == 0,
-                "重新打开剪贴板不保留展开状态");
-        act(TextPanel.Action.TOGGLE, 0);
-        act(TextPanel.Action.PIN, 0);
-        act(TextPanel.Action.TOGGLE, 1);
+        check(Keyboard.panel.text(0).equals("a") && "a".contentEquals(ime.text), "成功点用置前，旧行号失效");
+        tap("剪贴板", "剪贴板");
+        check(Keyboard.panel.text(0).equals("a"), "补收同一系统剪贴不覆盖点用顺序");
+        act(TextPanel.Action.MENU, 1);
+        check(Arrays.equals(Keyboard.panel.actions(), new TextPanel.Action[]{TextPanel.Action.EXTRACT, TextPanel.Action.EDIT, TextPanel.Action.DELETE}),
+                "剪贴板菜单有智能提取、编辑和删除");
         act(TextPanel.Action.DELETE, 1);
-        check(Keyboard.panel.size()==1 && !Keyboard.panel.pinned(0) && !Keyboard.panel.expanded(1), "取消置顶与逐项删除");
-        act(TextPanel.Action.SELECT, 0);
-        check(Keyboard.tools && Keyboard.panel.clipboard && "a".contentEquals(ime.text), "剪贴板点选上屏后保持打开");
+        TextPanel pending = Keyboard.panel;
+        act(TextPanel.Action.CONFIRM_DELETE, 0);
+        act(TextPanel.Action.CLOSE, 1);
+        Keyboard.actions.click(pending, TextPanel.Action.CONFIRM_DELETE, 1);
+        check(Keyboard.panel.size() == 2 && !Keyboard.panel.hasMenu(), "取消或错位确认不删除剪贴板");
+        act(TextPanel.Action.MENU, 1);
+        act(TextPanel.Action.DELETE, 1);
+        act(TextPanel.Action.CONFIRM_DELETE, 1);
+        check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals("a"), "剪贴板确认删除只删目标");
         int readsBeforeClear = ime.clipboard.reads;
         tap("菜单", "清除剪贴板历史");
         check(Keyboard.panel == null && ime.clipboard.reads == readsBeforeClear && android.os.Handler.pending == null
@@ -1023,8 +1044,8 @@ public final class ServiceTest {
         EngineWorker.deliver("你好", "你");
         check("ni'ha".equals(Keyboard.display) && Keyboard.locks == 1, "改音解锁后只截第二段");
         tap("词/你");
-        check("你".contentEquals(ime.text) && "42".equals(Keyboard.raw)
-                && "ha".equals(Keyboard.display), "部分提交后余码 42 立即显示 ha");
+        check(ime.text.length() == 0 && "你".equals(Keyboard.staged) && "42".equals(Keyboard.raw)
+                && "ha".equals(Keyboard.display), "分段选词后余码 42 立即显示 ha");
         EngineWorker.deliver("好");
         check("ha".equals(Keyboard.display) && "好".equals(Keyboard.shown[0]), "余码回包不补尾字母");
 
@@ -1085,7 +1106,7 @@ public final class ServiceTest {
         check("64'426".equals(Keyboard.raw) && ime.text.length() == 0, "仅恢复一次，后续退格逐个解锁并保留分词符");
         EngineWorker.deliver("你","你好");
         tap("空格","退格");
-        check("64'426".equals(Keyboard.raw) && ime.text.length() == 0, "空格部分上屏后恢复完整原串");
+        check("64'426".equals(Keyboard.raw) && ime.text.length() == 0, "空格分段待上屏后恢复完整原串");
         tap("退格");
         check("64'42".equals(Keyboard.raw), "再退格正常删一位");
         fresh();
@@ -1709,7 +1730,7 @@ public final class ServiceTest {
         EngineWorker.Result pending = EngineWorker.pending;
         EngineWorker.pending = null;
         pending.show(base, ExpandedCandidates.supplement(EngineWorker.request, base, lookup));
-        check(extra.contentEquals(ime.text) && "464".equals(Keyboard.raw), "补查项置顶上屏后按原偏移保留余码");
+        check(ime.text.length() == 0 && extra.equals(Keyboard.staged) && "464".equals(Keyboard.raw), "补查项置顶选段后按原偏移保留余码");
         fresh();
         tap("4","3","4","6","4");
         EngineWorker.deliver(base);
@@ -1821,7 +1842,7 @@ public final class ServiceTest {
 
     static void testRetention() {
         fresh();
-        tap("清除剪贴板历史", "清除最近符号");
+        tap("菜单", "清除剪贴板历史", "菜单", "清除最近符号");
         android.content.SharedPreferences clips = ime.getSharedPreferences(LocalTexts.CLIPS, 0);
         android.content.SharedPreferences symbols = ime.getSharedPreferences("symbols", 0);
         int reads = ime.clipboard.reads;
@@ -1834,7 +1855,7 @@ public final class ServiceTest {
         stale.onPrimaryClipChanged();
         check(ime.clipboard.listener != null && ime.clipboard.reads == reads + 1
                 && new LocalTexts.History(clips).text(0).equals("a"), "重新显示补收隐藏期间的复制，旧回调仍无效");
-        tap("清除剪贴板历史");
+        tap("菜单", "清除剪贴板历史");
         ime.onWindowHidden();
         ime.clipboard.copy("a", true);
         ime.onWindowShown();
@@ -1887,7 +1908,7 @@ public final class ServiceTest {
         ime.onWindowShown();
         check(ime.clipboard.listener == null, "结束输入后窗口回调不能重新启用监听");
         fresh();
-        tap("清除剪贴板历史", "清除最近符号", "符号", "符号分类/最近使用");
+        tap("菜单", "清除剪贴板历史", "菜单", "清除最近符号", "符号", "符号分类/最近使用");
         check(Keyboard.recent.isEmpty() && RecentSymbols.load(symbols).isEmpty()
                 && new LocalTexts.History(clips).size() == 0, "两项清除同步生效，重开无残留");
         tap("符号返回","收起");
@@ -1956,7 +1977,7 @@ public final class ServiceTest {
 
     static void testPasswordClipboard(int sdk) {
         fresh();
-        tap("清除剪贴板历史");
+        tap("菜单", "清除剪贴板历史");
         android.content.SharedPreferences clips = ime.getSharedPreferences(LocalTexts.CLIPS, 0);
         LocalTexts.History.shared(clips).add("原记录");
         for (boolean sensitive : new boolean[]{false, true}) {
@@ -2081,7 +2102,7 @@ public final class ServiceTest {
                     tap("符号返回");
                     break;
                 case "长按/1": expected += "1"; break;
-                case "空格": break;
+                case "空格": expected = ""; break;
                 default: expected += action;
             }
             check(expected.contentEquals(ime.text) && Keyboard.raw.equals("426")
@@ -2091,6 +2112,11 @@ public final class ServiceTest {
             ime.rejectCommit = true;
             EngineWorker.deliver("你");
             ime.rejectCommit = false;
+            if (action.equals("空格")) {
+                check(ime.text.length() == 0 && "你".equals(Keyboard.staged) && "4268".equals(Keyboard.raw),
+                        "空格选段后排队数字追加到剩余拼音");
+                continue;
+            }
             check(ime.text.length() == 0 && Keyboard.raw.equals("64'426")
                     && Keyboard.shown.length != 0 && Keyboard.mode == JiugongService.Mode.PINYIN,
                     "拒收不清组合、不切页、不执行排队后续动作 " + action);
@@ -2228,6 +2254,7 @@ public final class ServiceTest {
         ime = new JiugongService();
         // These simulated worker replies assert exact native order, including empty results.
         InputSettings.ENGLISH.save(ime.getSharedPreferences("settings", 0), false);
+        InputSettings.LEARNING.save(ime.getSharedPreferences("settings", 0), false);
         android.content.SharedPreferences clips = ime.getSharedPreferences(LocalTexts.CLIPS, 0);
         clips.edit().putInt("count", 1).putString("text0", "x").putLong("time0", 1L).apply();
         ime.onCreate();
@@ -2269,8 +2296,8 @@ public final class ServiceTest {
         String[] longCandidates = {"海鸥核问题", "海鸥", "海", "鸥", "核问题"};
         composeLong(longCandidates);
         tap("词/海");
-        check("海".contentEquals(ime.text) && "68'43'936'84".equals(EngineWorker.input)
-                && !Keyboard.box.expanded(), "折叠状态部分上屏保留剩余拼音");
+        check(ime.text.length() == 0 && "海".equals(Keyboard.staged) && "68'43'936'84".equals(EngineWorker.input)
+                && !Keyboard.box.expanded(), "折叠状态分段待上屏保留剩余拼音");
         EngineWorker.deliver("鸥核问题", "鸥", "核问题");
         tap("清空");
         ime.text.setLength(0);
@@ -2278,24 +2305,27 @@ public final class ServiceTest {
         tap("候选切换");
         check(Keyboard.box.expanded(), "长串候选展开");
         tap("词/海");
-        check("海".contentEquals(ime.text) && "68'43'936'84".equals(EngineWorker.input)
-                && Keyboard.box.expanded(), "展开状态部分上屏保持展开");
+        check(ime.text.length() == 0 && "海".equals(Keyboard.staged) && "68'43'936'84".equals(EngineWorker.input)
+                && Keyboard.box.expanded(), "展开状态分段待上屏保持展开");
         tap("词/鸥");
-        check("海".contentEquals(ime.text) && "68'43'936'84".equals(EngineWorker.input),
+        check(ime.text.length() == 0 && "海".equals(Keyboard.staged) && "68'43'936'84".equals(EngineWorker.input),
                 "异步查询期间快速连选不重复上屏");
         EngineWorker.deliver("鸥核问题", "鸥", "核问题");
         tap("词/鸥");
-        check("海鸥".contentEquals(ime.text) && "43'936'84".equals(EngineWorker.input)
+        check(ime.text.length() == 0 && "海鸥".equals(Keyboard.staged) && "43'936'84".equals(EngineWorker.input)
                 && Keyboard.box.expanded(), "逐词选择继续保留剩余组合");
         EngineWorker.deliver("核问题");
         tap("词/核问题");
+        check("海鸥核问题".contentEquals(ime.text) && Keyboard.staged.isEmpty(),
+                "展开点选末段立即上屏整句");
+        tap("词/海鸥核问题");
         check("海鸥核问题".contentEquals(ime.text) && Keyboard.raw.isEmpty()
-                && !Keyboard.box.expanded(), "选完剩余组合后收起候选框");
+                && !Keyboard.box.expanded(), "选完收起候选框，过期的整句点击不重复提交");
         ime.text.setLength(0);
         composeLong(new String[]{"海", "海鸥", "鸥", "核问题"});
         tap("空格");
-        check("海".contentEquals(ime.text) && "68'43'936'84".equals(EngineWorker.input),
-                "空格首选部分上屏保留剩余拼音");
+        check(ime.text.length() == 0 && "海".equals(Keyboard.staged) && "68'43'936'84".equals(EngineWorker.input),
+                "空格首选分段待上屏保留剩余拼音");
         EngineWorker.deliver("鸥核问题", "鸥", "核问题");
         tap("清空");
         ime.text.setLength(0);
@@ -2481,6 +2511,7 @@ public final class ServiceTest {
         FeedbackChecks.run();
         CorrectionServiceChecks.run(args[0]);
         AbbreviationChecks.run();
+        Build072Checks.run();
         System.out.println("ServiceTest passed=" + count);
     }
 }

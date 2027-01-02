@@ -146,11 +146,11 @@ final class FrequencyChecks {
         lookup("86536");
         check(Arrays.asList(Keyboard.shown).indexOf("token") == 1, "英文词共用调低后的门槛");
         InputSettings.THRESHOLD.reset(settings);
-        check(!Arrays.asList(Keyboard.shown).contains("token") && data.count("token") == 2,
-                "单项恢复立即按三次重判英文词，保留两次记录");
+        check(Arrays.asList(Keyboard.shown).contains("token") && data.count("token") == 2,
+                "单项恢复立即按一次重判英文词，保留两次记录");
         data.add("token", null);
         lookup("86536");
-        check(Arrays.asList(Keyboard.shown).indexOf("token") == 1, "恢复默认后第三次英文词靠前");
+        check(Arrays.asList(Keyboard.shown).indexOf("token") == 1, "恢复默认后第三次英文词仍靠前");
         resetWithData();
         enable(true);
         check(rank() == 2, "重新开启学习后原计数仍能靠前");
@@ -175,7 +175,6 @@ final class FrequencyChecks {
         new LocalTexts.Phrases(phrases).add("保留");
         LocalTexts.History history = LocalTexts.History.shared(clips);
         history.add("保留");
-        history.toggle(0);
         RecentSymbols.save(symbols, Collections.singletonList("+"));
         List<SharedPreferences> stores = Arrays.asList(personal, phrases, clips, symbols);
         List<Map<String, ?>> snapshots = new ArrayList<>();
@@ -209,13 +208,14 @@ final class FrequencyChecks {
         for (int index = 0; index < stores.size(); index++)
             check(!snapshots.get(index).isEmpty() && snapshots.get(index).equals(stores.get(index).getAll()),
                     "服务全局恢复不改变具名存储：" + Arrays.asList("个人词语及置顶隐藏", "常用语", "剪贴板", "最近符号").get(index));
-        check(history.size() == 1 && history.pinned(0) && history.text(0).equals("保留"), "剪贴板服务缓存与置顶状态保留");
+        check(history.size() == 1 && history.text(0).equals("保留"), "剪贴板服务缓存保留");
         history.clear();
         for (SharedPreferences store : stores) store.edit().clear().apply();
         show();
     }
 
     private static void thresholdAndSwitch() throws Exception {
+        InputSettings.THRESHOLD.save(settings, "3");
         enable(false);
         for (int i = 0; i < 20; i++) {
             show();
@@ -244,7 +244,7 @@ final class FrequencyChecks {
             tap("词/" + exact[0]);
             if (!exact[0].contentEquals(ime.text)) throw new AssertionError("点首选");
         }
-        check(data.size() == 1 && data.count(key) == 100, "点首选和空格各 100 次均未学习");
+        check(data.size() == 1 && data.count(key) == 100, "点首选和空格各 100 次后立即换框，均取消待确认槽");
         show();
         tap("候选切换");
         check(Keyboard.expandedWords.indexOf(chosen) == 1 && Keyboard.expandedWords.get(0).equals(exact[0]),
@@ -299,7 +299,7 @@ final class FrequencyChecks {
         settle();
         show();
         tap("置顶/" + chosen, "置顶/" + exact[0], "词/" + chosen);
-        check(data.count(key) == 3, "非首位的手动置顶词不学");
+        check(data.count(key) == 3, "非首位的手动置顶词上屏后也需等待确认");
         show();
         tap("置顶/" + chosen, "置顶/" + exact[0]);
         check(rank() == 2, "取消置顶恢复已有学习顺序");
@@ -378,8 +378,8 @@ final class FrequencyChecks {
         check(Arrays.asList(Keyboard.more.corrections).contains(correction), "确认使用真实容错组样本");
         tap("词/" + correction);
         settle();
-        check(data.size() == 1 && data.count("你好\tni hao") == 1 && correction.contentEquals(ime.text),
-                "单段展开点选非首选纠正词按正确读音学习");
+        check(data.size() == 1 && data.count("你好\t65426") == 1 && correction.contentEquals(ime.text),
+                "单段展开纠正词绑定实际按键串");
         data.clear();
     }
 
@@ -467,8 +467,8 @@ final class FrequencyChecks {
         check(extra != null, "真实引擎补查存在展开独有精确候选");
         tap("词/" + extra);
         settle();
-        check(data.size() == 1 && data.entries().get(0).count == 1 && extra.contentEquals(ime.text),
-                "仅展开可见的独立词段实际提交一次只加一");
+        check(data.size() == 0 && extra.equals(Keyboard.staged) && ime.text.length() == 0,
+                "仅展开可见的独立词段未提交不计次");
         data.clear();
     }
 

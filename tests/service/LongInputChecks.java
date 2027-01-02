@@ -63,8 +63,8 @@ final class LongInputChecks {
                 && FIRST.equals(Keyboard.shown[0]) && Arrays.asList(Keyboard.shown).contains("我"),
                 "82 位锁前两段仍有整句首选和可部分上屏的单字");
         tap("词/我");
-        check("我".contentEquals(ime.text) && Keyboard.locks == 1
-                && ("wen'" + code.substring(5)).equals(Keyboard.raw), "部分上屏只消费前两键，保留第二锁音和余码");
+        check(ime.text.length() == 0 && "我".equals(Keyboard.staged) && Keyboard.locks == 1
+                && ("wen'" + code.substring(5)).equals(Keyboard.raw), "暂存首段只消费前两键，保留第二锁音和余码");
         deliverExact();
         tap("退格");
         check(ime.text.length() == 0 && locked.equals(Keyboard.raw) && Keyboard.locks == 2,

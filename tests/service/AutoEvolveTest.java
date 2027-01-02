@@ -65,12 +65,13 @@ final class AutoEvolveTest {
         reset();
         compose();
         compose();
-        check(data.count(AUTO) == 1 && data.entries().get(0).draft(), "重复分段十分钟内只计一次");
+        check(data.count(AUTO) == 1 && data.entries().stream().anyMatch(e -> e.key.equals(AUTO) && e.draft()), "重复分段十分钟内只计一次");
         now += 600_000;
         compose();
         check(data.count(AUTO) == 2, "跨时段草稿累计");
         now += DAY * 14;
-        check(data.size() == 0, "未晋升草稿十四天过期");
+        check(data.count(AUTO) == 0 && data.count("长按\t2426426") == 3, "未晋升草稿十四天过期，整句词频仍在");
+        data.clear();
         for (int index = 0; index < 3; index++) { now += DAY; compose(); }
         fresh();
         type("2426426", "长", "长安");
@@ -94,7 +95,7 @@ final class AutoEvolveTest {
         check(rank("长按") == 2, "恢复单项默认立即重排");
         FrequencyChecks.drain();
         WordFrequency disk = new WordFrequency(ime.getNoBackupFilesDir(), () -> now);
-        check(disk.count(AUTO) == 8 && disk.entries().get(0).hits == 5, "原子快照重启保留晋升和主动命中");
+        check(disk.count(AUTO) == 8 && disk.entries().stream().anyMatch(e -> e.key.equals(AUTO) && e.hits == 5), "原子快照重启保留晋升和主动命中");
     }
 
     static void retry(long erasedAfter, int length, long elapsed, String code, String result) {
@@ -197,8 +198,9 @@ final class AutoEvolveTest {
         data.restore(removed);
         check(data.associations("你好").containsKey("市"), "撤销恢复被级联删除的搭配");
         check(new LearnedPage(data.entries(), "你好", 0).rows.size() == 2, "学习列表可用前词搜索搭配");
+        int beforePairDelete = data.count("你好\tni hao");
         data.delete("@你好\t市");
-        check(data.size() == 1 && data.count("你好\tni hao") == 1, "只删搭配不删词条");
+        check(data.size() == 1 && data.count("你好\tni hao") == beforePairDelete, "只删搭配不删词条");
     }
 
     static void storage() throws Exception {
@@ -280,8 +282,8 @@ final class AutoEvolveTest {
         check(data.entries().stream().anyMatch(entry -> entry.word.equals("石") && entry.weight == 1), "第六位之后加一权重");
         now += DAY;
         fresh(); type("744", "事", "时", "是"); tap("词/事"); waitForCommit();
-        check(data.count("事\tshi") == 1 && data.entries().stream().anyMatch(entry -> entry.word.equals("事")
-                && entry.day == data.day() && entry.weight <= 0.5), "点首选仅刷新活跃日不自我强化");
+        check(data.count("事\tshi") == 2 && data.entries().stream().anyMatch(entry -> entry.word.equals("事")
+                && entry.day == data.day() && entry.weight <= 0.6), "点首选计一次，保留低权重增益");
         fresh(); type("744", SHI); tap("词/市"); data.clear(); waitForCommit();
         check(data.size() == 0, "一键全忘不被待确认回调复活");
         for (int index = 0; index < 501; index++) {

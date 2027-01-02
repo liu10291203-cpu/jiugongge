@@ -67,11 +67,17 @@ final class FrequencyRanking {
         Map<String, WordFrequency.Entry> valid = new LinkedHashMap<>();
         for (WordFrequency.Entry entry : matches) {
             if (!english && entry.english()) continue;
-            if (hidden.contains(entry.word) || composition.inFallback() && !entry.english()) continue;
+            if (hidden.contains(entry.word) || composition.inFallback() && !entry.english() && !entry.exact()) continue;
             int end = composition.learnedEnd(entry.digits.length());
             if (end <= 0 || entry.word.length() > 1 && end != composition.rawLength()) continue;
-            if (entry.word.length() > 1 && !entry.english() && !composition.matchesLockedPrefix(entry.reading)) continue;
-            valid.putIfAbsent(entry.word, entry);
+            if (entry.exact()) {
+                if (composition.lockedCount() != 0 || end != composition.rawLength()) continue;
+            } else if (entry.word.length() > 1 && !entry.english() && !composition.matchesLockedPrefix(entry.reading)) continue;
+            // An exact TERM and an active AUTO may represent the same selection.
+            // Keep the automatic word's original promotion and active-hit rules.
+            WordFrequency.Entry existing = valid.get(entry.word);
+            if (existing == null || existing.exact() && entry.kind == WordFrequency.Kind.AUTO)
+                valid.put(entry.word, entry);
         }
         learnedLead = base.length > 0 && valid.containsKey(base[0]);
         LinkedHashSet<String> locked = new LinkedHashSet<>();
@@ -96,7 +102,14 @@ final class FrequencyRanking {
                 break;
             }
         }
-        if (locked.isEmpty() && lead == null && demoted.isEmpty()) return;
+        if (locked.isEmpty() && lead == null && demoted.isEmpty()) {
+            valid.values().removeIf(entry -> entry.english() || entry.digits.length() != digits.length());
+            if (valid.isEmpty()) return;
+        }
+        // A native prefix with the same text must consume the full learned code on recall.
+        for (WordFrequency.Entry entry : valid.values()) {
+            if (entry.exact() && nativeOrder.contains(entry.word)) recall(entry);
+        }
         if (locked.isEmpty() && lead != null) locked.add(lead);
         boolean correctionList = more != null && more.correctionsFolded && more.corrections.length > 1
                 && valid.values().stream().anyMatch(WordFrequency.Entry::english);

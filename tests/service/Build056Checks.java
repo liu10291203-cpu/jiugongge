@@ -29,71 +29,49 @@ final class Build056Checks {
         String longText = "甲".repeat(255) + "🙂".repeat(9745);
         ime.clipboard.copy(longText, false);
         ime.clipboard.copy("乙", false);
-        act(TOGGLE, 1);
+        act(MENU, 1);
         TextPanel source = Keyboard.panel;
         check(source.label(1).equals("甲".repeat(255) + "…") && source.text(1).equals(longText),
                 "长行只预览有界前缀且不截断代理对，原文完整");
-        act(COPY, 1);
-        check(Keyboard.panel == source && source.expanded(1) && "已复制".equals(Keyboard.feedback)
-                && ime.text.length() == 0 && longText.contentEquals(ime.clipboard.clip.getText())
-                && source.size() == 2 && !source.pinned(1), "复制万字全文不提交，反馈后保持展开、顺序和原条数");
-        ime.clipboard.listener.onPrimaryClipChanged();
-        tap("剪贴板", "剪贴板");
-        check(Keyboard.panel.size() == 2 && longText.equals(Keyboard.panel.text(1)),
-                "重复回调与重开补收都识别自复制，不移动原条目");
-        ime.clipboard.delayWrite = true;
-        act(COPY, 1);
-        ime.clipboard.copy("外部紧随", true);
-        ime.clipboard.listener.onPrimaryClipChanged();
-        check(Keyboard.panel.size() == 3 && Keyboard.panel.text(0).equals("外部紧随")
-                && longText.equals(Keyboard.panel.text(2)), "延迟回调不吞紧随其后的外部敏感文本");
-        ime.clipboard.delayWrite = false;
-        act(COPY, 2);
-        ime.clipboard.copy(longText, false);
-        check(Keyboard.panel.size() == 3 && longText.equals(Keyboard.panel.text(0)),
-                "外部同文复制也照常移到分区最前");
+        ime.clipboard.copy("外部", false);
         Keyboard.actions.click(source, DELETE, 1);
         Keyboard.actions.click(source, EDIT, 1);
-        Keyboard.actions.click(source, COPY, 1);
-        check(Keyboard.panel.size() == 3 && Keyboard.local == null
-                && longText.contentEquals(ime.clipboard.clip.getText()), "重排行的旧删除、编辑、复制事件均失效");
-        act(TOGGLE, 0);
-        act(PIN, 0);
-        act(TOGGLE, 0);
-        act(EDIT, 0);
-        check(longText.contentEquals(Keyboard.local.text) && Keyboard.local.focus() == longText.length()
-                && !Keyboard.tools, "编辑区预填全文，光标在末尾，工具入口关闭");
+        check(Keyboard.local == null && Keyboard.panel.size() == 3 && !Keyboard.panel.hasMenu(),
+                "外部复制后过期菜单不能误改新行");
+        act(MENU, 2);
+        act(EDIT, 2);
+        check(Keyboard.local != null && longText.contentEquals(Keyboard.local.text), "编辑器显示万字原文");
         Keyboard.finishEdit.accept("");
         check(Keyboard.local != null && Keyboard.feedback.contains("空"), "空文本禁止保存并提示");
         Keyboard.finishEdit.accept(longText + "字");
         check(Keyboard.local != null && Keyboard.feedback.contains("1 万"), "一万零一码点禁止保存并提示");
         Keyboard.finishEdit.accept("🙂".repeat(10000));
-        check(Keyboard.panel.pinned(0) && Keyboard.panel.text(0).length() == 20000
-                && !Keyboard.panel.hasExpanded() && longText.contentEquals(ime.clipboard.clip.getText()),
-                "一万补充码点可保存，原位保留置顶、列表收起、不写系统剪贴板");
-        act(TOGGLE, 0);
+        check(Keyboard.panel.text(0).length() == 20000
+                && !Keyboard.panel.hasMenu() && "外部".contentEquals(ime.clipboard.clip.getText()),
+                "一万补充码点可保存，置前、列表收起、不写系统剪贴板");
+        act(MENU, 0);
         act(EDIT, 0);
         Keyboard.finishEdit.accept("乙");
-        check(Keyboard.panel.size() == 3 && Keyboard.panel.pinned(0) && Keyboard.panel.text(0).equals("乙")
+        check(Keyboard.panel.size() == 3 && Keyboard.panel.text(0).equals("乙")
                 && Keyboard.panel.text(2).equals("乙"), "编辑允许相同文本多条并存");
-        act(TOGGLE, 2);
+        act(MENU, 2);
         act(EDIT, 2);
         ime.clipboard.copy("新到", false);
         check(Keyboard.local != null && Keyboard.panel == null, "编辑期间外部复制不打断编辑");
         Keyboard.finishEdit.accept("丙");
-        check(Keyboard.panel.size() == 4 && Keyboard.panel.text(3).equals("丙")
-                && Keyboard.panel.text(0).equals("乙") && Keyboard.panel.text(1).equals("新到"),
+        check(Keyboard.panel.size() == 4 && Keyboard.panel.text(0).equals("丙")
+                && Keyboard.panel.text(2).equals("乙") && Keyboard.panel.text(1).equals("新到"),
                 "外部重排后按对象保存，不误改同文项或新邻居");
-        act(TOGGLE, 3);
+        act(MENU, 3);
         act(EDIT, 3);
-        ime.clipboard.copy("丙", false);
+        ime.clipboard.copy("外部", false);
         Keyboard.finishEdit.accept("丁");
-        check("丁".equals(Keyboard.panel.text(1)) && !Keyboard.panel.pinned(1),
-                "正在编辑的条目被外部复制调到分区最前仍保持身份");
+        check("丁".equals(Keyboard.panel.text(0)),
+                "正在编辑的条目被外部复制调到最前仍保持身份");
         int deletes = ime.deletes, enters = ime.enters, left = ime.left, actions = ime.editorActions;
         ime.text.append("宿主");
-        act(TOGGLE, 1);
-        act(EDIT, 1);
+        act(MENU, 0);
+        act(EDIT, 0);
         tap("回车", "9", "4");
         EngineWorker.deliver("一", "字");
         tap("词/字", "英文", "x", "退格", SpaceSwipe.LEFT, SpaceSwipe.RIGHT, "中文");
@@ -101,29 +79,27 @@ final class Build056Checks {
                 && ime.deletes == deletes && ime.enters == enters && ime.left == left && ime.editorActions == actions,
                 "面板内换行、九键选词、英文、退格和光标移动均不触及宿主");
         Keyboard.finishEdit.accept(null);
-        check(Keyboard.panel.text(1).equals("丁") && !Keyboard.panel.hasExpanded() && Keyboard.local == null,
+        check(Keyboard.panel.text(0).equals("丁") && !Keyboard.panel.hasMenu() && Keyboard.local == null,
                 "取消丢弃修改，返回收起列表");
-        act(TOGGLE, 1);
-        act(EDIT, 1);
+        act(MENU, 0);
+        act(EDIT, 0);
         tap("回车", "a");
         Keyboard.finishEdit.accept(Keyboard.local.text.toString());
-        check("丁\na".equals(Keyboard.panel.text(1)) && "宿主".contentEquals(ime.text),
+        check("丁\na".equals(Keyboard.panel.text(0)) && "宿主".contentEquals(ime.text),
                 "保存实际多行输入，宿主未变");
-        act(TOGGLE, 1);
-        act(DELETE, 1);
-        check(Keyboard.panel.size() == 3 && !Keyboard.panel.hasExpanded()
-                && Keyboard.panel.text(1).equals("新到"), "展开后直接删除原条目并收起");
-        act(TOGGLE, 0);
-        act(COPY, 0);
-        check(Keyboard.panel.pinned(0) && Keyboard.panel.expanded(0)
-                && Keyboard.panel.size() == 3 && "乙".contentEquals(ime.clipboard.clip.getText()),
-                "复制置顶项不改变标记或展开状态");
+        act(MENU, 0);
+        act(DELETE, 0);
+        check(Keyboard.panel.confirmingDelete && Keyboard.panel.size() == 4, "剪贴板删除进入二次确认");
+        act(CONFIRM_DELETE, 0);
+        check(Keyboard.panel.size() == 3 && !Keyboard.panel.hasMenu()
+                && Keyboard.panel.text(1).equals("新到"), "确认后只删除原条目并收起菜单");
+        act(MENU, 0);
         act(EDIT, 0);
         java.util.function.Consumer<String> stale = Keyboard.finishEdit;
         fresh();
         stale.accept("已切换");
         tap("剪贴板");
-        check(Keyboard.local == null && Keyboard.panel.text(0).equals("乙"),
+        check(Keyboard.local == null && Keyboard.panel.text(0).equals("丙"),
                 "切框丢弃编辑并拒绝过期保存回调");
         tap("菜单", "清除剪贴板历史");
         ime.clipboard.copy(null, false);
@@ -136,6 +112,7 @@ final class Build056Checks {
         data = WordFrequency.get(ime.getNoBackupFilesDir());
         data.clear();
         settings.edit().putBoolean(WordFrequency.ENABLED, true).apply();
+        InputSettings.THRESHOLD.save(settings, "3");
         learn(ZI, 2);
         show("94");
         check(!Arrays.asList(Keyboard.shown).contains("字"), "不存在的单字学两次不补入");
@@ -179,7 +156,7 @@ final class Build056Checks {
         CandidatePanel.Item item = Keyboard.expandedItems.get(1);
         check("字".equals(item.word) && item.end == 2, "展开学习字携带 zi 的两键消费跨度");
         tap(item.action());
-        check("字".contentEquals(ime.text) && "64".equals(Keyboard.raw) && data.count(ZI) == 10,
+        check("字".equals(Keyboard.staged) && ime.text.length() == 0 && "64".equals(Keyboard.raw) && data.count(ZI) == 10,
                 "展开选字先待确认，剩余 64 继续组合");
         tap("退格");
         check("9464".equals(Keyboard.raw) && ime.text.length() == 0 && data.count(ZI) == 10,
@@ -191,7 +168,7 @@ final class Build056Checks {
         tap("空格");
         settle();
         check("字你".contentEquals(ime.text) && data.count("字你\tzi ni") == 1
-                && data.count("你\tni") == 0 && data.count(ZI) == 11, "剩余组合完成，整词按 zi ni 记，首选段不拆学");
+                && data.count("你\tni") == 0 && data.count(ZI) == 10, "剩余组合完成，整词按 zi ni 记，首选段不拆学");
         data.clear();
         learn("字你\tzi ni", 4);
         show("94");

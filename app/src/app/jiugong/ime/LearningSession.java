@@ -91,7 +91,7 @@ final class LearningSession {
         pending = () -> {
             if (mistake != null) data.correct(code, mistake, true);
             if (tapped && code != null && !pinned) data.correct(code, word, false);
-            data.learn(key, whole, rank, tapped, previous, next, threshold);
+            data.learnSelection(key, whole, rank, tapped, previous, next, threshold);
         };
         timer.postDelayed(timeout, 4000);
     }

@@ -6,6 +6,7 @@ mkdir -p "$TMPDIR"
 bash tests/prepare-host.sh
 {
     bash tests/engine.sh
+    bash tests/log.sh
     bash tests/policy.sh
     bash tests/service.sh
     bash tests/style.sh

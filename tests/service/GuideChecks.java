@@ -62,12 +62,11 @@ final class GuideChecks {
         SharedPreferences clips = new SharedPreferences(), symbols = new SharedPreferences();
         LocalTexts.History live = LocalTexts.History.shared(clips);
         live.add(a);
-        live.toggle(0);
         RecentSymbols.save(symbols, Collections.singletonList("+"));
         check(live.size() == 1 && RecentSymbols.load(symbols).size() == 1, "确认动作前两个存储均保留");
         LocalTexts.History.shared(clips).clear();
         check(live.size() == 0 && new LocalTexts.History(clips).size() == 0 && !RecentSymbols.load(symbols).isEmpty(),
-                "清除剪贴板含置顶和服务缓存，不影响最近符号");
+                "清除剪贴板和服务缓存，不影响最近符号");
         live.add(b);
         RecentSymbols.clear(symbols);
         check(RecentSymbols.load(symbols).isEmpty() && new LocalTexts.History(clips).size() == 1,
@@ -124,7 +123,7 @@ final class GuideChecks {
                 "生效次数超长数字安全钳制为十");
         check(!threshold.save(settings, "") && !threshold.save(settings, "3.5")
                 && !threshold.save(settings, "5 ") && threshold.read(settings) == 10, "生效次数拒绝非整数原文且不写入");
-        threshold.save(settings, "3");
+        threshold.save(settings, "1");
         InputSettings.UPPER.save(settings, true);
         check(!threshold.modified(settings) && !InputSettings.UPPER.modified(settings), "显式保存默认值也不显示恢复入口");
         settings.edit().putString("unrelated", "keep").apply();
@@ -158,7 +157,6 @@ final class GuideChecks {
         new LocalTexts.Phrases(phrases).add("保留");
         LocalTexts.History history = new LocalTexts.History(clips);
         history.add("测试");
-        history.toggle(0);
         RecentSymbols.save(symbols, Collections.singletonList("+"));
         List<SharedPreferences> stores = Arrays.asList(candidates, phrases, clips, symbols);
         List<Map<String, ?>> snapshots = new ArrayList<>();
@@ -179,7 +177,7 @@ final class GuideChecks {
         check(InputSettings.UPPER.read(settings) && InputSettings.ENGLISH.read(settings) && InputSettings.RESTORE_PINYIN.read(settings) && InputSettings.AUTO_CALCULATE.read(settings)
                 && InputSettings.LEARNING.read(settings) && InputSettings.ROW_HEIGHT.read(settings) == 58
                 && bar.read(settings) == 50 && InputSettings.CANDIDATE_SIZE.read(settings) == 22 && InputSettings.limit(settings) == 5
-                && threshold.read(settings) == 3, "全局恢复后全部读数与出厂默认一致");
+                && threshold.read(settings) == 1, "全局恢复后全部读数与出厂默认一致");
         for (int index = 0; index < stores.size(); index++)
             check(!snapshots.get(index).isEmpty() && stores.get(index).getAll().equals(snapshots.get(index)),
                     "全局恢复完整保留" + Arrays.asList("我的词语、隐藏和多编码置顶", "常用语", "剪贴板及置顶", "最近符号").get(index));

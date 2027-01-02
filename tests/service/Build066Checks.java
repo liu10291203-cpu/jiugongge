@@ -69,10 +69,10 @@ final class Build066Checks {
         fresh();
         resetClipboardPanel();
         ime.clipboard.copy("片段", false);
-        act(TextPanel.Action.TOGGLE, 0);
+        act(TextPanel.Action.MENU, 0);
         TextPanel old = Keyboard.panel;
         TextPanel.Listener actions = Keyboard.actions;
-        check(old.expanded(0) && old.size() == 1 && "片段".equals(old.text(0)), "收起前剪贴板条目和删除按钮可用");
+        check(old.selected(0) && old.size() == 1 && "片段".equals(old.text(0)), "收起前剪贴板条目和删除按钮可用");
         tap("收起");
         actions.click(old, TextPanel.Action.SELECT, 0);
         actions.click(old, TextPanel.Action.DELETE, 0);
@@ -328,6 +328,7 @@ final class Build066Checks {
         startEditor(same, false);
         tap("剪贴板");
         ime.clipboard.copy("本地", false);
+        Keyboard.actions.click(Keyboard.panel, TextPanel.Action.MENU, 0);
         Keyboard.actions.click(Keyboard.panel, TextPanel.Action.EDIT, 0);
         Keyboard.local.text.append("稿");
         Keyboard.local.trailing = 1;

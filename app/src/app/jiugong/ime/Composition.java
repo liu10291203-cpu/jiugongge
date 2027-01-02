@@ -56,6 +56,52 @@ final class Composition {
     private char firstInitial;
     private boolean segmented;
     private int digitCount;
+
+    // Snapshots share read-only dictionaries and earlier selections. The decoder sees only raw.
+    private static final class Stage {
+        final Composition before;
+        final String text, digits, lastWord;
+        final int remaining;
+        Stage(Composition before, String word, int end) {
+            this.before = before;
+            lastWord = before.lastWord(word);
+            text = before.pendingText() + word;
+            digits = before.pendingDigits() + before.raw.substring(0, end).replace("'", "");
+            remaining = before.raw.length() - end;
+        }
+    }
+
+    private Stage pending;
+    boolean hasPending() { return pending != null; }
+    boolean ready() { return hasPending() && empty(); }
+    boolean idle() { return !hasPending() && empty(); }
+    String pendingText() { return pending == null ? "" : pending.text; }
+    String pendingWord() { return pending == null ? null : pending.lastWord; }
+    String pendingDigits() { return pending == null ? "" : pending.digits; }
+
+    void stage(String word, int end) {
+        Stage next = new Stage(new Composition(this), word, end);
+        consumeTo(end);
+        pending = next;
+        segmented = true;
+    }
+
+    Composition undoStage() {
+        Composition restored = new Composition(pending.before);
+        // Keys appended while choosing the tail still belong to the same sentence.
+        for (int i = pending.remaining; i < raw.length(); i++) {
+            char key = raw.charAt(i);
+            if (key == '\'') restored.separate();
+            else restored.push(key);
+        }
+        return restored;
+    }
+
+    Composition original() {
+        Composition result = this;
+        while (result.hasPending()) result = result.undoStage();
+        return result;
+    }
     private int longest;
     private static final Set<String> DEPRIORITIZED = new HashSet<>(Arrays.asList(
             "zhei", "dei", "kei", "tei", "zei", "shei", "dia", "hm", "ng", "lo", "yo"));
@@ -107,6 +153,7 @@ final class Composition {
         segmented = source.segmented;
         longest = source.longest;
         digitCount = source.digitCount;
+        pending = source.pending;
         raw.append(source.raw);
         state = source.state;
         literal.append(source.literal);
@@ -187,7 +234,7 @@ final class Composition {
     }
 
     boolean push(char d) {
-        if (d < '2' || d > '9' || digitCount >= MAX_DIGITS) return false;
+        if (d < '2' || d > '9' || digitCount + pendingDigits().length() >= MAX_DIGITS) return false;
         generated = Collections.emptyMap();
         raw.append(d);
         digitCount++;
@@ -1117,6 +1164,7 @@ final class Composition {
         initialKey = null;
         initialWords = null;
         segmented = false;
+        pending = null;
         state = State.PINYIN;
         literal.setLength(0);
         Arrays.fill(remembered, (char) 0);

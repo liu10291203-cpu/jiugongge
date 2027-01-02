@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.jiugong.ime" android:versionCode="71" android:versionName="0.1.70">
+    package="app.jiugong.ime" android:versionCode="75" android:versionName="0.1.74">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <application android:name=".BackupApplication" android:label="@string/app_name" android:icon="@drawable/mark"
@@ -15,6 +15,8 @@
         </activity>
         <activity android:name=".BackupActivity" android:exported="false" android:launchMode="singleTask"/>
         <provider android:name=".BackupFileProvider" android:authorities="app.jiugong.ime.backup"
+            android:exported="false" android:grantUriPermissions="true"/>
+        <provider android:name=".LogFileProvider" android:authorities="app.jiugong.ime.logs"
             android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".JiugongService" android:label="@string/app_name"
             android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">

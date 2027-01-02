@@ -17,6 +17,8 @@ final class WordFrequency {
     private static final Pattern ENGLISH = Pattern.compile("[A-Za-z]{2,32}");
     private static final Pattern LEARNABLE = Pattern.compile("[a-z]{2,32}");
     private static final Pattern HAN = Pattern.compile("[一-鿿]{1,6}");
+    private static final Pattern SENTENCE = Pattern.compile("[一-鿿]{1,64}");
+    private static final Pattern EXACT = Pattern.compile("[2-9]{1," + Composition.MAX_DIGITS + "}");
     private static final Pattern CODE = Pattern.compile("[2-9]{1,36}");
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "frequency-writer");
@@ -30,7 +32,7 @@ final class WordFrequency {
     private final Map<String, Long> recent = new HashMap<>();
     private final int[] sizes = new int[CAPS.length];
     private Map<String, List<Entry>> byDigits;
-    private int checkedDay = -1, threshold = 3, version;
+    private int checkedDay = -1, threshold = 1, version;
     private boolean pending, writing;
     private Runnable onManage, onDataBoundary;
 
@@ -83,10 +85,34 @@ final class WordFrequency {
         return code.toString();
     }
 
+    // Only literal-digit TERM keys can exceed the six-character spelling and context limits.
+    private static boolean validSentence(String word, String digits) {
+        return word != null && SENTENCE.matcher(word).matches()
+                && digits != null && EXACT.matcher(digits).matches();
+    }
+
+    // Keep a verified old spelling whenever it represents the physical keys exactly.
+    // Otherwise TERM can carry the literal digits in the same UTF field.
+    static String selectionKey(String word, String digits, String spelling) {
+        if (!validSentence(word, digits)) return null;
+        if (spelled(spelling) && spelling.startsWith(word + "\t")
+                && digits.equals(readingDigits(spelling.substring(word.length() + 1)))) return spelling;
+        return word + "\t" + digits;
+    }
+
+    static String readingDigits(String reading) {
+        return EXACT.matcher(reading).matches() ? reading : englishDigits(reading.replace(" ", ""));
+    }
+
     static boolean valid(String key) {
         if (key == null) return false;
-        if (key.indexOf('\t') < 0) return learnableEnglish(key);
-        if (!VALID.matcher(key).matches()) return false;
+        int tab = key.indexOf('\t');
+        if (tab < 0) return learnableEnglish(key);
+        return spelled(key) || validSentence(key.substring(0, tab), key.substring(tab + 1));
+    }
+
+    static boolean spelled(String key) {
+        if (key == null || !VALID.matcher(key).matches()) return false;
         int syllables = 1;
         for (int index = 0; index < key.length(); index++) if (key.charAt(index) == ' ') syllables++;
         return syllables == key.indexOf('\t');
@@ -122,10 +148,12 @@ final class WordFrequency {
             } else {
                 word = split < 0 ? key : key.substring(0, split);
                 reading = split < 0 ? "" : key.substring(split + 1);
-                digits = englishDigits(split < 0 ? word : reading.replace(" ", ""));
+                digits = split < 0 ? englishDigits(word) : readingDigits(reading);
             }
         }
 
+        boolean concerns(String text) { return text.equals(word) || text.equals(before); }
+        boolean exact() { return kind == Kind.TERM && reading.equals(digits); }
         boolean english() { return kind == Kind.TERM && reading.isEmpty(); }
         boolean draft() { return born >= 0; }
         boolean counted() { return !draft() && (kind == Kind.TERM || kind == Kind.AUTO); }
@@ -224,7 +252,7 @@ final class WordFrequency {
         List<Entry> result = new ArrayList<>(byDigits.getOrDefault(digits, Collections.emptyList()));
         for (int length = 1; length <= 6 && length < digits.length(); length++) {
             List<Entry> prefix = byDigits.get(digits.substring(0, length));
-            if (prefix != null) for (Entry entry : prefix) if (entry.word.length() == 1) result.add(entry);
+            if (prefix != null) for (Entry entry : prefix) if (!entry.exact() && entry.word.length() == 1) result.add(entry);
         }
         return result;
     }
@@ -243,6 +271,28 @@ final class WordFrequency {
         return key == null ? null : rows.get(key);
     }
 
+    // The same text may first arrive from a decoder reading and later from a
+    // staged sentence, or vice versa. Reuse its TERM count in either direction.
+    synchronized void learnSelection(String key, String whole, int position, boolean tapped,
+                                     String previous, String next, int minimum) {
+        if (valid(key) && key.indexOf('\t') > 0) {
+            int tab = key.indexOf('\t');
+            String text = key.substring(0, tab);
+            String digits = readingDigits(key.substring(tab + 1));
+            Entry selected = rows.get(key);
+            for (Entry term : rows.subMap(text + "\t", text + "\n").values()) {
+                if (term.kind != Kind.TERM || !digits.equals(term.digits)) continue;
+                // AUTO has its own explicit-hit counter, even when TERM supplies the frequency.
+                if (selected != null && selected.kind == Kind.AUTO && tapped && position > 1)
+                    learn(selected.key, null, position, true, null, null, minimum);
+                key = term.key;
+                if (key.equals(whole)) whole = null;
+                break;
+            }
+        }
+        learn(key, whole, position, tapped, previous, next, minimum);
+    }
+
     synchronized void learn(String key, String whole, int position, boolean tapped, String previous, String next, int minimum) {
         maintain(minimum);
         int today = checkedDay;
@@ -250,7 +300,10 @@ final class WordFrequency {
         double gain = !tapped || position <= 1 ? 0.1 : position <= 5 ? 0.5 : 1;
         if (valid(key)) {
             Entry old = rows.get(key);
-            boolean active = tapped && position > 1;
+            // A committed TERM counts once even for space or the first candidate.
+            // Leave AUTO's explicit-hit counter and English confirmation policy intact.
+            boolean active = tapped && position > 1 || key.indexOf('\t') >= 0
+                    && (old == null || old.kind == Kind.TERM);
             if (active || (old != null && tapped && old.day != today)) {
                 int count = old == null ? 0 : old.count;
                 double weight = old == null ? 0 : old.effective(today);
@@ -258,7 +311,7 @@ final class WordFrequency {
                 int hits = auto ? old.hits : 0;
                 if (active) {
                     if (count < Integer.MAX_VALUE) count++;
-                    weight = Math.min(10, weight + gain);
+                    weight = Math.min(10, Math.max(0.25, weight + gain));
                     if (auto && !old.draft()) hits = Math.min(5, hits + 1);
                 }
                 put(new Entry(key, auto ? Kind.AUTO : Kind.TERM, count, weight, today,
@@ -266,7 +319,7 @@ final class WordFrequency {
                 dirty = true;
             }
         }
-        if (valid(whole) && whole.indexOf('\t') >= 2 && distinct(whole)) {
+        if (spelled(whole) && whole.indexOf('\t') >= 2 && distinct(whole)) {
             increment(whole, Kind.AUTO, minimum, today, gain);
             dirty = true;
         }
@@ -357,6 +410,31 @@ final class WordFrequency {
 
     synchronized void forget(String key) { deleteRows(key); }
 
+    // Candidate actions identify the displayed text, while the store may have
+    // several readings, automatic phrase rows, correction rows, and pairs for
+    // that same text. Remove every learning row belonging to the text so a
+    // forgotten candidate immediately behaves like an unlearned one.
+    synchronized boolean hasLearning(String word) {
+        maintain(threshold);
+        if (word == null || word.isEmpty()) return false;
+        for (Entry entry : rows.values()) if (entry.concerns(word)) return true;
+        return false;
+    }
+
+    List<Entry> forgetWord(String word) {
+        if (word == null || word.isEmpty()) return Collections.emptyList();
+        List<Entry> removed = new ArrayList<>();
+        synchronized (this) {
+            maintain(threshold);
+            for (Entry entry : rows.values()) if (entry.concerns(word)) removed.add(entry);
+            if (removed.isEmpty()) return removed;
+            for (Entry entry : removed) remove(entry.key);
+            changed();
+        }
+        if (onManage != null) onManage.run();
+        return removed;
+    }
+
     private List<Entry> deleteRows(String key) {
         List<Entry> removed = new ArrayList<>();
         if (key == null) return removed;
@@ -430,7 +508,7 @@ final class WordFrequency {
             double weight = data.readDouble();
             int day = data.readInt(), born = data.readInt(), hits = data.readUnsignedByte(), immune = data.readInt();
             if (kind == Kind.PAIR ? !key.matches("@[一-鿿]{1,6}\\t[一-鿿]{1,6}") : kind == Kind.DOWN
-                    ? !key.matches("-[2-9]{1,36}\\t[一-鿿]{1,6}") : !valid(key) || kind == Kind.AUTO && key.indexOf('\t') < 2)
+                    ? !key.matches("-[2-9]{1,36}\\t[一-鿿]{1,6}") : !valid(key) || kind == Kind.AUTO && (!spelled(key) || key.indexOf('\t') < 2))
                 throw new IOException();
             if (count < 0 || !(weight >= 0 && weight <= 10) || day < 0 || born < -1 || born > day || hits > 5
                     || immune < 0 || !internal && born >= 0 || result.containsKey(key)
@@ -567,7 +645,7 @@ final class WordFrequency {
         if (counts.size() > LIMIT) throw new IOException("词频超出上限");
         for (Map.Entry<String, Integer> row : counts.entrySet())
             if (!valid(row.getKey()) || row.getValue() <= 0) throw new IOException("词频无效");
-        Snapshot legacy = new Snapshot(day(), new Config(true, 5, 3));
+        Snapshot legacy = new Snapshot(day(), new Config(true, 5, 1));
         legacy.addLegacy(counts);
         replaceSync(legacy);
     }

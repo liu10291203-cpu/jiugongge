@@ -3,9 +3,9 @@ import re
 import sys
 from collections import Counter
 
-SUITES = set("""EngineTest CachedTest PolicyTest ServiceTest AssociationTest LocalTextsTest
+SUITES = set("""EngineTest CachedTest LogStoreTest PolicyTest ServiceTest AssociationTest LocalTextsTest
                 InitialsTest SymbolLayoutTest StyleTest KeyboardGridTest EnterActionLabelTest Review047Test
-                BackupTest LexiconTest LayoutEditorTest AutoEvolveTest SummaryTest ApkTest""".split())
+                BackupTest LexiconTest LayoutEditorTest AutoEvolveTest Build074aTest Build074bTest ToolbarTest SummaryTest ApkTest""".split())
 STATUS = re.compile(r"(PASS|FAIL|SKIP)(?:\s+|$)(.*)")
 REPORT = re.compile(r"(\w+Test) passed=(\d+)(?: failed=(\d+))?(?: skipped=(\d+))?")
 

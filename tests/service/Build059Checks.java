@@ -21,6 +21,7 @@ final class Build059Checks {
         personal = ime.getSharedPreferences("candidate_pins", 0);
         enable(true);
         customThreshold();
+        InputSettings.THRESHOLD.save(settings, "3");
         threshold();
         privacy();
         manage();
@@ -172,6 +173,7 @@ final class Build059Checks {
         fresh();
         ime.clipboard.copy("测试", false);
         tap("剪贴板");
+        act(TextPanel.Action.MENU, 0);
         act(TextPanel.Action.EDIT, 0);
         tap("6", "4", "4", "2", "6");
         finishLookup();

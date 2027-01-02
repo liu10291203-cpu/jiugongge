@@ -61,7 +61,7 @@ final class BackupStore {
         if (size >= 0) {
             data.clips = new ArrayList<>();
             for (int index = 0; index < size; index++)
-                data.addClip(clips.getString("text" + index, ""), clips.getBoolean("pin" + index, false));
+                data.addClip(clips.getString("text" + index, ""), false);
         }
         return data;
     }
@@ -164,7 +164,7 @@ final class BackupStore {
             history.putInt("count", data.clips.size());
             int index = 0;
             for (Map.Entry<String, Boolean> row : data.clips) {
-                history.putString("text" + index, row.getKey()).putBoolean("pin" + index, row.getValue());
+                history.putString("text" + index, row.getKey());
                 index++;
             }
         }

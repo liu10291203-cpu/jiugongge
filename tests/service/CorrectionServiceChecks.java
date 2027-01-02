@@ -100,7 +100,9 @@ final class CorrectionServiceChecks {
             String code = fields[0], first = fields[1], target = fields[2];
             lookup(code);
             tap("空格");
-            check(first.contentEquals(ime.text), code + " 服务空格提交原首选或无精确时的救援词");
+            check(Keyboard.raw.isEmpty() ? first.contentEquals(ime.text)
+                    : first.equals(Keyboard.staged) && ime.text.length() == 0,
+                    code + " 服务空格选择原首选或无精确时的救援词，余码未空时暂存");
             if (first.equals(target)) continue;
             lookup(code);
             boolean visible = Arrays.asList(Keyboard.shown).contains(target);

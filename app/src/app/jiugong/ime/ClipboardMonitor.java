@@ -7,6 +7,7 @@ import android.os.PersistableBundle;
 /** Catch up on the current clip and observe changes while the keyboard is visible. */
 final class ClipboardMonitor {
     private static final String OWN_COPY = "app.jiugong.ime.HISTORY_COPY";
+    private static final String COLLECTED_AT = "clipboard_collected_at";
     private static final String PASSWORD_END = "password_ended_at";
     private static final long PASSWORD_ACTIVE = -1L;
     private final ClipboardManager manager;
@@ -88,14 +89,18 @@ final class ClipboardMonitor {
         // and resume. The next external clip may arrive immediately with identical text.
         PersistableBundle extras = data.getDescription().getExtras();
         if (extras != null && extras.getBoolean(OWN_COPY, false)) return;
+        // Reopening is a catch-up, not a new copy. Never undo a use/edit reorder.
+        long stamp = Build.VERSION.SDK_INT >= 26 ? data.getDescription().getTimestamp() : 0;
+        if (!notified && history.size() > 0 && stamp > 0 && guard.getLong(COLLECTED_AT, 0) == stamp) return;
         boolean added = false;
         for (int i = data.getItemCount() - 1; i >= 0; i--) {
             // Never coerce a URI/Intent or retain spans from another app.
             CharSequence text = data.getItemAt(i).getText();
             // Up to two UTF-16 units per code point. History checks the exact count.
             if (text != null && text.length() <= 2 * LocalTexts.History.MAX_CHARS)
-                added |= history.add(text.toString());
+                added |= history.add(text.toString(), notified || stamp > 0);
         }
+        if (added && stamp > 0) guard.edit().putLong(COLLECTED_AT, stamp).apply();
         if (added) changed.run();
     }
 

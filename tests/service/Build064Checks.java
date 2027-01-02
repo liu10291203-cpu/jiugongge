@@ -17,6 +17,7 @@ final class Build064Checks {
         SharedPreferences settings = ime.getSharedPreferences("settings", 0);
         data = WordFrequency.get(ime.getNoBackupFilesDir());
         settings.edit().putBoolean(WordFrequency.ENABLED, true).apply();
+        InputSettings.THRESHOLD.save(settings, "3");
         sameDigits();
         changedDigit();
         correctionFixture();
@@ -57,15 +58,15 @@ final class Build064Checks {
             choose("了没");
             settle();
             check("完成了没".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.count(WHOLE) == count
-                    && data.count(TAIL) == count && data.count("完成了没\twan cheng ke mei") == 0
-                    && data.count("了没\tke mei") == 0, "录屏分段后只按 le mei 学习末段和整词 #" + count);
+                    && data.count(TAIL) == 0 && data.count("完成了没\t" + PREFIX + "53634") == count && data.count("完成了没\twan cheng ke mei") == 0
+                    && data.count("了没\tke mei") == 0, "录屏分段按原码记整句，自动造词保留 le mei，不拆记末段 #" + count);
             lookup(PREFIX + "53634");
             check("完成可没".equals(Keyboard.shown[0])
                     && Arrays.asList(Keyboard.shown).indexOf("完成了没") == (count == 3 ? 1 : -1),
                     "录屏整词满三次才靠前且不抢首选 #" + count);
         }
         LearnedPage page = new LearnedPage(data.entries(), "完成了没", 0);
-        check(page.rows.size() == 1 && page.rows.get(0).key.equals(WHOLE) && page.rows.get(0).count == 3,
+        check(page.rows.stream().filter(e -> e.key.equals(WHOLE) && e.count == 3).count() == 1,
                 "已学词列表按正确拼音展示唯一一条「完成了没」");
         enter("92624'36453'634");
         EngineWorker.deliver("完成可没", "完成");
@@ -88,7 +89,7 @@ final class Build064Checks {
             choose("你好");
             settle();
             check("完成你好".contentEquals(ime.text) && data.count("完成你好\twan cheng ni hao") == count
-                    && data.count("你好\tni hao") == count && data.size() == 3,
+                    && data.count("你好\tni hao") == 0 && data.count("完成你好\t" + PREFIX + "65426") == count && data.size() == 2,
                     "真实错键分段按纠正后的完整读音计数 #" + count);
         }
         lookup(PREFIX + "64426");
@@ -100,7 +101,7 @@ final class Build064Checks {
         EngineWorker.deliver("造车名号", "完成");
         check("完成你好".equals(Keyboard.shown[1]), "真实错键分段学成的整词按正确数字串异切分命中");
         lookup(PREFIX + "65426");
-        check(!Arrays.asList(Keyboard.shown).contains("完成你好"), "不按原错码补入整词");
+        check(Arrays.asList(Keyboard.shown).contains("完成你好"), "同样的原始错码可召回整句");
         data.clear();
     }
 
@@ -113,10 +114,11 @@ final class Build064Checks {
         expand();
         check(Arrays.asList(Keyboard.more.corrections).contains("了没"), "受控试码 52634 → 53634 命中纠正组「了没」");
         choose("了没");
-        check("完成了没".contentEquals(ime.text) && data.size() == 0 && android.os.Handler.pending != null,
-                "纠正组合读音与整词同时待确认，不另记错拼");
+        check("完成了没".contentEquals(ime.text) && Keyboard.staged.isEmpty() && data.size() == 0 && android.os.Handler.pending != null,
+                "纠正整句自动上屏后启动延迟学习");
         tap("退格");
-        check(data.size() == 0 && "完成".contentEquals(ime.text), "退格恢复同时撤销纠正末段和整词");
+        check(data.size() == 0 && (PREFIX + "52634").equals(Keyboard.raw) && ime.text.length() == 0,
+                "退格恢复整句原码并撤销纠正末段和整词");
         enter("6446");
         EngineWorker.deliver("你");
         EngineWorker.deliverMore(code -> code.equals("644") ? new String[]{"你好"} : Associations.EMPTY);
@@ -157,7 +159,7 @@ final class Build064Checks {
         EngineWorker.deliver("一", "以");
         choose("字");
         settle();
-        check("字".contentEquals(ime.text) && "64".equals(Keyboard.raw) && data.count("字\tzi") == 4,
+        check("字".equals(Keyboard.staged) && ime.text.length() == 0 && "64".equals(Keyboard.raw) && data.count("字\tzi") == 3,
                 "单字数字前缀越过内部和紧随的分词符，不多吃余码");
         enter("9464");
         EngineWorker.deliver("行", "型");

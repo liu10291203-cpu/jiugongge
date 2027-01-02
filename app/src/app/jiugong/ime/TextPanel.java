@@ -1,57 +1,107 @@
 package app.jiugong.ime;
 
+import java.util.List;
+
 /** An immutable snapshot also identifies the buttons belonging to this particular panel. */
 final class TextPanel {
-    enum Action { SELECT, TOGGLE, PIN, EDIT, COPY, DELETE }
-    interface Listener { void click(TextPanel source, Action action, int index); }
-
-    final boolean clipboard;
-    private final String[] texts;
-    private final LocalTexts.History.Entry[] entries;
-    private final int expanded;
-
-    private TextPanel(TextPanel source, int index) {
-        clipboard = source.clipboard;
-        texts = source.texts;
-        entries = source.entries;
-        expanded = source.expanded == index ? -1 : index;
+    enum Action {
+        SELECT(""), MENU(""), CLOSE("取消"), ADD(""), EDIT("编辑"), UP("上移"), DOWN("下移"),
+        EXTRACT("智能提取"), INSERT(""), DELETE("删除"), CONFIRM_DELETE("确认删除");
+        final String title;
+        Action(String title) { this.title = title; }
     }
 
-    TextPanel toggle(int i) { return new TextPanel(this, i); }
-    boolean hasExpanded() { return expanded >= 0; }
-    boolean expanded(int i) { return expanded == i; }
+    // One gesture has at most one outcome. A cancelled drag cannot become a tap on return.
+    static final class Press {
+        private float x, y;
+        private boolean active;
+        void down(float x, float y) { this.x = x; this.y = y; active = true; }
+        void move(float x, float y, int slop) {
+            if (Math.hypot(x - this.x, y - this.y) > slop) cancel();
+        }
+        boolean active() { return active; }
+        void cancel() { active = false; }
+        boolean consume() {
+            boolean result = active;
+            cancel();
+            return result;
+        }
+    }
+    interface Listener {
+        void click(TextPanel source, Action action, int index, int result);
+        default void click(TextPanel source, Action action, int index) {
+            click(source, action, index, -1);
+        }
+    }
+
+    final boolean clipboard, confirmingDelete;
+    // Non-null only in the second popup, after an explicit extraction request.
+    final List<ClipExtractor.Result> results;
+    private final LocalTexts.Phrases.Entry[] phrases;
+    private final LocalTexts.History.Entry[] entries;
+    private final int selected;
+
+    private TextPanel(TextPanel source, int index, boolean confirmingDelete, List<ClipExtractor.Result> results) {
+        clipboard = source.clipboard;
+        phrases = source.phrases;
+        entries = source.entries;
+        selected = index;
+        this.confirmingDelete = confirmingDelete;
+        this.results = results;
+    }
+
+    TextPanel menu(int i) { return new TextPanel(this, i, false, null); }
+    TextPanel confirmDelete() { return new TextPanel(this, selected, true, null); }
+    TextPanel extract() { return new TextPanel(this, selected, false, ClipExtractor.extract(text(selected))); }
+    boolean hasMenu() { return selected >= 0; }
+    boolean selected(int i) { return selected == i; }
     String label(int i) {
         String value = text(i);
         if (!clipboard) return value;
+        if (ClipExtractor.sensitive(value)) return "可能含验证码，内容已隐藏";
         // Bound layout work before TextView measures even a single very long line.
         if (value.length() > 256) {
             int end = Character.isHighSurrogate(value.charAt(255)) ? 255 : 256;
             value = value.substring(0, end) + "…";
         }
-        return pinned(i) ? "● " + value : value;
+        return value;
     }
-    String triangle(int i) { return expanded(i) ? "▼" : "▶"; }
-    String description(int i) {
-        return (pinned(i) ? "已置顶，" : "未置顶，") + (expanded(i) ? "已展开，点按收起" : "已收起，点按展开");
+
+    Action[] actions() {
+        if (confirmingDelete) return new Action[]{Action.CONFIRM_DELETE, Action.CLOSE};
+        if (results != null) return new Action[]{Action.CLOSE};
+        if (clipboard) return new Action[]{Action.EXTRACT, Action.EDIT, Action.DELETE};
+        return new Action[]{Action.EDIT, Action.UP, Action.DOWN, Action.DELETE};
+    }
+
+    boolean enabled(Action action) {
+        if (!hasMenu()) return false;
+        if (action == Action.UP) return !clipboard && selected > 0;
+        if (action == Action.DOWN) return !clipboard && selected < size() - 1;
+        return true;
     }
 
     TextPanel(LocalTexts.History history) {
-        expanded = -1;
+        results = null;
+        selected = -1;
+        confirmingDelete = false;
         clipboard = true;
-        texts = null;
+        phrases = null;
         entries = new LocalTexts.History.Entry[history.size()];
         for (int i = 0; i < entries.length; i++) entries[i] = history.entry(i);
     }
     TextPanel(LocalTexts.Phrases phrases) {
-        expanded = -1;
+        results = null;
+        selected = -1;
+        confirmingDelete = false;
         clipboard = false;
-        texts = new String[phrases.size()];
+        this.phrases = new LocalTexts.Phrases.Entry[phrases.size()];
         entries = null;
-        for (int i = 0; i < texts.length; i++) texts[i] = phrases.text(i);
+        for (int i = 0; i < this.phrases.length; i++) this.phrases[i] = phrases.entry(i);
     }
 
-    int size() { return clipboard ? entries.length : texts.length; }
+    int size() { return clipboard ? entries.length : phrases.length; }
     LocalTexts.History.Entry entry(int i) { return entries[i]; }
-    String text(int i) { return clipboard ? entry(i).text : texts[i]; }
-    boolean pinned(int i) { return clipboard && entry(i).pinned; }
+    LocalTexts.Phrases.Entry phrase(int i) { return phrases[i]; }
+    String text(int i) { return clipboard ? entry(i).text : phrase(i).text; }
 }

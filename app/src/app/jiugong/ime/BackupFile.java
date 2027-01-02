@@ -12,7 +12,8 @@ import static app.jiugong.ime.BackupData.*;
 
 final class BackupFile {
     static final int VERSION = 4, MAX_FILE = 10 * 1024 * 1024, WITHOUT_CLIPS = 4 * 1024 * 1024;
-    private static final int MAX_LEARNING = 1024 * 1024;
+    // 5,000 maximum-length TERM rows use 1,585,000 bytes, before pairs and journal drafts.
+    private static final int MAX_LEARNING = 2 * 1024 * 1024;
     private static final int MAGIC = 0x4a47424b, ROUNDS = 210000, SHA_SIZE = 32;
     private static final int STRING = 1, INTEGER = 2, BOOLEAN = 3;
     private static final String BROKEN = "文件已损坏或不完整";

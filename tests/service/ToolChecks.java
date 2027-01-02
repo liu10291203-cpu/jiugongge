@@ -504,7 +504,7 @@ final class ToolChecks {
 
     private static void menuClearing() {
         fresh();
-        tap("清除剪贴板历史", "清除最近符号", "符号", "符号/+");
+        tap("菜单", "清除剪贴板历史", "菜单", "清除最近符号", "符号", "符号/+");
         ime.clipboard.copy("测试", false);
         android.content.SharedPreferences clips = ime.getSharedPreferences(LocalTexts.CLIPS, 0);
         android.content.SharedPreferences symbols = ime.getSharedPreferences("symbols", 0);

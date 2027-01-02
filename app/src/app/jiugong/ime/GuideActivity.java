@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.*;
 import android.content.res.ColorStateList;
 import android.graphics.*;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
@@ -21,6 +22,7 @@ import android.view.inputmethod.*;
 import android.widget.*;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.File;
 import java.util.List;
 
 import static android.view.ViewGroup.LayoutParams.*;
@@ -37,14 +39,14 @@ public final class GuideActivity extends Activity {
             "启用与切换\n"
             + "在系统设置中打开「九宫格输入法」，再返回这里切换。\n\n"
             + "词频学习\n"
-            + "默认开启，只存本机。保存词、读音、聚合权重、活跃日和相邻两词的搭配，不保存输入流水。上屏 4 秒未回删或继续输入下一词才计次。\n"
+            + "默认开启，只存本机。保存词、读音或按键串、聚合权重、活跃日和相邻两词的搭配，不保存输入流水。同次上屏的中文整段计一次，选段和预览不计。上屏 4 秒未回删或继续输入下一词才计次。\n"
             + "分段造词 10 分钟内只计一次，草稿 14 天过期。快速删光、重敲同码改选才降权；手动选回可恢复。久不用的学习记录逐渐淡出。\n"
-            + "全拼点选非首选词，或将一串全拼分段选完，可学习最多 6 字的词。分段时至少点选一次，末段可用空格，标点带出的末段不算。\n"
+            + "整句学习最多 64 字、96 键。超过 64 字仍可上屏，整句不计次。全拼点选非首选词也能学习。把一串全拼分段选完还可自动造词。自动造词最多 6 字，至少点选一次，末段可用空格，标点带出的末段不算。\n"
             + "在拼音栏按「确认」成功输入 2–32 个小写英文字母就记一次，包括 nihao 和选字后的剩余字母。点选英文词不计次。\n"
             + "直输框和禁止学习的输入框不记录、不显示学习词。关闭后暂停记录和排序，保留已学词。删除后可重新学习。\n"
             + "在「学到了什么」按词或拼音查找，删除词也会删除相关搭配。可一键清空全部已学词。\n\n"
             + "学习词靠前数量\n"
-            + "中英文默认满 3 次生效，可在「词频学习」里改为 1–10 次，已学词也按新次数判断。\n"
+            + "中英文默认满 1 次生效，可在「词频学习」里改为 1–10 次，已学词也按新次数判断。\n"
             + "中文按九键数字串匹配，分词不同也能命中。英文按完整键位匹配。搭配、造词和词频依次竞争前五中的最多三席，按有效权重排序，同次整词优先。\n"
             + "置顶优先。除误选降权外，只有无原生整词时主动选过 5 次的造词能成为首选。\n"
             + "英文词与中文单字和整词共用名额，默认 5，可填 0–50。填 0 暂停靠前和补入，继续计数。\n\n"
@@ -53,24 +55,27 @@ public final class GuideActivity extends Activity {
             + "音节之间用空格隔开，如 liu a tan。纯汉字词每字一个音节。\n"
             + "拼音留空时，点保存可自动填入，核对或修改读音后再点保存。\n\n"
             + "本机隐私\n"
-            + "离线运行，仅震动权限。学习默认开启，可关闭，只存本机，不保存输入流水。";
+            + "离线运行，仅震动权限。学习默认开启，可关闭，只存本机，不保存输入流水。日志默认不记内容，手动打开详细诊断才会记录普通文本框里的输入文字。";
     private static final String CLIPBOARD_INFO =
             "在普通文本框里，键盘可见时复制的纯文本都会收录，包括标为敏感的内容。"
             + "打开键盘或剪贴板面板时，会补收系统剪贴板当前的文字。\n"
-            + "每条最多 1 万字，最多保留 100 条，不过期。满了会移除最后一条未置顶记录，全置顶时不收新条。\n"
-            + "历史只存本机。点文字输入全文。点卡片右上角的小三角，在文字下方展开置顶、编辑、复制、删除，再点收起。圆点表示已置顶，可取消置顶。\n"
-            + "在面板里编辑，保存只改原条目，取消放弃改动。复制只写入系统剪贴板，不重复收录。可逐条删除。要清空历史，请在工具菜单点「清除剪贴板历史」并确认。";
+            + "每条最多 1 万字，最多保留 100 条，不过期。新复制、点用或编辑保存后移到最前，满了移除末条。\n"
+            + "历史只存本机。点文字输入全文。长按条目可编辑或删除，删除需要再次确认。\n"
+            + "长按条目点「智能提取」，可在本机识别取件码、验证码、链接、手机号和快递单号。点一项只输入该结果。未识别到内容时会提示。\n"
+            + "疑似验证码的条目在列表中隐藏预览。点「智能提取」才显示识别结果。原文仍保存在历史中，点条目仍输入全文，编辑时可见原文。\n"
+            + "在面板里编辑，保存只改原条目，取消放弃改动。要清空历史，请在工具菜单点「清除剪贴板历史」并确认。";
     static final String OVERVIEW =
             "打字更快\n"
             + "点 1 分词，长按 1 输入 1 → 分开音节或输入数字。\n"
             + "按 64 → 用超级简拼选「你好」。\n"
             + "横滑拼音 → 查看已输拼音。\n"
             + "点拼音 → 改切分。\n"
-            + "点候选或按空格 → 选词上屏。\n"
+            + "一次选完直接上屏。分段时点候选或按空格选词。还有拼音时，已选的部分先留在候选栏，按退格可退回上一段重选。选完最后一段，整句自动上屏。输入标点会用首选词补齐余下的拼音，再输入标点。\n"
+            + "拼音选词上屏后，横滑候选栏可选常用标点和 8 个 emoji，点 × 收起。继续打字时自动收起，直输框不显示。可在「输入设置」关闭默认开启的「标点和 emoji 联想」。\n"
             + "还有拼音时，按回车键「确认」输入栏里剩下的字母，保留大小写，自动去掉分隔符。已选的汉字保留。松开再按才换行、发送或搜索。\n"
             + "按 86536，在左列依次点 t、o、ken，按「确认」输入 token。按 94374486536，先选 zhe、shi，点「这是」，再同样操作就能输入这是token。\n"
             + "「输入设置」里的「九键英文候选」默认开启。按 4355 可补全 hello。中英文按词频一起排，空格输入首选。关闭后不再显示词库英文和已学英文。\n"
-            + "开启词频学习后，默认设置下，用「确认」输入 token 满 3 次，再按 86536 可点选 token。\n"
+            + "开启词频学习后，默认设置下，用「确认」输入 token 满 1 次，再按 86536 可点选 token。\n"
             + "左列可逐个选小写或大写字母。如果点小写字母只改了第一个声母，长按该字母锁定，再选下一位。\n"
             + "左列小写和大写字母之间显示当前键的数字。点数字锁定这一位，按「确认」原样输入，也可继续打拼音，选词时一起输入。\n"
             + "点关联字 → 接着输入。有关联字时，按退格或重输只收起关联字，再退格删字。\n"
@@ -78,10 +83,12 @@ public final class GuideActivity extends Activity {
             + "移动光标、改变选区或无法确认位置 → 无关联字时只做普通退格。\n"
             + "开启词频学习后，一串全拼分段选完也能学整词。至少点选一段，最后可按空格。\n"
             + "单字和整词达到生效次数后，按相同数字串可靠前。例如打 94 显示 yi 时，学过的「字」也可靠前。可在「词频学习」调整生效次数和靠前数量。\n"
-            + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。工具栏图标长按无动作。\n"
+            + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。\n"
+            + "长按顶栏图标打开工具库。点加号添加，点减号移除，长按左右拖动排序，点勾返回。可在「输入设置」里隐藏入口或调整全部图标顺序。\n"
+            + "在常用语面板点「新增常用语」，长按条目可编辑、上移、下移或删除。可连续移动，删除需要再次确认。正文可换行，缩写选填。编辑时可从剪贴板或常用语连续插入，取消或收起键盘会放弃草稿。\n"
             + "打开选择工具 → 点圆盘中心「选择」，用方向键或句首、句尾选字，再点中心保留选区。\n"
             + "打开工具菜单 → 分别清除剪贴板历史和最近符号。\n"
-            + "点右上角「收起」 → 隐藏键盘。\n\n"
+            + "点「收起」 → 隐藏键盘。\n\n"
             + "剪贴板\n"
             + CLIPBOARD_INFO + "\n\n"
             + "输入字母和数字\n"
@@ -118,12 +125,34 @@ public final class GuideActivity extends Activity {
             + "置顶 ★ 或隐藏 → 只对当前编码生效。\n"
             + "打开「我的词语」 → 「已隐藏的词」 → 逐条恢复。\n"
             + "在「我的词语」 → 「置顶的词」里取消置顶 → 移除该词在所有编码下的置顶。\n\n"
+            + "标记问题和导出日志\n"
+            + "在菜单点「标记问题」，看到「已标记问题」就记好了。长按顶栏图标进工具库，可把它加到顶栏。\n"
+            + "要复现选词问题，可先在「日志与诊断」打开详细诊断。复现后点「导出日志」，只分享给信任的人。\n\n"
+            + "忘记学习\n"
+            + "在候选栏或展开列表中长按已学过的词，点「忘记学习」。会删除这个词各个读音的词频、同名整句、自动造词、相关搭配和误选降权记录，立即重新排序。置顶和自定义词保留，以后再选还能重新学习。\n\n"
             + "移动光标\n"
             + "没在拼字时左右滑动空格 → 移动光标。\n"
             + "上滑退格键清空全部正文和正在拼写的内容，下滑一次全部恢复。点删或长按连删也可逐次下滑撤回。切换输入框或关闭键盘后撤回记录清空。";
-    private static final String VERSION = "版本 0.1.70  ·  71";
+    private static final String DATA_INFO =
+            "全部本地保存\n"
+            + "输入法没有网络权限，不会主动上传数据。导出备份或分享日志时，文件去哪里由你选择。\n\n"
+            + "学习数据\n"
+            + "开启词频学习后，输入法在本机私有目录保存学过的词或整句、读音或按键串、次数、排序权重和活跃日期。还会记下分段学到的新词、相邻两词的搭配和误选后降低的排名。学习记录不含应用名，也不保存逐次输入流水。\n\n"
+            + "日志与诊断\n"
+            + "普通日志记按键和候选计算耗时、切页、退格、长按、删除手势、问题标记和崩溃位置，不记按键串、候选文字或上屏内容。两档日志都包含设备厂商和型号、Android 版本、输入法版本和部分设置。\n"
+            + "手动打开详细诊断后，普通文本框还会记录按键串、前 20 个候选、选中项和选后删除情况。密码、直输、网页和禁止个性化学习的输入框只记耗时。详细诊断最长开启 24 小时，生成导出文件后自动关闭。关闭不会删除已有日志。\n"
+            + "日志留在本机，最多保留 7 天，合计不超过 5 MiB。详细日志可能含有输入的文字，请谨慎分享。\n\n"
+            + "剪贴板和常用语\n"
+            + "两者分别保存在本机应用的私有存储中。剪贴板历史最多 100 条，每条最多 1 万字，不自动过期。常用语最多 100 条，每条最多 500 个字符，可另存 2 到 8 个字母的缩写。\n\n"
+            + "备份\n"
+            + "在「备份」点「导出备份」，可带走学习记录、我的词语、隐藏词、置顶词、输入设置和常用语。剪贴板历史需要在导出前单独勾选。学习草稿、权重过低的记录、日志、详细诊断开关和截止时间、最近使用符号不会放进备份。导入时会与本机数据合并。\n\n"
+            + "清空和导出\n"
+            + "在「词频学习」点「清空全部已学词」。只想忘记一个词，可长按候选点「忘记学习」。常用语和我的词语可在各自页面逐条删除。\n"
+            + "在键盘工具菜单里点「清除剪贴板历史」或「清除最近符号」。\n"
+            + "在「日志与诊断」点「导出日志」生成临时文件，选择分享给谁。点「清空日志」会删除本机日志和临时分享文件。已另存或发给别人的副本不受影响。";
+    private static final String VERSION = "版本 0.1.74  ·  75";
     private enum Screen {
-        HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LEARNING("词频学习"), PHRASES("常用语"),
+        HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LOGS("日志与诊断"), DATA("数据说明"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), LEXICON("分类词库"),
         SYMBOLS("侧边栏符号"), BACKUP("备份"), TIPS("使用说明"), ABOUT("帮助与关于");
         final String title;
@@ -241,6 +270,7 @@ public final class GuideActivity extends Activity {
     }
 
     private void render() {
+        symbolHandler.removeCallbacks(detailExpiry);
         cancelSymbolDrag();
         clearSymbolUndo();
         symbolEditor = null;
@@ -273,6 +303,8 @@ public final class GuideActivity extends Activity {
             case HOME: home(); break;
             case SETUP: setup(); break;
             case INPUT: inputSettings(); break;
+            case LOGS: logSettings(); break;
+            case DATA: dataInfo(); break;
             case PHRASES:
                 phrases = new LocalTexts.Phrases(getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE));
                 phraseRows = section(); renderPhrases(); break;
@@ -391,6 +423,8 @@ public final class GuideActivity extends Activity {
     private void home() {
         menu(Screen.SETUP, status.label);
         menu(Screen.INPUT, "");
+        menu(Screen.LOGS, "只存本机");
+        menu(Screen.DATA, "学习、日志和备份");
         menu(Screen.LEARNING, InputSettings.LEARNING.read(settings) ? "已开启" : "已关闭");
         menu(Screen.PHRASES, "");
         menu(Screen.WORDS, "");
@@ -791,11 +825,16 @@ public final class GuideActivity extends Activity {
         TextView layout = button("布局编辑", s.keySurface(), s.accent());
         layout.setOnClickListener(view -> startActivity(new Intent(this, LayoutEditorActivity.class)));
         add(layout, 10);
+        TextView toolbar = button("自定义工具栏", s.keySurface(), s.accent());
+        toolbar.setOnClickListener(view -> show(dialog("自定义工具栏").setView(new ToolbarEditor(s, settings))
+                .setPositiveButton("完成", null)));
+        add(toolbar, 10);
         toggle("句首自动大写", InputSettings.UPPER);
         toggle("九键英文候选", InputSettings.ENGLISH);
         toggle("删错恢复拼音", InputSettings.RESTORE_PINYIN);
         toggle("删除键上下滑", InputSettings.DELETE_SWIPE);
         toggle("算式自动计算", InputSettings.AUTO_CALCULATE);
+        toggle("标点和 emoji 联想", InputSettings.QUICK_SYMBOLS);
         TextView reset = button("恢复全部默认设置", s.keySurface(), s.accent());
         DialogInterface.OnClickListener answer = (dialog, which) -> {
             if (InputSettings.resetAll(settings, which == DialogInterface.BUTTON_POSITIVE)) {
@@ -803,9 +842,110 @@ public final class GuideActivity extends Activity {
                 Toast.makeText(this, "已恢复默认设置", Toast.LENGTH_SHORT).show();
             }
         };
-        reset.setOnClickListener(view -> show(dialog("恢复全部默认设置，包括9键和数字两列侧边栏符号及四页键盘布局，保留词语和剪贴板等数据。确定恢复吗？")
+        reset.setOnClickListener(view -> show(dialog("恢复全部默认设置，包括9键和数字两列侧边栏符号、四页键盘布局及工具栏，关闭详细诊断，保留日志、词语和剪贴板等数据。确定恢复吗？")
                 .setNegativeButton("取消", answer).setPositiveButton("恢复默认", answer)));
         add(reset, 22);
+    }
+
+    private boolean logBusy;
+    private Runnable pendingLogShare;
+    private final Runnable detailExpiry = () -> {
+        if (current == Screen.LOGS && !isFinishing() && !isDestroyed()) render();
+    };
+
+    private void scheduleDetailExpiry(DiagnosticLog log) {
+        symbolHandler.removeCallbacks(detailExpiry);
+        long until = log.detailedUntil();
+        if (until > 0) symbolHandler.postDelayed(detailExpiry, Math.max(1, until - System.currentTimeMillis()));
+    }
+
+    private void logSettings() {
+        BackupApplication app = (BackupApplication) getApplication();
+        DiagnosticLog log = app.logs;
+        group("日志与诊断");
+        add(left("平时只记按键延迟、候选计算耗时、切页、退格、长按、删除手势、崩溃、版本和部分设置。默认不保存按键串、候选文字或上屏内容。只存本机，最多 7 天、5 MB，不随备份导出。", BODY_SP, s.ink()), 8);
+        add(left("遇到问题时点键盘菜单里的「标记问题」。长按顶栏图标可把它加到顶栏。", BODY_SP, s.ink()), 8);
+        add(left("详细诊断会记录普通文本框里的按键串、前 20 个候选、选中项和选后删除情况。密码、直输、网页和禁止个性化学习的输入框只记耗时。最长 24 小时，导出文件生成后自动关闭。关闭后已有记录会保留，可单独清空。", BODY_SP, s.ink()), 8);
+        Switch detail = new Switch(this);
+        detail.setText("打开详细诊断（最长 24 小时）");
+        detail.setTextSize(HEADING_SP);
+        detail.setTextColor(s.ink());
+        detail.setIncludeFontPadding(true);
+        detail.setMinHeight(s.dp(56));
+        detail.setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(10));
+        detail.setChecked(log.detailedEnabled());
+        scheduleDetailExpiry(log);
+        detail.setOnCheckedChangeListener((button, checked) -> {
+            log.setDetailed(checked);
+            scheduleDetailExpiry(log);
+        });
+        add(detail, 5);
+        TextView export = button("导出日志", s.keySurface(), s.accent());
+        TextView clear = button("清空日志", s.keySurface(), s.danger());
+        detail.setEnabled(!logBusy);
+        export.setEnabled(!logBusy);
+        clear.setEnabled(!logBusy);
+        export.setOnClickListener(view -> processLogs(app, false));
+        clear.setOnClickListener(view -> show(dialog("清空本机全部日志和临时分享文件？此操作不能撤销。")
+                .setNegativeButton("取消", null).setPositiveButton("清空", (d, which) -> processLogs(app, true))));
+        add(export, 8);
+        add(clear, 8);
+    }
+
+    private void processLogs(BackupApplication app, boolean clear) {
+        if (logBusy) return;
+        logBusy = true;
+        render();
+        app.worker.execute(() -> {
+            boolean cleaned = LogFileProvider.clean(app);
+            if (clear) {
+                boolean success = app.logs.clear() && cleaned;
+                runOnUiThread(() -> {
+                    if (logDone()) Toast.makeText(this, success ? "已清空日志" : "未能清空全部日志", Toast.LENGTH_SHORT).show();
+                });
+                return;
+            }
+            File folder = new File(LogFileProvider.directory(app), "share-" + java.util.UUID.randomUUID());
+            File file = new File(folder, String.format(java.util.Locale.US, "jiugong-log-%tY%<tm%<td-%<tH%<tM%<tS.txt", new java.util.Date()));
+            LogStore.Export result = app.logs.export(file);
+            Runnable discard = () -> app.worker.execute(() -> { file.delete(); folder.delete(); });
+            runOnUiThread(() -> {
+                if (!logDone()) { discard.run(); return; }
+                if (result == LogStore.Export.FAILED) {
+                    discard.run();
+                    Toast.makeText(this, "日志暂时无法导出", Toast.LENGTH_SHORT).show();
+                } else if (result == LogStore.Export.DETAILED) {
+                    pendingLogShare = discard;
+                    show(dialog("这份日志含有输入文字，包括之前的详细诊断记录。请只分享给信任的人。")
+                            .setNegativeButton("取消", (d, which) -> discard.run())
+                            .setOnCancelListener(d -> discard.run())
+                            .setPositiveButton("继续分享", (d, which) -> shareLogs(file, discard)));
+                } else shareLogs(file, discard);
+            });
+        });
+    }
+
+    private boolean logDone() {
+        logBusy = false;
+        if (isFinishing() || isDestroyed() || current != Screen.LOGS) return false;
+        render();
+        return true;
+    }
+
+    private void shareLogs(File file, Runnable discard) {
+        pendingLogShare = null;
+        Uri uri = LogFileProvider.uri(file);
+        Intent send = new Intent(Intent.ACTION_SEND).setType(LogFileProvider.MIME)
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri("九宫格日志", uri));
+        try {
+            startActivity(Intent.createChooser(send, "分享日志"));
+            // The chooser may preview the file before the recipient opens it.
+            symbolHandler.postDelayed(discard, 10 * 60 * 1000L);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            discard.run();
+            Toast.makeText(this, "没有可用的分享应用", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void vibrationRow() {
@@ -962,6 +1102,10 @@ public final class GuideActivity extends Activity {
     private void tips() {
         for (String block : SETTINGS_HELP.split("\n\n")) topic(block);
         for (String block : OVERVIEW.split("\n\n")) topic(block);
+    }
+
+    private void dataInfo() {
+        for (String block : DATA_INFO.split("\n\n")) topic(block);
     }
 
     private void topic(String block) {
@@ -1538,12 +1682,14 @@ public final class GuideActivity extends Activity {
     }
 
     @Override public void onPause() {
+        symbolHandler.removeCallbacks(detailExpiry);
         cancelSymbolDrag();
         candidates.unregisterOnSharedPreferenceChangeListener(hiddenChanged);
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        if (pendingLogShare != null) pendingLogShare.run();
         releaseLexicon();
         symbolHandler.removeCallbacks(undoExpiry);
         symbolEditor = null;

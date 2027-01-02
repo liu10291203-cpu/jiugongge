@@ -62,7 +62,7 @@ final class Build061Checks {
         EngineWorker.deliver("手机");
         tap("词/手机");
         EngineWorker.deliver(BASE);
-        check(order(CONTEXT), "分段选词后剩余键使用刚上屏的词");
+        check(ime.text.length() == 0 && order(CONTEXT), "分段后余码沿用刚选词的上下文排序");
         fresh();
         type("9446364");
         EngineWorker.deliver("智能");
@@ -208,7 +208,10 @@ final class Build061Checks {
         phone();
         query();
         tap("词/号码");
-        check(data.size() == 0, "上下文升首后点首选不产生个人学习记录");
+        settle();
+        check(data.count("手机\tshou ji") == 1 && data.count("号码\thao ma") == 1,
+                "上下文升首后分开上屏的两个词各计一次");
+        data.clear();
         settings.edit().putBoolean(WordFrequency.ENABLED, false).apply();
     }
 }

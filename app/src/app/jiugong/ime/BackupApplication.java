@@ -3,6 +3,8 @@ package app.jiugong.ime;
 import android.app.Application;
 import android.content.SharedPreferences;
 import android.os.Handler;
+import android.os.Build;
+import android.os.SystemClock;
 import java.io.*;
 import java.util.concurrent.*;
 
@@ -10,11 +12,15 @@ public final class BackupApplication extends Application {
     final ExecutorService worker = Executors.newSingleThreadExecutor();
     BackupStore store;
     BackupReminder reminder;
+    DiagnosticLog logs;
     String version;
     private PersonalWords.Readings readings;
     private final Handler main = new Handler();
     private final Runnable observe = () -> reminder.observe(nonDefault(), System.currentTimeMillis());
-    private final SharedPreferences.OnSharedPreferenceChangeListener changed = (prefs, key) -> scheduleObservation();
+    private final SharedPreferences.OnSharedPreferenceChangeListener changed = (prefs, key) -> {
+        if (prefs == store.settings && InputSettings.find(key) != null) logs.setSettingSnapshot();
+        scheduleObservation();
+    };
 
     @Override public void onCreate() {
         super.onCreate();
@@ -23,6 +29,12 @@ public final class BackupApplication extends Application {
         store = new BackupStore(getNoBackupFilesDir(), getSharedPreferences("candidate_pins", MODE_PRIVATE),
                 getSharedPreferences("settings", MODE_PRIVATE), getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE),
                 getSharedPreferences(LocalTexts.CLIPS, MODE_PRIVATE), version);
+        logs = new DiagnosticLog(new File(getNoBackupFilesDir(), "logs"), store.settings,
+                version, Build.MANUFACTURER + " " + Build.MODEL, Build.VERSION.RELEASE,
+                System::currentTimeMillis, SystemClock::elapsedRealtime);
+        LogBridge.set(logs);
+        DiagnosticLog.install(logs);
+        worker.execute(() -> LogFileProvider.clean(this));
         reminder = new BackupReminder(getSharedPreferences("backup_meta", MODE_PRIVATE));
         boolean pending = store.needsRecovery();
         Future<?> recovery = worker.submit(() -> { store.recover(pending ? readings() : null); return null; });

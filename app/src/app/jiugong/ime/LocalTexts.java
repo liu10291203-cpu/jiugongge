@@ -29,14 +29,9 @@ final class LocalTexts {
         static final int MAX_CHARS = 10_000;
         static final class Entry {
             final String text;
-            final boolean pinned;
-            Entry(String text, boolean pinned) {
-                this.text = text;
-                this.pinned = pinned;
-            }
+            Entry(String text) { this.text = text; }
         }
         private final SharedPreferences store;
-        // Pinned first, then recent. The last unpinned item is the eviction target.
         private final List<Entry> items = new ArrayList<>();
 
         // Both main-thread entry points must clear the live cache as well as the file.
@@ -60,13 +55,19 @@ final class LocalTexts {
             int n = Math.min(LIMIT, store.getInt("count", 0));
             for (int i = 0; i < n; i++) {
                 String text = store.getString("text" + i, null);
-                if (withinLimit(text, MAX_CHARS)) items.add(new Entry(text, store.getBoolean("pin" + i, false)));
+                if (withinLimit(text, MAX_CHARS)) items.add(new Entry(text));
             }
+            SharedPreferences.Editor migration = null;
+            for (String key : store.getAll().keySet()) {
+                if (!key.matches("pin[0-9]+")) continue;
+                if (migration == null) migration = store.edit();
+                migration.remove(key);
+            }
+            if (migration != null) migration.apply();
         }
 
         int size() { return items.size(); }
         String text(int i) { return items.get(i).text; }
-        boolean pinned(int i) { return items.get(i).pinned; }
 
         Entry entry(int i) { return items.get(i); }
         int indexOf(Entry target) { return items.indexOf(target); }
@@ -77,41 +78,36 @@ final class LocalTexts {
             if (!withinLimit(text, MAX_CHARS)) return "每条最多 1 万字";
             int i = indexOf(target);
             if (i < 0) return "原条目已移除，请取消编辑";
-            items.set(i, new Entry(text, target.pinned));
-            save();
+            items.remove(i);
+            insert(new Entry(text));
             return null;
         }
 
-        boolean add(String text) {
+        boolean add(String text) { return add(text, true); }
+
+        boolean add(String text, boolean promote) {
             if (!withinLimit(text, MAX_CHARS)) return false;
             for (int i = 0; i < size(); i++) {
                 if (text.equals(text(i))) {
-                    // Opening the keyboard and then the panel often reads the same clip twice.
-                    if (i == 0 || (!pinned(i) && pinned(i - 1))) return true;
-                    insert(items.remove(i));
+                    if (promote) used(entry(i));
                     return true;
                 }
             }
-            if (size() == LIMIT) {
-                if (pinned(LIMIT - 1)) return false;
-                items.remove(LIMIT - 1);
-            }
-            insert(new Entry(text, false));
+            if (size() == LIMIT) items.remove(LIMIT - 1);
+            insert(new Entry(text));
             return true;
         }
 
         private void insert(Entry entry) {
-            int i = 0;
-            if (!entry.pinned) while (i < size() && pinned(i)) i++;
-            items.add(i, entry);
+            items.add(0, entry);
             save();
         }
 
-        void toggle(int i) {
-            if (i < 0 || i >= items.size()) return;
-            Entry old = items.remove(i);
-            insert(new Entry(old.text, !old.pinned));
+        void used(Entry target) {
+            int index = indexOf(target);
+            if (index > 0) insert(items.remove(index));
         }
+
         void delete(int i) {
             if (i < 0 || i >= items.size()) return;
             items.remove(i);
@@ -123,7 +119,7 @@ final class LocalTexts {
             SharedPreferences.Editor edit = store.edit().clear().putInt("count", size());
             for (int i = 0; i < size(); i++) {
                 Entry e = items.get(i);
-                edit.putString("text" + i, e.text).putBoolean("pin" + i, e.pinned);
+                edit.putString("text" + i, e.text);
             }
             edit.apply();
         }
@@ -235,6 +231,7 @@ final class LocalTexts {
         }
 
         int size() { return items.size(); }
+        Entry entry(int index) { return items.get(index); }
         String text(int index) { return items.get(index).text; }
         String abbr(int index) { return items.get(index).abbr; }
         boolean add(String text) { return add(text, ""); }
@@ -255,6 +252,14 @@ final class LocalTexts {
             save();
             return true;
         }
+        int move(Entry target, int delta) {
+            int from = items.indexOf(target), to = from + delta;
+            if (from < 0 || (delta != -1 && delta != 1) || to < 0 || to >= size()) return from;
+            Collections.swap(items, from, to);
+            save();
+            return to;
+        }
+
         Runnable delete(int index) {
             if (index < 0 || index >= items.size()) return null;
             Entry removed = items.remove(index);

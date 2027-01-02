@@ -213,7 +213,7 @@ final class SelectionTest {
                 && Keyboard.syllables.contains("ni") && ime.text.length() == 0, "末位单独锁定且前码仍可改选");
         EngineWorker.deliver("你");
         tap("词/你");
-        check("你".contentEquals(ime.text) && "l".equals(EngineWorker.input) && Keyboard.allLocked,
+        check(ime.text.length() == 0 && "你".equals(Keyboard.staged) && "l".equals(EngineWorker.input) && Keyboard.allLocked,
                 "只消费前缀时保留末位字母锁");
         tap("退格");
         check(ime.text.length() == 0 && "64'l".equals(Keyboard.raw) && Keyboard.locks == 1,
