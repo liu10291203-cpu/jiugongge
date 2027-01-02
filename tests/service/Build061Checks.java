@@ -27,7 +27,11 @@ final class Build061Checks {
     }
 
     private static boolean order(String... expected) {
-        return Arrays.equals(Keyboard.shown, expected);
+        // These full Chinese matches now also have shorter English actions after them.
+        List<String> words = new ArrayList<>(Arrays.asList(expected));
+        if ("42662".equals(Keyboard.raw)) Collections.addAll(words, "IBM", "ibm", "Ibm", "icon", "ha", "ham");
+        if ("945426".equals(Keyboard.raw)) words.add("wiki");
+        return Arrays.asList(Keyboard.shown).equals(words);
     }
 
     static void run() {
@@ -198,7 +202,7 @@ final class Build061Checks {
         for (int repeat = 0; repeat < 3; repeat++) data.add("好吗\thao ma");
         phone();
         query();
-        check(order("干嘛", "好吗", "号码", "干吗"), "学习保留的首选及已获学习位均先于上下文");
+        check(order("好吗", "号码", "干嘛", "干吗"), "已学词先于上下文，未学部分沿用上下文顺序");
         data.clear();
         for (int repeat = 0; repeat < 3; repeat++) data.add("干嘛\tgan ma");
         phone();

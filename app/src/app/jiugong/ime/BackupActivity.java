@@ -27,7 +27,7 @@ public final class BackupActivity extends Activity {
         Page page = Page.HOME;
         String message = "", name;
         char[] password;
-        boolean includeClips;
+        BackupOptions options = new BackupOptions();
         long time;
         File source, shared;
         BackupFile.Header header;
@@ -47,7 +47,7 @@ public final class BackupActivity extends Activity {
 
         void reset() {
             clearPassword();
-            includeClips = false;
+            options = new BackupOptions();
             before = incoming = null;
             header = null;
             plan = null;
@@ -280,25 +280,31 @@ public final class BackupActivity extends Activity {
             case EXPORT:
                 label("确认导出内容", 17, style.ink());
                 label(state.before.summary().replace("未包含", "0"), 16, style.ink());
+                CheckBox memory = new CheckBox(this);
+                memory.setText("包含上屏组合记录和纠错对");
+                memory.setTextSize(16);
+                memory.setTextColor(style.ink());
+                memory.setMinHeight(style.dp(48));
+                state.options.bindMemory(memory);
+                page.addView(memory, MATCH_PARENT, WRAP_CONTENT);
                 CheckBox include = new CheckBox(this);
                 include.setText("包含剪贴板历史");
                 include.setTextSize(16);
                 include.setTextColor(style.ink());
                 include.setMinHeight(style.dp(48));
-                include.setChecked(state.includeClips);
+                include.setChecked(state.options.includeClips);
                 page.addView(include, MATCH_PARENT, WRAP_CONTENT);
                 TextView advice = label("剪贴板可能含敏感内容，建议加锁。", 14, style.danger());
-                advice.setVisibility(state.includeClips ? View.VISIBLE : View.GONE);
+                advice.setVisibility(state.options.includeClips ? View.VISIBLE : View.GONE);
                 include.setOnCheckedChangeListener((view, checked) -> {
-                    state.includeClips = checked;
+                    state.options.includeClips = checked;
                     advice.setVisibility(checked ? View.VISIBLE : View.GONE);
                 });
                 password("加锁口令（可选）");
                 label("留空不加锁。口令忘了，备份将无法恢复。", 14, style.muted());
                 action("确认导出，选择位置", true, () -> {
                     takePassword();
-                    if (!state.includeClips) state.before.clips = null;
-                    else if (state.before.clips == null) state.before.clips = new ArrayList<>();
+                    state.options.apply(state.before);
                     state.time = System.currentTimeMillis();
                     state.name = "jiugongge-backup-" + BackupReminder.date(state.time, "yyyyMMdd")
                             + (state.password.length == 0 ? ".jgb" : ".jgbl");

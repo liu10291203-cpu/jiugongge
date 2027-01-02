@@ -19,7 +19,7 @@ public class InputMethodService {
     public int commitAttempts;
     public boolean rejectDelete;
     public boolean delayDelete;
-    public int prefixLimit = Integer.MAX_VALUE, suffixLimit = Integer.MAX_VALUE, prefixReads;
+    public int prefixLimit = Integer.MAX_VALUE, suffixLimit = Integer.MAX_VALUE, prefixReads, suffixReads;
     public int maxSuffixRequest = Integer.MAX_VALUE;
     public boolean disconnected, ignoreDelete, ignoreCommit, forceCommitEnd;
     public boolean ignoreRange, unsupportedSelection, selectFirstMatch;
@@ -150,6 +150,7 @@ public class InputMethodService {
                 return noContext ? null : text.substring(Math.max(0, low() - length), low());
             }
             public CharSequence getTextAfterCursor(int length, int flags) {
+                suffixReads++;
                 if (length > maxSuffixRequest) return "";
                 length = Math.min(length, suffixLimit);
                 return noContext ? null : text.substring(high(), Math.min(text.length(), high() + length));

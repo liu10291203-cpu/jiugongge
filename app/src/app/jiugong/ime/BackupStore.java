@@ -113,6 +113,8 @@ final class BackupStore {
             throw new IOException("写入失败，已回退到导入前", failure);
         }
         if (reverting) undoJournal.delete();
+        RankingStats.reset(settings);
+        Calibration.reset(settings);
         frequency.refreshAfterImport();
     }
 

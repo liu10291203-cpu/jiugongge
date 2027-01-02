@@ -10,9 +10,9 @@ interface LogSink {
     void longPress();
     void deleteSwipe(boolean undo);
     void candidateCalculation(long milliseconds);
-    void candidates(String[] words);
+    void candidates(String input, String[] words);
     void detailedKey(String key);
-    void selected(String word, int rank);
+    void selected(int rank);
     void selectedDeleted(boolean deleted);
-    boolean markProblem();
+    boolean markProblem(long... state);
 }

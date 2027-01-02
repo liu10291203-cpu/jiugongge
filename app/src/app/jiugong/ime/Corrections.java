@@ -77,6 +77,7 @@ final class Corrections {
     }
 
     String[] words = Associations.EMPTY;
+    final Map<String, String> readings = new HashMap<>();
     final Map<String, String> keys = new HashMap<>();
     Edit[] edits = new Edit[0];
     private boolean needsCompletion;
@@ -174,8 +175,11 @@ final class Corrections {
             Hit hit = ranked.get(i);
             result.words[i] = hit.word;
             result.edits[i] = hit.edit;
+            // A completion or ambiguous edit can be shown without being learnable.
+            trial.setTrial(hit.code, digits + hit.edit.delta);
+            String reading = trial.matchedReading(hit.word);
+            if (reading != null) result.readings.put(hit.word, reading);
             if (!hit.needsCompletion && hit.word.length() <= 6) {
-                trial.setTrial(hit.code, digits + hit.edit.delta);
                 String key = trial.correctedKey(hit.word, null);
                 if (key != null) result.keys.put(hit.word, key);
             }

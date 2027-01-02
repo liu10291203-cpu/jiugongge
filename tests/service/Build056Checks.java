@@ -20,7 +20,7 @@ final class Build056Checks {
     }
 
     private static boolean injected() {
-        return Keyboard.shown.length > 1 && Keyboard.shown[1].equals("字");
+        return Keyboard.shown.length > 0 && Keyboard.shown[0].equals("字");
     }
 
     private static void clipboard() {
@@ -118,17 +118,17 @@ final class Build056Checks {
         check(!Arrays.asList(Keyboard.shown).contains("字"), "不存在的单字学两次不补入");
         learn(ZI, 1);
         show("94");
-        check(injected() && "yi".equals(Keyboard.display), "学满三次按相同键位补入，保持 yi 预览");
+        check(injected() && "zi".equals(Keyboard.display), "学满三次按相同键位居首，无锁预览随首选改为 zi");
         learn(ZI, 7);
         lookup("94");
         String first = Keyboard.shown[0];
         tap("候选切换");
-        check(injected() && "yi".equals(Keyboard.display) && Keyboard.expandedWords.indexOf("字") == 1
+        check(injected() && "zi".equals(Keyboard.display) && Keyboard.expandedWords.indexOf("字") == 0
                 && Collections.frequency(Keyboard.expandedWords, "字") == 1
                 && Collections.frequency(Arrays.asList(Keyboard.shown), "字") == 1,
-                "真实 Rime 94 → 字十次，折叠展开均位列第二且无副本");
+                "真实 Rime 94 → 字十次，折叠展开均位列第一且无副本");
         tap("空格");
-        check(first.contentEquals(ime.text) && data.count(ZI) == 10, "空格仍提交原首选，不增加单字次数");
+        check(first.contentEquals(ime.text) && data.count(ZI) == 10, "空格提交已学首选，未确认前不增加次数");
         show("94");
         InputSettings.saveLimit(settings, "0");
         check(!injected(), "单字额度零立即停止注入");
@@ -153,7 +153,7 @@ final class Build056Checks {
         check(injected() && Keyboard.allLocked, "锁定 zi 允许相同读音");
         show("9464");
         tap("候选切换");
-        CandidatePanel.Item item = Keyboard.expandedItems.get(1);
+        CandidatePanel.Item item = Keyboard.expandedItems.get(0);
         check("字".equals(item.word) && item.end == 2, "展开学习字携带 zi 的两键消费跨度");
         tap(item.action());
         check("字".equals(Keyboard.staged) && ime.text.length() == 0 && "64".equals(Keyboard.raw) && data.count(ZI) == 10,
@@ -175,11 +175,11 @@ final class Build056Checks {
         check(!injected() && data.size() == 1, "只有整词记录时不拆出单字");
         learn(ZI, 4);
         show("9464");
-        check(Keyboard.shown[1].equals("字你") && !Arrays.asList(Keyboard.shown).contains("字"),
-                "单字整词同次时整词优先占唯一名额");
+        check(injected() && Keyboard.shown[1].equals("字你"),
+                "单字整词同次同权时最近学习的单字第一，整词第二");
         learn(ZI, 1);
         show("9464");
-        check(injected() && !Arrays.asList(Keyboard.shown).contains("字你"), "次数更高的单字赢得唯一名额");
+        check(injected() && Keyboard.shown[1].equals("字你"), "次数更高的单字第一，整词保留");
         InputSettings.saveLimit(settings, "5");
         learn("一\tyi", 20);
         learn("已\tyi", 8);
@@ -188,11 +188,11 @@ final class Build056Checks {
         learn("子\tzi", 3);
         show("9464");
         check(Arrays.asList(Keyboard.shown).subList(0,6).equals(Arrays.asList("一","以","已","意","字","字你"))
-                && !Arrays.asList(Keyboard.shown).contains("子"), "默认五名额，首选不占位，同频字按自然顺序竞争");
+                && Keyboard.shown[6].equals("子"), "七个已学均靠前，同频同权看最近使用");
         InputSettings.saveLimit(settings, "1");
         show("94");
         tap("置顶/以");
-        check(Keyboard.shown[0].equals("以") && "一".equals(Keyboard.shown[1]), "置顶项不占学习名额");
+        check(Keyboard.shown[0].equals("以") && "一".equals(Keyboard.shown[1]), "置顶优先于最高频的单字");
         tap("置顶/以");
         data.clear();
         learn(ZI, 10);

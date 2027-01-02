@@ -44,5 +44,5 @@ EOF
 "$jdk/bin/javac" -J-XX:-UsePerfData -encoding UTF-8 -classpath "$android" -d "$out/compile" "$out/gen/app/jiugong/ime/R.java" app/src/app/jiugong/ime/*.java
 
 # 2. Compile and run Review047Test against SharedPreferences stub and real app classes.
-"$jdk/bin/javac" -J-XX:-UsePerfData -encoding UTF-8 -classpath "$out/compile:$android" -d "$out/run" tests/service/SharedPreferences.java app/src/app/jiugong/ime/{Associations,CandidatePins,Corrections,ExpandedCandidates,InitialFallback,Abbreviations,Composition,PersonalWords,LocalTexts,KeyboardGrid}.java tests/Review047Test.java
+"$jdk/bin/javac" -J-XX:-UsePerfData -encoding UTF-8 -classpath "$out/compile:$android" -d "$out/run" tests/service/SharedPreferences.java app/src/app/jiugong/ime/{Associations,CandidatePins,Corrections,ExpandedCandidates,InitialFallback,Abbreviations,SentencePaths,Composition,SplitBeam,PersonalWords,LocalTexts,KeyboardGrid}.java tests/Review047Test.java
 "$jdk/bin/java" -XX:-UsePerfData -cp "$out/run:$out/compile:$android" app.jiugong.ime.Review047Test

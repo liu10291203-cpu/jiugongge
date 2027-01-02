@@ -58,7 +58,6 @@ final class TextPanel {
     String label(int i) {
         String value = text(i);
         if (!clipboard) return value;
-        if (ClipExtractor.sensitive(value)) return "可能含验证码，内容已隐藏";
         // Bound layout work before TextView measures even a single very long line.
         if (value.length() > 256) {
             int end = Character.isHighSurrogate(value.charAt(255)) ? 255 : 256;

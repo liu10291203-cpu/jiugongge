@@ -2,7 +2,6 @@ package app.jiugong.ime;
 
 import android.content.SharedPreferences;
 import java.io.File;
-import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
@@ -11,6 +10,7 @@ final class DiagnosticLog implements LogSink {
     static final String DETAILED = "log_detailed";
     static final String DETAILED_UNTIL = "log_detailed_until";
     static final long DETAIL_LIMIT = 24L * 60L * 60L * 1000L;
+    private static final int MAX_CANDIDATE_TEXT = 20;
     private final SharedPreferences settings;
     private final LogStore store;
     private final LongSupplier clock, elapsed;
@@ -101,19 +101,24 @@ final class DiagnosticLog implements LogSink {
     @Override public void candidateCalculation(long milliseconds) {
         store.event("candidate_calculation", Math.max(0, milliseconds));
     }
-    @Override public void candidates(String[] words) {
+    @Override public void candidates(String input, String[] words) {
         long until = deadline();
-        if (until == 0 || words == null) return;
-        store.detailed(until, "candidates", null, Arrays.copyOf(words, Math.min(20, words.length)));
+        if (until == 0) return;
+        int count = words == null ? 0 : words.length;
+        int saved = Math.min(count, MAX_CANDIDATE_TEXT);
+        String[] fields = new String[saved + 1];
+        fields[0] = input;
+        if (saved > 0) System.arraycopy(words, 0, fields, 1, saved);
+        store.detailed(until, "candidates", new long[]{count}, fields);
     }
     @Override public void detailedKey(String key) {
         long until = deadline();
-        if (until != 0) store.detailed(until, "key", null, key);
+        if (until != 0) store.detailed(until, "key", new long[]{1}, key);
     }
-    @Override public synchronized void selected(String word, int rank) {
+    @Override public synchronized void selected(int rank) {
         selectedDeleted(false);
         selectedUntil = deadline();
-        if (selectedUntil != 0) store.detailed(selectedUntil, "selected", new long[]{rank}, word);
+        if (selectedUntil != 0) store.detailed(selectedUntil, "selected", new long[]{rank});
     }
     @Override public synchronized void selectedDeleted(boolean deleted) {
         if (selectedUntil != 0 && selectedUntil == deadline())
@@ -121,11 +126,11 @@ final class DiagnosticLog implements LogSink {
         selectedUntil = 0;
     }
 
-    @Override public synchronized boolean markProblem() {
+    @Override public synchronized boolean markProblem(long... state) {
         long now = elapsed.getAsLong();
-        if (!ordinary || (lastMark >= 0 && now - lastMark < 1000)) return false;
+        if ((!ordinary && state.length == 0) || (lastMark >= 0 && now - lastMark < 1000)) return false;
         lastMark = now;
-        store.event("problem_mark");
+        store.event("problem_mark", state);
         return true;
     }
 

@@ -40,20 +40,23 @@ final class EvolveReplay {
         for (int event = 0; event < 9; event++) {
             fresh(); typeLockedShi();
             if (event == 0) check(rank("市") == 4, "回放初始第四位按半权重计次：" + enabled);
-            if (event >= 3 && event < 6 && rank("市") == 2) scores[4]++;
-            if (event >= 6 && rank("市") == 2) scores[5]++;
+            if (event >= 3 && event < 6 && rank("市") == 1) scores[4]++;
+            if (event >= 6 && rank("市") == 1) scores[5]++;
             if (event < 6) { tap("词/市"); waitForCommit(); }
             else { tap("词/是"); waitForCommit(); }
-            now += event == 5 ? 240 * DAY : DAY;
+            now += event == 5 ? 300 * DAY : DAY;
         }
+        fresh(); typeLockedShi();
+        check(rank("是") == 1 && (!enabled || data.count("是\tshi") == 3 && rank("市") == 2),
+                "回放：新词满三次后领先过期历史：" + enabled);
         data.clear();
         InputSettings.THRESHOLD.save(settings, "10");
         for (int event = 0; event < 8; event++) {
             fresh(); type("64426", "你好", "你"); tap("词/你好"); type("744", SHI);
-            if (rank("市") == 2 && rank("是") == 1) scores[6]++;
+            if (rank("市") == 1 && rank("是") == 2) scores[6]++;
             tap("词/市"); waitForCommit();
             fresh(); type("744", SHI);
-            if (rank("市") == 2) scores[7]++;
+            if (rank("市") == 1) scores[7]++;
             tap("词/是"); waitForCommit();
             now += DAY;
         }
@@ -76,7 +79,7 @@ final class EvolveReplay {
         int[] off = replay(false), on = replay(true);
         check(off[0] == 0 && on[0] == 5 && off[1] == 0 && on[1] == 0, "回放：造词前五与突发误晋升");
         check(off[2] == 0 && on[2] == 5 && off[3] == 0 && on[3] == 0, "回放：纠错首选与异码误罚");
-        check(off[4] == 0 && on[4] == 3 && off[5] == 0 && on[5] == 0, "回放：近期提升与过期残留");
-        check(off[6] == 0 && on[6] == 5 && off[7] == 0 && on[7] == 0, "回放：相邻搭配与跨框误提");
+        check(off[4] == 0 && on[4] == 3 && off[5] == 0 && on[5] == 3, "回放：近期提升，过期历史领先未满三次的新词");
+        check(off[6] == 0 && on[6] == 0 && off[7] == 0 && on[7] == 0, "回放：八次相邻搭配未达十次门槛，同框和跨框均不提");
     }
 }

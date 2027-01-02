@@ -207,7 +207,7 @@ final class Build072Checks {
                 "末段点选后整句同码计一次且不拆段");
         beginLookup();
         EngineWorker.deliver("你好", "你");
-        check(Keyboard.shown[1].equals("你郝") && Collections.frequency(Arrays.asList(Keyboard.shown), "你郝") == 1,
+        check(Keyboard.shown[0].equals("你郝") && Collections.frequency(Arrays.asList(Keyboard.shown), "你郝") == 1,
                 "一次学习同码词靠前，自动造词与词频只占一个位置");
         tap("候选切换");
         check(Collections.frequency(Keyboard.expandedWords, "你郝") == 1, "整句在展开候选中去重");
@@ -273,8 +273,8 @@ final class Build072Checks {
         check(data.size() == 1 && data.count(key) == 1, "十三字按原键记一次，不拆词、不另造词");
         CorrectionServiceChecks.enter(digits);
         EngineWorker.deliver("我", "窝");
-        check(Keyboard.shown.length >= 3 && "我".equals(Keyboard.shown[0]) && sentence.equals(Keyboard.shown[1]),
-                "一次上屏后同码补入十三字整句，保留原首选并排在第二位");
+        check(Keyboard.shown.length >= 3 && "我".equals(Keyboard.shown[1]) && sentence.equals(Keyboard.shown[0]),
+                "一次上屏后同码补入十三字整句，整句第一且原首选紧随");
         tap("词/" + sentence);
         settle();
         check(sentence.contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.count(key) == 2,

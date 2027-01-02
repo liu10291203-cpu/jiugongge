@@ -32,6 +32,10 @@ public final class CachedTest {
         EngineTest.check(data.complete() && data.needsDeploy(), "真实旧词库完整缓存和版本 1 标记触发重部署");
         Files.writeString(marker, "rime-assets-2");
         EngineTest.check(data.complete() && data.needsDeploy(), "版本 2 标记即使缓存完整仍触发重部署");
+        Files.writeString(marker, "rime-assets-4");
+        EngineTest.check(data.complete() && data.needsDeploy(), "版本 4 即使编译产物齐全也需更新词条和数字别名");
+        Files.writeString(marker, "rime-assets-5");
+        EngineTest.check(data.complete() && data.needsDeploy(), "版本 5 编译缓存完整仍须部署网络与 AI 词条");
         data.begin();
         EngineTest.check(!Files.exists(marker) && !data.complete() && data.needsDeploy(),
                 "重部署先使旧标记和编译缓存失效，中断可重试");
@@ -42,11 +46,18 @@ public final class CachedTest {
         Rime.closeSession();
         data.markReady();
         EngineTest.check(!data.needsDeploy() && Rime.open(other.toString(), false)
-                && Arrays.asList(Rime.lookup("a'mao'a'gou")).contains("阿猫阿狗"), "复用版本 3 现有缓存仍可查成语");
+                && Arrays.asList(Rime.lookup("a'mao'a'gou")).contains("阿猫阿狗"), "复用版本 6 现有缓存仍可查成语");
+        EngineTest.check(Rime.lookup("368226")[0].equals("豆包") && Rime.lookup("636446")[0].equals("能够")
+                && Rime.lookup("78265426746")[0].equals("全简拼") && Rime.lookup("hm")[0].equals("噷"), "复用编译缓存含新增词条，自动补全不锁死，显式 hm 仍可查");
+        for (String line : Files.readAllLines(Path.of("engine/data/phrase-extra.tsv")).subList(40, 146)) {
+            String[] parts = line.split("\t");
+            EngineTest.check(Arrays.asList(Rime.lookup(parts[1].replace(" ", "'"))).contains(parts[0]),
+                    "版本 6 复用缓存完整拼音查到 " + parts[0]);
+        }
         Rime.closeSession();
         String version = Files.readString(marker);
-        EngineTest.check("rime-assets-3".equals(version) && RimeDeployment.needsDeploy("rime-assets-1", true),
-                "词库部署标记升至 3，旧版即使缓存完整仍重部署");
+        EngineTest.check("rime-assets-6".equals(version) && RimeDeployment.needsDeploy("rime-assets-5", true),
+                "词库部署标记升至 6，旧版即使缓存完整仍重部署");
         EngineTest.check(!version.isEmpty() && !data.needsDeploy()
                 && !RimeDeployment.needsDeploy(version, true) && RimeDeployment.needsDeploy(version, false),
                 "版本写入后完整缓存可复用，缺产物仍需重部署");

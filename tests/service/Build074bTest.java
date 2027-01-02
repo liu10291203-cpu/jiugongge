@@ -45,7 +45,7 @@ final class Build074bTest {
         matches("一万字长数字不误拆", "1".repeat(10000));
         for (String text : new String[]{"验证码为 952102", "060391 是您的动态密码", "Your verification code is 081279",
                 " 032145 ", "123456" + "甲".repeat(300) + "校验码"})
-            verify(ClipExtractor.sensitive(text), "遮挡敏感预览样本 " + passed);
+            verify(ClipExtractor.sensitive(text), "识别敏感样本 " + passed);
         verify(!ClipExtractor.sensitive("取件码 A-12-3456，电话 13800138000"), "普通取件通知保留原预览");
     }
 
@@ -55,8 +55,8 @@ final class Build074bTest {
         String original = "验证码 015927，取件码 3-7-882，手机 13800138000";
         ime.clipboard.copy(original, true);
         ime.clipboard.copy("午餐", false);
-        verify(Keyboard.panel.results == null && !Keyboard.panel.label(1).contains("015927")
-                && Keyboard.panel.text(1).equals(original), "剪贴板遮挡预览但不改历史原文");
+        verify(Keyboard.panel.results == null && Keyboard.panel.label(1).contains("015927")
+                && Keyboard.panel.text(1).equals(original), "验证码预览及历史均有原文");
         act(MENU, 0);
         act(EXTRACT, 0);
         verify(Keyboard.panel.results.isEmpty() && Arrays.equals(Keyboard.panel.actions(), new TextPanel.Action[]{CLOSE}),
@@ -68,7 +68,7 @@ final class Build074bTest {
         act(EXTRACT, 1);
         TextPanel opened = Keyboard.panel;
         verify(opened.results.size() == 3 && opened.results.get(0).value.equals("015927")
-                && !opened.label(1).contains("015927") && ime.text.length() == 0, "主动提取才列出各项，预览仍遮挡且不自动提交");
+                && opened.label(1).contains("015927") && ime.text.length() == 0, "主动提取才列出各项，预览含原文且不自动提交");
         int attempts = ime.commitAttempts;
         Keyboard.actions.click(opened, INSERT, 0, 0);
         Keyboard.actions.click(opened, INSERT, 1, -1);
@@ -95,7 +95,7 @@ final class Build074bTest {
         act(MENU, 1);
         act(EXTRACT, 1);
         Keyboard.actions.click(Keyboard.panel, INSERT, 1, 0);
-        verify("3-7-882015927".contentEquals(ime.text) && !Keyboard.panel.label(0).contains("015927"),
+        verify("3-7-882015927".contentEquals(ime.text) && Keyboard.panel.label(0).contains("015927"),
                 "点选验证码保留前导零并立即收起结果");
         act(SELECT, 0);
         verify(ime.text.toString().endsWith(original), "普通短按仍可提交完整原文");

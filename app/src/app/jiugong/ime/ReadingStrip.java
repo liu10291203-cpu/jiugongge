@@ -71,6 +71,9 @@ final class ReadingStrip extends HorizontalScrollView {
         else gesture.move(e.getX(), slop);
         // The native scroller cancels child presses on drag. Also handle a jump straight to UP.
         boolean intercept = super.onInterceptTouchEvent(e);
+        // A candidate can open its menu before UP if the native scroller
+        // didn't take the MOVE. Cancel that press as soon as it becomes a drag.
+        if (!pinyin && action == MotionEvent.ACTION_MOVE && gesture.dragged()) return true;
         return intercept || (action == MotionEvent.ACTION_UP && gesture.dragged());
     }
 

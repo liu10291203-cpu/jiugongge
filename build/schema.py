@@ -23,9 +23,6 @@ for number, line in enumerate(extra.read_text(encoding="utf8").splitlines(), 1):
     if not re.fullmatch(r"-?[0-9]+", weight):
         raise ValueError(f"{extra}:{number}: expected integer weight")
     idioms.append(f"{word}\t{code}\t{weight}\n")
-shutil.copyfile(dictionary, out / dictionary.name)
-with (out / dictionary.name).open("a", encoding="utf8", newline="\n") as output:
-    output.writelines(idioms)
 with (out / "idioms.txt").open("w", encoding="utf8", newline="\n") as output:
     output.writelines(line.partition("\t")[0] + "\n" for line in idioms)
 shutil.copyfile("engine/default.yaml", out / "default.yaml")
@@ -43,8 +40,25 @@ table = str.maketrans("abcdefghijklmnopqrstuvwxyz", "22233344455566677778889999"
 aliases, choices = [], []
 for syllable in sorted(weights, key=lambda s: (-weights[s], s)):
     digits = syllable.translate(table)
-    aliases.append(f"    - 'derive/^{syllable}$/{digits}/'")
+    # The only hm character is 噷, outside the UI's common-Han repertoire.
+    # As a digit alias it consumes an unfinished gou/gong and loses the whole
+    # sentence on filtering. Keep literal hm in Rime and in the spelling table.
+    if syllable != "hm":
+        aliases.append(f"    - 'derive/^{syllable}$/{digits}/'")
     choices.append(f"{digits}\t{syllable}\n")
+phrases = dictionary.with_name("phrase-extra.tsv")
+with (out / dictionary.name).open("wb") as output:
+    with dictionary.open("rb") as source:
+        shutil.copyfileobj(source, output)
+    output.writelines(line.encode("utf8") for line in idioms)
+    for number, line in enumerate(phrases.read_text(encoding="utf8").splitlines(), 1):
+        fields = line.split("\t")
+        if (len(fields) != 3 or not re.fullmatch(r"[一-鿿]{2,}", fields[0])
+                or len(fields[0]) != len(fields[1].split(" "))
+                or any(part not in weights for part in fields[1].split(" "))
+                or not re.fullmatch(r"[1-9][0-9]*", fields[2])):
+            raise ValueError(f"{phrases}:{number}: invalid phrase, syllables or weight")
+        output.write((line + "\n").encode("utf8"))
 template = Path("engine/jiugong.schema.in").read_text(encoding="utf8")
 (out / "jiugong.schema.yaml").write_text(template.replace("@DERIVE@", "\n".join(aliases)), encoding="utf8")
 (out / "spellings.tsv").write_text("".join(choices), encoding="ascii")

@@ -19,17 +19,37 @@ final class EngineWorker {
     static Composition request;
     static String[] primary;
     static Consumer<ExpandedCandidates> supplement;
-    EngineWorker(JiugongService service) {}
+    private final JiugongService service;
+    EngineWorker(JiugongService service) { this.service = service; }
+    static boolean requestedNeural, holdScore;
+    static int scores;
+    static NeuralRank lastScore;
+    static Runnable delayed;
+    private int generation;
+    void score(NeuralRank request, Consumer<Integer> done) {
+        scores++;
+        lastScore = request;
+        int id = generation;
+        Runnable run = () -> {
+            if (id == generation)
+                done.accept(NeuralRank.score(request, () -> service.getAssets().open(NeuralRank.ASSET)));
+        };
+        if (holdScore) delayed = run; else run.run();
+    }
+    static boolean requestedBeam;
     static java.util.List<String> requestedPins;
-    void query(Composition c, java.util.List<String> pins, Result callback, Consumer<ExpandedCandidates> expanded) {
+    void query(Composition c, java.util.List<String> pins, boolean beam, boolean neural, Result callback, Consumer<ExpandedCandidates> expanded) {
         queries++;
+        generation++;
+        requestedNeural = neural;
+        requestedBeam = beam && c.beamEligible();
         requestedPins = pins;
         request = new Composition(c);
         input = request.decoderInput();
         pending = callback;
         supplement = expanded;
     }
-    void cancel() { pending = null; supplement = null; }
+    void cancel() { generation++; pending = null; supplement = null; }
     void reset() { input = null; cancel(); }
     static void deliver(String... words) {
         Result current = pending;
@@ -55,10 +75,15 @@ final class EngineWorker {
 final class GuideActivity { static final String EXTRA_SYMBOL_TAB = "symbol_tab"; }
 
 final class Keyboard {
+    long[] uiState(int category, int result) {
+        return new long[]{1, category, tools?1:0, 48, 54,54,54,54,264,0,0,result};
+    }
     static boolean night;
     boolean themeChanged(int uiMode) { return night != ((uiMode & 0x30) == 0x20); }
     void loadLayouts(android.content.SharedPreferences settings) {}
-    interface Listener { void key(String action); default boolean canForget(String word) { return false; } }
+    interface Listener { void key(String action);
+        default void exposed(boolean expanded, boolean page, int[] ranks, String[] words) {}
+        default boolean canForget(String word) { return false; } }
     static Listener dispatch;
     static BackspaceRepeat repeat;
     static Runnable next;
@@ -73,7 +98,7 @@ final class Keyboard {
     static ExpandedCandidates more;
     static java.util.List<String> expandedWords;
     static java.util.List<CandidatePanel.Item> expandedItems = java.util.Collections.emptyList();
-    static String display, staged;
+    static String display, pronunciation, staged;
     String readingText() { return display; }
     static java.util.List<String> syllables;
     static JiugongService.Mode mode;
@@ -193,9 +218,11 @@ final class Keyboard {
     static java.util.List<String> recent;
     void stopTouch() { repeat.stop(); }
     static java.util.List<String> pins;
+    static boolean chineseAllowed;
     void layout(JiugongService.Mode m, boolean chinese, boolean upper,
                 boolean shiftLocked, String[] sideSymbols, String symbolCategory, java.util.List<String> recentSymbols, boolean telephone) {
         layoutCount++;
+        chineseAllowed = chinese;
         compact = wide;
         marks = m == JiugongService.Mode.NUMBERS ? KeyboardGrid.numberSide(telephone, sideSymbols) : sideSymbols;
         phone = telephone;
@@ -230,6 +257,8 @@ final class Keyboard {
         shown = words;
         more = expanded;
         display = c.display(words, expanded, loading, pins);
+        pronunciation = c.preview(words, expanded, display,
+                ranking == null || words.length == 0 ? null : ranking.learnedKey(words[0]));
         syllables = c.stripOptions();
         locks = c.lockedCount();
         allLocked = c.fullyLocked();
@@ -895,7 +924,8 @@ public final class ServiceTest {
                 && new LocalTexts.History(ime.getSharedPreferences(LocalTexts.CLIPS, 0)).size() == 0,
                 "工具菜单确认清除后历史为空，不立即补回当前内容");
         tap("剪贴板");
-        check(Keyboard.panel.size() == 1 && Keyboard.panel.text(0).equals("b"), "清空后再次打开补收系统当前文字");
+        check(Keyboard.panel.size() == 0 && ime.clipboard.clip.getItemAt(0).getText().toString().equals("b"),
+                "清空后再次打开不收回旧内容，系统当前文字保留");
         tap("剪贴板");
         check(Keyboard.tools && Keyboard.panel == null, "再点剪贴板返回");
         LocalTexts.Phrases phrases = new LocalTexts.Phrases(ime.getSharedPreferences(LocalTexts.PHRASES, 0));
@@ -1035,8 +1065,8 @@ public final class ServiceTest {
         tap("候选切换");
         tap("改音/1");
         check("ni'42".equals(Keyboard.raw) && Keyboard.locks == 1
-                && Keyboard.syllables.equals(stripItems("ga ha g h i 4 G H I")),
-                "展开点截短的第二段只固定 ni，剩余 42 可选 ga、ha，不补出 hao");
+                && Keyboard.syllables.equals(stripItems("ha ga g h i 4 G H I")),
+                "展开点截短的第二段只固定 ni，剩余 42 可选 ha、ga，不补出 hao");
         tap("音/hao");
         EngineWorker.deliver("你好");
         check(Keyboard.allLocked && "ni'hao".equals(Keyboard.display), "直接发送补全锁音指令仍按完整读音显示");
@@ -1849,6 +1879,7 @@ public final class ServiceTest {
         android.content.ClipboardManager.OnPrimaryClipChangedListener stale = ime.clipboard.listener;
         ime.onWindowHidden();
         ime.clipboard.copy("a", false);
+        ime.clipboard.clip.getDescription().setTimestamp(System.currentTimeMillis() + 1);
         stale.onPrimaryClipChanged();
         check(ime.clipboard.listener == null && ime.clipboard.reads == reads, "窗口隐藏解绑并拒绝旧剪贴回调");
         ime.onWindowShown();
@@ -1858,6 +1889,7 @@ public final class ServiceTest {
         tap("菜单", "清除剪贴板历史");
         ime.onWindowHidden();
         ime.clipboard.copy("a", true);
+        ime.clipboard.clip.getDescription().setTimestamp(System.currentTimeMillis() + 2);
         ime.onWindowShown();
         check(new LocalTexts.History(clips).size() == 1, "恢复监听时也补收系统敏感标记的文字");
         ime.clipboard.copy("a", false);
@@ -1883,8 +1915,7 @@ public final class ServiceTest {
         check("64".equals(Keyboard.raw), "已学词搜索保留九键中文输入");
         for (int type : new int[]{TYPE_CLASS_NUMBER, TYPE_CLASS_PHONE, TYPE_CLASS_DATETIME,
                 TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_WEB_PASSWORD, TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD,
-                TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_URI,
-                TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_EMAIL_ADDRESS, TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS}) {
+                TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_VISIBLE_PASSWORD}) {
             start(type);
             ime.clipboard.copy("b", false);
             tap("符号", "符号分类/最近使用");
@@ -2273,7 +2304,7 @@ public final class ServiceTest {
                 "查询中忽略非当前键数字");
         tap("音/2", "音/2");
         check("2'64".equals(Keyboard.raw) && Keyboard.locks == 1 && ime.text.length() == 0
-                && Keyboard.syllables.equals(stripItems("mi ni m n o 6 M N O")),
+                && Keyboard.syllables.equals(stripItems("ni mi m n o 6 M N O")),
                 "锁当前键后数字切到下一段，忽略已过期数字");
         fresh();
         testInitialFallback();
@@ -2401,7 +2432,7 @@ public final class ServiceTest {
         tap("6","4","音/ni","4","2","6");
         check("ni'426".equals(EngineWorker.input), "服务只锁定 ni 并保留数字尾段");
         tap("退格");
-        check("64426".equals(EngineWorker.input) && ime.deletes==0, "先解除首段锁定，不删数字");
+        check("ni'42".equals(EngineWorker.input) && ime.deletes==0, "先回删锁音之后追加的数字，锁内读音保留");
         tap("退格","退格","退格","音/mi");
         check("mi".equals(EngineWorker.input), "直接改选 mi");
         EngineWorker.deliver("米","迷");
@@ -2436,7 +2467,7 @@ public final class ServiceTest {
         Keyboard.holdErase();
         check("ni'426".equals(Keyboard.raw), "按住首次只解锁 hao");
         Keyboard.tick();
-        check("64426".equals(Keyboard.raw), "继续连删解开 ni，数字不丢");
+        check("ni'42".equals(Keyboard.raw), "继续连删先回删尾段，未触及 ni");
         for (int i=0; i<4; ++i) Keyboard.tick();
         check("6".equals(Keyboard.raw), "锁定解除后每次连删一位");
         Keyboard.tick();
@@ -2512,6 +2543,8 @@ public final class ServiceTest {
         CorrectionServiceChecks.run(args[0]);
         AbbreviationChecks.run();
         Build072Checks.run();
+        RankingChecks.run();
+        BackupSafetyChecks.run();
         System.out.println("ServiceTest passed=" + count);
     }
 }

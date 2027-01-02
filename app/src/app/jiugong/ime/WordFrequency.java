@@ -11,13 +11,69 @@ final class WordFrequency {
     static final String ENABLED = "learn_frequency";
     static final int LIMIT = 5000;
     private static final int[] CAPS = {LIMIT, 500, 3000, 500};
-    private static final int FORMAT = 2;
+    private static final int FORMAT = 2, PERSONAL = 3, FEEDBACK = 4, VOCABULARY = 5;
+    private PersonalMemory memory = new PersonalMemory();
+    private java.util.function.Supplier<Set<String>> protectedWords = Collections::emptySet;
+
+    synchronized void protect(java.util.function.Supplier<Set<String>> source) { protectedWords = source; }
+
+    synchronized void record(PersonalMemory.Block previous, PersonalMemory.Block block) {
+        memory.record(previous, block, day());
+        if (memory.terms.size() > PersonalMemory.TERMS || memory.edges.size() > PersonalMemory.EDGES)
+            memory.trim(protectedWords.get());
+        changed();
+    }
+
+    synchronized List<PersonalMemory.Path> recall(String digits) {
+        return recall(digits, "", "");
+    }
+    synchronized List<PersonalMemory.Path> recall(String digits, String before, String after) {
+        List<PersonalMemory.Path> paths = memory.search(digits, day(), before, after);
+        if (threshold > 1 && !paths.isEmpty()) paths.removeIf(path -> {
+            Entry spelling = rows.get(path.key), exact = rows.get(path.word + "\t" + digits);
+            return spelling != null && spelling.count < threshold || exact != null && exact.count < threshold;
+        });
+        return paths;
+    }
+    synchronized EditFeedback.Row feedback(EditFeedback.Row prior, String digits, String from,
+                                            String to, String reading) {
+        memory.edits.undo(prior);
+        EditFeedback.Row row = memory.edits.add(digits,from,to,reading,day());
+        changed();
+        return row;
+    }
+    synchronized Map<String,Double> feedbackScores(String digits) {
+        return memory.edits.scores(digits, day());
+    }
+    synchronized void retractFeedback(EditFeedback.Row prior) {
+        memory.edits.undo(prior);
+        changed();
+    }
+    void clearFeedback() {
+        synchronized (this) { memory.edits.clear(); changed(); }
+        if (onManage != null) onManage.run();
+    }
+    synchronized int edgeCount() { return memory.edges.size(); }
+    synchronized int nodeCount() { return memory.terms.size(); }
+    void clearMemory() {
+        synchronized (this) {
+            PersonalMemory old = memory;
+            memory = new PersonalMemory();
+            memory.edits.merge(old.edits, 0);
+            memory.promoted.putAll(old.promoted);
+            changed();
+        }
+        if (onManage != null) onManage.run();
+    }
     private static final int MAX_WRITE_ATTEMPTS = 3;
     private static final Pattern VALID = Pattern.compile("[一-鿿]{1,6}\\t[a-z]{1,6}( [a-z]{1,6}){0,5}");
     private static final Pattern ENGLISH = Pattern.compile("[A-Za-z]{2,32}");
     private static final Pattern LEARNABLE = Pattern.compile("[a-z]{2,32}");
     private static final Pattern HAN = Pattern.compile("[一-鿿]{1,6}");
     private static final Pattern SENTENCE = Pattern.compile("[一-鿿]{1,64}");
+    // One English word plus Han, or at least two adjacent English words.
+    private static final Pattern WITH_ENGLISH = Pattern.compile(
+            "(?=.*[A-Za-z]{2})(?=.*[一-鿿])[一-鿿A-Za-z]{3,64}|[A-Za-z]{4,64}");
     private static final Pattern EXACT = Pattern.compile("[2-9]{1," + Composition.MAX_DIGITS + "}");
     private static final Pattern CODE = Pattern.compile("[2-9]{1,36}");
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(task -> {
@@ -32,7 +88,9 @@ final class WordFrequency {
     private final Map<String, Long> recent = new HashMap<>();
     private final int[] sizes = new int[CAPS.length];
     private Map<String, List<Entry>> byDigits;
-    private int checkedDay = -1, threshold = 1, version;
+    // The file has no settings. A startup size check can precede the first configured lookup.
+    private int checkedDay = -1, threshold, version;
+    private long useOrder;
     private boolean pending, writing;
     private Runnable onManage, onDataBoundary;
 
@@ -52,8 +110,21 @@ final class WordFrequency {
         try (DataInputStream data = new DataInputStream(new BufferedInputStream(file.openRead()))) {
             String first = data.readUTF();
             if (first.isEmpty()) {
-                if (data.readInt() != FORMAT) throw new IOException();
+                int format = data.readInt();
+                if (format != FORMAT && format != PERSONAL && format != FEEDBACK && format != VOCABULARY) throw new IOException();
                 readRows(data, rows, null, true);
+                if (format >= PERSONAL) memory = readPersonal(data, rows);
+                if (format >= FEEDBACK) memory.edits.read(data);
+                if (format == VOCABULARY) {
+                    int n = data.readInt();
+                    if (n < 0 || n > PersonalMemory.TERMS) throw new IOException();
+                    for (int i=0; i<n; i++) {
+                        String word = data.readUTF(), reading = data.readUTF();
+                        if (!PersonalMemory.wordEntry(word,reading) || memory.promoted.containsKey(word))
+                            throw new IOException();
+                        memory.addWord(word,reading);
+                    }
+                }
             } else {
                 String key = first;
                 for (;;) {
@@ -69,8 +140,10 @@ final class WordFrequency {
             if (data.read() != -1) throw new IOException();
         } catch (IOException ignored) {
             rows.clear();
+            memory = new PersonalMemory();
         }
         for (Entry entry : rows.values()) sizes[entry.pool()]++;
+        useOrder = rows.size();
     }
 
     int day() { return (int) (clock.getAsLong() / 86_400_000L); }
@@ -87,7 +160,8 @@ final class WordFrequency {
 
     // Only literal-digit TERM keys can exceed the six-character spelling and context limits.
     private static boolean validSentence(String word, String digits) {
-        return word != null && SENTENCE.matcher(word).matches()
+        return word != null && word.length() <= 64
+                && (SENTENCE.matcher(word).matches() || WITH_ENGLISH.matcher(word).matches())
                 && digits != null && EXACT.matcher(digits).matches();
     }
 
@@ -99,6 +173,8 @@ final class WordFrequency {
                 && digits.equals(readingDigits(spelling.substring(word.length() + 1)))) return spelling;
         return word + "\t" + digits;
     }
+
+    static boolean englishSentence(String word) { return WITH_ENGLISH.matcher(word).matches(); }
 
     static String readingDigits(String reading) {
         return EXACT.matcher(reading).matches() ? reading : englishDigits(reading.replace(" ", ""));
@@ -129,8 +205,39 @@ final class WordFrequency {
         final Kind kind;
         final int count, day, born, hits, immuneUntil;
         final double weight;
+        final long lastUse;
+        // Old files only have a last-use day. Split subsequent uses into daily
+        // buckets so one new selection cannot renew an entire expired history.
+        private Map<Integer,Integer> uses;
+
+        private Map<Integer,Integer> days() {
+            return uses == null ? Collections.singletonMap(day, count) : uses;
+        }
+        double active(int today) {
+            if (kind == Kind.PAIR) return count;
+            double value = 0;
+            for (Map.Entry<Integer,Integer> bucket : days().entrySet()) {
+                int age = Math.max(0, today - bucket.getKey());
+                if (age < 90) value += bucket.getValue() * Math.pow(.5, age / 60.0);
+            }
+            return value;
+        }
+        Entry updated(Entry old) {
+            if (old != null && (kind == Kind.AUTO || kind == Kind.TERM)) {
+                uses = new TreeMap<>();
+                old.days().forEach((when, n) -> { if (day - when < 90) uses.put(when, n); });
+                if (count > old.count) uses.merge(day, count - old.count, Integer::sum);
+                if (uses.size() == 1 && Objects.equals(uses.get(day), count)) uses = null;
+            }
+            return this;
+        }
 
         Entry(String key, Kind kind, int count, double weight, int day, int born, int hits, int immuneUntil) {
+            this(key, kind, count, weight, day, born, hits, immuneUntil, 0);
+        }
+
+        Entry(String key, Kind kind, int count, double weight, int day, int born, int hits, int immuneUntil, long lastUse) {
+            this.lastUse = lastUse;
             this.key = key;
             this.kind = kind;
             this.count = count;
@@ -158,12 +265,18 @@ final class WordFrequency {
         boolean draft() { return born >= 0; }
         boolean counted() { return !draft() && (kind == Kind.TERM || kind == Kind.AUTO); }
         Entry shift(int days) {
-            return days == 0 ? this : new Entry(key, kind, count, weight, Math.max(0, day + days),
-                    draft() ? Math.max(0, born + days) : -1, hits, immuneUntil == 0 ? 0 : Math.max(0, immuneUntil + days));
+            if (days == 0) return this;
+            Entry result = new Entry(key, kind, count, weight, Math.max(0, day + days),
+                    draft() ? Math.max(0, born + days) : -1, hits, immuneUntil == 0 ? 0 : Math.max(0, immuneUntil + days), lastUse);
+            if (uses != null) {
+                result.uses = new TreeMap<>();
+                uses.forEach((when, n) -> result.uses.merge(Math.max(0, when + days), n, Integer::sum));
+            }
+            return result;
         }
         boolean same(Entry other) {
             return other != null && kind == other.kind && count == other.count && weight == other.weight
-                    && day == other.day && born == other.born && hits == other.hits && immuneUntil == other.immuneUntil;
+                    && days().equals(other.days()) && day == other.day && born == other.born && hits == other.hits && immuneUntil == other.immuneUntil;
         }
         int pool() { return (kind == Kind.PAIR ? 2 : 0) + (draft() ? 1 : 0); }
         double effective(int today) {
@@ -171,7 +284,7 @@ final class WordFrequency {
             return weight * Math.pow(2, -Math.max(0, today - day) / half);
         }
         int tier(int today) { return (int) Math.ceil(effective(today) - 0.5); }
-        Entry promoted() { return new Entry(key, kind, count, weight, day, -1, hits, immuneUntil); }
+        Entry promoted() { return new Entry(key, kind, count, weight, day, -1, hits, immuneUntil, lastUse).updated(this); }
         String title(int today) {
             String label = kind.label + (draft() ? "·草稿" : "");
             if (kind == Kind.DOWN) return word + "  ·  " + label + (immuneUntil > today ? " · 保护中" : " " + tier(today) + " 档");
@@ -197,7 +310,9 @@ final class WordFrequency {
             if (sizes[pool] <= CAPS[pool]) continue;
             List<Entry> excess = new ArrayList<>();
             for (Entry entry : rows.values()) if (entry.pool() == pool) excess.add(entry);
-            excess.sort(Comparator.comparingDouble(entry -> entry.effective(today)));
+            Set<String> keep = protectedWords.get();
+            excess.sort(Comparator.comparing((Entry e) -> keep.contains(e.word))
+                    .thenComparingInt(e -> e.day).thenComparingLong(e -> e.lastUse));
             int amount = sizes[pool] - CAPS[pool];
             for (int index = 0; index < amount; index++) remove(excess.get(index).key);
         }
@@ -212,11 +327,11 @@ final class WordFrequency {
         boolean dirty = false;
         for (Entry entry : new ArrayList<>(rows.values())) {
             if (entry.immuneUntil > today) continue;
-            if ((entry.draft() && today - entry.born >= 14) || entry.effective(today) < 0.10
+            if ((entry.draft() && today - entry.born >= 14) || !entry.counted() && entry.effective(today) < 0.10
                     || (entry.kind == Kind.DOWN && entry.tier(today) == 0 && entry.hits == 0)) {
                 remove(entry.key);
                 dirty = true;
-            } else if (entry.kind == Kind.AUTO && entry.draft() && entry.count >= threshold) {
+            } else if (threshold > 0 && entry.kind == Kind.AUTO && entry.draft() && entry.count >= threshold) {
                 put(entry.promoted());
                 dirty = true;
             }
@@ -244,7 +359,7 @@ final class WordFrequency {
             byDigits = new HashMap<>();
             for (Entry entry : rows.values()) {
                 if (entry.kind == Kind.DOWN || entry.kind == Kind.PAIR || entry.draft()
-                        || entry.count < minimum || entry.effective(checkedDay) < 0.25) continue;
+                        || entry.count < minimum) continue;
                 byDigits.computeIfAbsent(entry.digits, ignored -> new ArrayList<>()).add(entry);
             }
         }
@@ -267,12 +382,45 @@ final class WordFrequency {
 
     synchronized Entry add(String key) { return add(key, null); }
     synchronized Entry add(String key, String whole) {
-        learn(key, whole, 6, true, null, null, threshold);
+        learn(key, whole, 6, true, null, null, Math.max(1, threshold));
         return key == null ? null : rows.get(key);
     }
 
     // The same text may first arrive from a decoder reading and later from a
     // staged sentence, or vice versa. Reuse its TERM count in either direction.
+    synchronized Map<String,String> promoted() { return new LinkedHashMap<>(memory.promoted); }
+    synchronized boolean automaticWord(String key) {
+        Entry row = rows.get(key);
+        return row != null && row.kind == Kind.AUTO;
+    }
+    synchronized void removePromoted(String word) { if (memory.removeWord(word)) changed(); }
+    synchronized Map<String,String> vocabulary(String digits) {
+        Map<String,String> result = new LinkedHashMap<>();
+        for (String word : memory.vocabulary(digits)) {
+            Entry term = rows.get(word+"\t"+digits);
+            if (term == null) term = rows.get(word+"\t"+memory.promoted.get(word));
+            if (term != null && term.count < threshold) continue;
+            if (!down(digits,word)) result.put(word,memory.promoted.get(word));
+        }
+        return result;
+    }
+    private boolean down(String digits, String word) {
+        return tier(digits,word)>0 || memory.edits.scores(digits,day()).getOrDefault(word,0.0) <= -.25;
+    }
+    synchronized void promoteWord(String word, String reading, int minimum) {
+        if (reading == null || !PersonalMemory.wordEntry(word,reading)
+                || memory.promoted.containsKey(word)) return;
+        String digits = readingDigits(reading);
+        if (down(digits,word)) return;
+        for (Entry entry : rows.subMap(word+"\t",word+"\n").values()) {
+            if (entry.counted() && digits.equals(entry.digits) && entry.count >= minimum) {
+                memory.addWord(word,reading);
+                changed();
+                return;
+            }
+        }
+    }
+
     synchronized void learnSelection(String key, String whole, int position, boolean tapped,
                                      String previous, String next, int minimum) {
         if (valid(key) && key.indexOf('\t') > 0) {
@@ -315,7 +463,7 @@ final class WordFrequency {
                     if (auto && !old.draft()) hits = Math.min(5, hits + 1);
                 }
                 put(new Entry(key, auto ? Kind.AUTO : Kind.TERM, count, weight, today,
-                        auto && old.draft() && count < minimum ? old.born : -1, hits, 0));
+                        auto && old.draft() && count < minimum ? old.born : -1, hits, 0, ++useOrder).updated(old));
                 dirty = true;
             }
         }
@@ -341,13 +489,21 @@ final class WordFrequency {
         int count = old == null ? 1 : old.count == Integer.MAX_VALUE ? old.count : old.count + 1;
         double weight = old == null ? Math.max(0.25, gain) : Math.min(10, old.effective(today) + gain);
         int born = count >= minimum ? -1 : old == null ? today : old.born;
-        put(new Entry(key, kind, count, weight, today, born, old == null ? 0 : old.hits, 0));
+        put(new Entry(key, kind, count, weight, today, born, old == null ? 0 : old.hits, 0, ++useOrder).updated(old));
     }
 
     private List<Entry> pairs(String previous) {
         String prefix = "@" + previous + "\t";
         List<Entry> active = new ArrayList<>();
         for (Entry entry : rows.subMap(prefix, prefix + '\uffff').values()) if (!entry.draft()) active.add(entry);
+        return active;
+    }
+
+    synchronized List<Entry> matchingPairs(String previous, int minimum) {
+        if (!han(previous)) return Collections.emptyList();
+        maintain(minimum);
+        List<Entry> active = pairs(previous);
+        active.removeIf(entry -> entry.count < minimum);
         return active;
     }
 
@@ -418,7 +574,7 @@ final class WordFrequency {
         maintain(threshold);
         if (word == null || word.isEmpty()) return false;
         for (Entry entry : rows.values()) if (entry.concerns(word)) return true;
-        return false;
+        return memory.contains(word);
     }
 
     List<Entry> forgetWord(String word) {
@@ -427,7 +583,8 @@ final class WordFrequency {
         synchronized (this) {
             maintain(threshold);
             for (Entry entry : rows.values()) if (entry.concerns(word)) removed.add(entry);
-            if (removed.isEmpty()) return removed;
+            PersonalMemory forgotten = memory.forget(word);
+            if (removed.isEmpty() && forgotten.terms.isEmpty() && forgotten.edges.isEmpty() && forgotten.edits.size() == 0 && forgotten.promoted.isEmpty()) return removed;
             for (Entry entry : removed) remove(entry.key);
             changed();
         }
@@ -435,19 +592,25 @@ final class WordFrequency {
         return removed;
     }
 
+    private static final class Deletion extends ArrayList<Entry> {
+        PersonalMemory links;
+    }
     private List<Entry> deleteRows(String key) {
-        List<Entry> removed = new ArrayList<>();
+        Deletion removed = new Deletion();
         if (key == null) return removed;
         Entry target = rows.get(key);
         if (target != null) removed.add(target);
         if (target == null || target.kind != Kind.PAIR) {
             String word = target != null ? target.word : key.split("\t")[0];
+            if (target == null && memory.contains(word) || target != null && (target.counted() || target.kind == Kind.DOWN)) {
+                removed.links = memory.forget(word);
+            }
             for (Entry entry : rows.values()) {
                 if (entry.kind == Kind.PAIR && (word.equals(entry.before) || word.equals(entry.word))) removed.add(entry);
             }
         }
         for (Entry entry : removed) remove(entry.key);
-        if (!removed.isEmpty()) changed();
+        if (!removed.isEmpty() || removed.links != null) changed();
         return removed;
     }
 
@@ -465,6 +628,10 @@ final class WordFrequency {
     void restore(List<Entry> removed) {
         synchronized (this) {
             for (Entry entry : removed) if (!rows.containsKey(entry.key)) put(entry);
+            if (removed instanceof Deletion && ((Deletion) removed).links != null) {
+                memory.restore(((Deletion) removed).links);
+                memory.trim(protectedWords.get());
+            }
             trim(day());
             changed();
         }
@@ -474,6 +641,7 @@ final class WordFrequency {
     void clear() {
         synchronized (this) {
             rows.clear();
+            memory = new PersonalMemory();
             recent.clear();
             Arrays.fill(sizes, 0);
             changed();
@@ -515,8 +683,44 @@ final class WordFrequency {
                     || day > 3650000 || immune > 3650030 || kind != Kind.DOWN && count == 0
                     || born >= 0 && kind != Kind.PAIR && kind != Kind.AUTO
                     || kind == Kind.DOWN && (weight > 3 || count > 3)) throw new IOException();
-            result.put(key, new Entry(key, kind, count, weight, day, born, hits, immune));
+            result.put(key, new Entry(key, kind, count, weight, day, born, hits, immune, pairs == null ? index + 1 : 0));
         }
+    }
+
+    private static void writePersonal(DataOutputStream out, Collection<Entry> entries, PersonalMemory links) throws IOException {
+        Map<String,Entry> sorted = new TreeMap<>();
+        for (Entry entry : entries) sorted.put(entry.key, entry);
+        Map<String,Integer> ids = new HashMap<>();
+        for (Entry e : sorted.values()) {
+            ids.put(e.key, ids.size());
+            if (e.uses == null) continue;
+            out.writeInt(ids.get(e.key));
+            out.writeByte(e.uses.size());
+            for (Map.Entry<Integer,Integer> use : e.uses.entrySet()) {
+                out.writeInt(use.getKey()); out.writeInt(use.getValue());
+            }
+        }
+        out.writeInt(-1);
+        links.write(out, ids);
+    }
+
+    private static PersonalMemory readPersonal(DataInputStream in, Map<String,Entry> rows) throws IOException {
+        List<String> keys = new ArrayList<>(new TreeSet<>(rows.keySet()));
+        int previous = -1;
+        for (int id; (id = in.readInt()) != -1; previous = id) {
+            if (id <= previous || id >= keys.size()) throw new IOException();
+            Entry entry = rows.get(keys.get(id));
+            int length = in.readUnsignedByte();
+            if (length > 90 || entry.kind != Kind.TERM && entry.kind != Kind.AUTO) throw new IOException();
+            entry.uses = new TreeMap<>();
+            long total = 0;
+            for (int i = 0; i < length; i++) {
+                int when = in.readInt(), n = in.readInt();
+                if (when < 0 || when > entry.day || n <= 0 || (total += n) > entry.count
+                        || entry.uses.put(when, n) != null) throw new IOException();
+            }
+        }
+        return PersonalMemory.read(in, keys);
     }
 
     static final class Config {
@@ -533,10 +737,39 @@ final class WordFrequency {
         final int day;
         final Config config;
         final Map<String, Entry> records = new TreeMap<>();
+        PersonalMemory memory = new PersonalMemory();
 
         Snapshot(int day, Config config) {
             this.day = day;
             this.config = config;
+        }
+
+        byte[] extension(boolean journal) throws IOException {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeInt(1);
+            // Preserve historical terms which older readers reject as too cold.
+            List<Entry> cold = new ArrayList<>(), included = new ArrayList<>();
+            for (Entry e : records.values()) {
+                if (!journal && (e.draft() || !e.counted() && e.effective(day) < .25)) continue;
+                if (!journal && e.effective(day) < .25) cold.add(e);
+                included.add(e);
+            }
+            writeRows(out, cold);
+            writePersonal(out, included, memory);
+            return bytes.toByteArray();
+        }
+
+        void extend(byte[] bytes) throws IOException {
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes));
+            if (in.readInt() != 1) throw new IOException("个人词库版本无效");
+            Map<String,Entry> cold = new TreeMap<>();
+            readRows(in, cold, false, false);
+            for (Entry e : cold.values())
+                if (!e.counted() || records.putIfAbsent(e.key, e) != null) throw new IOException();
+            if (counts().size() > LIMIT) throw new IOException();
+            memory = readPersonal(in, records);
+            if (in.read() != -1) throw new IOException();
         }
 
         Snapshot portable() {
@@ -557,10 +790,12 @@ final class WordFrequency {
                     new Entry(key, Kind.TERM, count, Math.min(count, 10), day, -1, 0, 0)));
         }
 
-        int trimMerged() {
+        int trimMerged(Set<String> keep) {
             int before = records.size();
             List<Entry> ranked = new ArrayList<>(records.values());
-            ranked.sort(Comparator.comparingDouble((Entry entry) -> entry.effective(day)).reversed());
+            ranked.sort(Comparator.comparing((Entry entry) -> !keep.contains(entry.word))
+                    .thenComparing(Comparator.comparingInt((Entry entry) -> entry.day).reversed())
+                    .thenComparing(Comparator.comparingDouble((Entry entry) -> entry.effective(day)).reversed()));
             int[] sizes = new int[CAPS.length];
             Map<String, Integer> followers = new HashMap<>();
             for (Entry entry : ranked) {
@@ -618,6 +853,7 @@ final class WordFrequency {
         maintain(minimum);
         Snapshot result = new Snapshot(checkedDay, new Config(enabled, limit, minimum));
         result.records.putAll(rows);
+        result.memory = memory.copy();
         return result;
     }
 
@@ -636,6 +872,7 @@ final class WordFrequency {
     synchronized Config deserialize(byte[] bytes) throws IOException {
         Snapshot restored = Snapshot.decode(bytes, false);
         install(restored.at(day()), restored.config.minimum);
+        memory = new PersonalMemory();
         maintain(threshold);
         changed();
         return restored.config;
@@ -654,8 +891,12 @@ final class WordFrequency {
         Future<?> job = WRITER.submit(() -> {
             synchronized (this) {
                 List<Entry> restored = snapshot.at(day());
-                write(restored);
+                PersonalMemory next = new PersonalMemory();
+                next.merge(snapshot.memory, day() - snapshot.day);
+                next.index();
+                write(restored, next);
                 install(restored, snapshot.config.minimum);
+                memory = next;
                 pending = false;
                 version++;
             }
@@ -685,15 +926,36 @@ final class WordFrequency {
         WRITER.execute(this::flush);
     }
 
-    private void write(Collection<Entry> snapshot) throws IOException {
+    // Version 2 is the lossless rollback projection for pre-migration rows.
+    // It deliberately omits evidence introduced after the upgrade.
+    synchronized byte[] rollbackV2() throws IOException { return encoded(rows.values(), null); }
+
+    private static byte[] encoded(Collection<Entry> snapshot, PersonalMemory links) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        if (!snapshot.isEmpty()) {
+        if (!snapshot.isEmpty() || links != null && (!links.terms.isEmpty() || links.edits.size() > 0 || !links.promoted.isEmpty())) {
             DataOutputStream data = new DataOutputStream(buffer);
             data.writeUTF("");
-            data.writeInt(FORMAT);
-            writeRows(data, snapshot);
+            data.writeInt(links == null ? FORMAT : !links.promoted.isEmpty() ? VOCABULARY : links.edits.size() == 0 ? PERSONAL : FEEDBACK);
+            // Store the last-use order of surviving aggregates without logging times
+            // or changing the record format. Older files only have day precision.
+            List<Entry> ordered = new ArrayList<>(snapshot);
+            ordered.sort(Comparator.comparingLong(entry -> entry.lastUse));
+            writeRows(data, ordered);
+            if (links != null) writePersonal(data, snapshot, links);
+            if (links != null && (links.edits.size() != 0 || !links.promoted.isEmpty())) links.edits.write(data);
+            if (links != null && !links.promoted.isEmpty()) {
+                data.writeInt(links.promoted.size());
+                for (Map.Entry<String,String> row : links.promoted.entrySet()) {
+                    data.writeUTF(row.getKey());
+                    data.writeUTF(row.getValue());
+                }
+            }
         }
-        byte[] bytes = buffer.toByteArray();
+        return buffer.toByteArray();
+    }
+
+    private void write(Collection<Entry> snapshot, PersonalMemory links) throws IOException {
+        byte[] bytes = encoded(snapshot, links);
         FileOutputStream stream = file.startWrite();
         try {
             stream.write(bytes);
@@ -708,7 +970,7 @@ final class WordFrequency {
             input.readFully(actual);
             if (input.read() != -1 || !Arrays.equals(bytes, actual)) throw new IOException("词频写入校验失败");
         }
-        if (snapshot.isEmpty()) file.delete();
+        if (bytes.length == 0) file.delete();
     }
 
     private void flush() {
@@ -716,16 +978,27 @@ final class WordFrequency {
         for (;;) {
             int revision;
             List<Entry> snapshot;
+            PersonalMemory links;
             synchronized (this) {
                 revision = version;
                 snapshot = new ArrayList<>(rows.values());
+                links = memory.copy();
             }
             // No monitor held across any file operation, including sync/rename.
             boolean saved = false;
             try {
-                write(snapshot);
+                write(snapshot, links);
                 saved = true;
-            } catch (IOException | SecurityException ignored) { }
+            } catch (IOException | SecurityException ignored) {
+                // A full filesystem can prevent creating the empty replacement.
+                // Only the background writer owns the file, including this fallback.
+                if (snapshot.isEmpty() && links.terms.isEmpty() && links.edits.size() == 0 && links.promoted.isEmpty() && failures + 1 == MAX_WRITE_ATTEMPTS) {
+                    try {
+                        file.delete();
+                        saved = !file.getBaseFile().exists();
+                    } catch (SecurityException denied) { /* Keep pending for a later write. */ }
+                }
+            }
             synchronized (this) {
                 if (version != revision) {
                     failures = 0;

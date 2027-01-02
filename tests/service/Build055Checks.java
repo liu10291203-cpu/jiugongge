@@ -32,6 +32,10 @@ final class Build055Checks {
     }
 
     private static void sentences() {
+        // This historical layout forbids any other long result in the first 21 slots.
+        // Verify it with the new channel disabled, then check the same keys with it on.
+        var settings = ime.getSharedPreferences("settings", 0);
+        InputSettings.BEAM.save(settings, false);
         lookup(CODE);
         String[] original = Keyboard.shown.clone();
         tap("候选切换");
@@ -43,25 +47,34 @@ final class Build055Checks {
                 && before(panel, TARGET, "我们") && before(panel, "我们", "我") && before(panel, "我", OTHER),
                 "固定长句首选、短词、常用字、错误切分分层且折叠顺序不动");
         CandidateBox.Flow flow = new CandidateBox.Flow(300);
-        CandidatePanel.Item previous = null;
         int targetRow = -1, shortRow = -1, charRow = -1, otherRow = -1;
+        int position = 0;
         for (CandidatePanel.Item hit : panel) {
-            flow.place(24 + 20 * CandidateBox.hanCount(hit.word), hit.startsGroup(previous),
-                    CandidateBox.kind(hit.word));
-            if (flow.row < 6 && (!EngineWorker.request.commonHan(hit.word)
+            CandidateBox.Kind kind = CandidateBox.kind(hit.word);
+            flow.place(Math.max(CandidateBox.MIN_WORD_DP,
+                    2 * CandidateBox.paddingDp(kind) + 20 * CandidateBox.hanCount(hit.word)), kind);
+            if (position++ < 21 && (!EngineWorker.request.commonHan(hit.word)
                     || (CandidateBox.hanCount(hit.word) >= 4 && !TARGET.equals(hit.word))))
-                throw new AssertionError("unexpected long or rare result in first six rows");
+                throw new AssertionError("unexpected long or rare result in first 21 items");
             if (TARGET.equals(hit.word)) targetRow = flow.row;
             if ("我们".equals(hit.word)) shortRow = flow.row;
             if ("我".equals(hit.word)) charRow = flow.row;
             if (OTHER.equals(hit.word)) otherRow = flow.row;
-            previous = hit;
         }
-        check(targetRow < shortRow && shortRow < charRow && charRow < 6 && otherRow >= 6,
-                "固定长句前六行无杂句生僻字，目标、短词、常用字、备选所在行 "
+        check(targetRow == 0 && shortRow == 0 && charRow == 0 && otherRow == 4,
+                "固定长句前 21 项无杂句生僻字，目标、短词、常用字、备选所在行 "
                         + (targetRow + 1) + "/" + (shortRow + 1) + "/" + (charRow + 1) + "/" + (otherRow + 1));
         tap("空格");
         check(TARGET.contentEquals(ime.text) && Keyboard.raw.isEmpty(), "展开后空格仍提交原首选整句");
+        InputSettings.BEAM.reset(settings);
+        lookup(CODE);
+        tap("候选切换");
+        panel = Keyboard.expandedItems;
+        check(TARGET.equals(Keyboard.shown[0]) && original[1].equals(Keyboard.shown[1])
+                && "wo'men'zuo'de'shu'ru'fa".equals(Keyboard.display)
+                && Keyboard.more.beamPanel.size() > 1 && panel.get(2).word.equals(Keyboard.shown[2])
+                && before(panel, TARGET, "我们") && before(panel, "我们", "我") && before(panel, "我", OTHER),
+                "开启长句补位后保留原前二、首选读音及短词与单字的相对顺序");
         lookup("942692494343");
         tap("候选切换");
         CandidatePanel.Item alt = item(Keyboard.expandedItems, "校外这个");
@@ -74,8 +87,8 @@ final class Build055Checks {
         panel = Keyboard.expandedItems;
         check(count(panel, SINGLE) >= 40 && count(panel, SINGLE) <= 60
                 && item(panel, "你好").layer == MORE && before(panel, "拟", "你好")
-                && before(panel, "拟", "米") && before(panel, "米", "你好"),
-                "纯单音节主音节优先，多音节轮询补入，常用单字先于简拼");
+                && before(panel, "米", "拟") && before(panel, "米", "你好"),
+                "单音节按完整匹配读音词频排序，常用单字先于简拼");
     }
 
     private static void budgets() {
@@ -189,8 +202,8 @@ final class Build055Checks {
                 && before(panel, "給", "自选") && before(panel, "自选", "给你")
                 && item(panel, "缩写").layer == MORE && item(panel, "你好").layer == MORE
                 && before(panel, "缩写", "你好"), "隐藏覆盖置顶与学习，显式置顶生僻字在自定义之前，简拼容错不越级");
-        check(before(panel, "自选", "嗨") && before(panel, "嗨", "给") && before(panel, "嗨", "嘿") && before(panel, "嗨", "你好"),
-                "学习单字紧随保护区，跨音节领先普通候选");
+        check(before(panel, "給", "嗨") && before(panel, "嗨", "自选") && before(panel, "嗨", "给") && before(panel, "嗨", "嘿") && before(panel, "嗨", "你好"),
+                "学习单字紧随置顶并先于未学个人词，跨音节领先普通候选");
         data.clear();
     }
 }

@@ -12,7 +12,7 @@ final class CorrectionChecks {
         for (String row : new String[]{
                 "746946 拼音 拼音 - 0 1", "64426 你好 你好 - 0 1", "9426924 现在 现在 - 0 1",
                 "776946 - 拼音 NEIGHBOUR 1 1", "65426 嗯叫 你好 NEIGHBOUR 1 2",
-                "74646 器皿 拼音 INSERT 5 0", "6446 你 你好 INSERT 2 0", "942692 闲杂 现在 INSERT 1 0",
+                "74646 器皿 拼音 INSERT 5 0", "6446 迷宫 你好 INSERT 2 0", "942692 闲杂 现在 INSERT 1 0",
                 "7469946 亲 拼音 DELETE 1 2", "644226 你哈按 你好 DELETE 1 2", "94269224 闲杂比 现在 DELETE 1 2",
                 "746496 请我 拼音 SWAP 2 0", "64462 你 你好 SWAP 1 2", "9426294 下蚂蚁 现在 SWAP 1 2",
                 "746646 贫民 拼音 NEIGHBOUR 1 0", "746'646 贫民 拼音 NEIGHBOUR 1 0"
@@ -166,7 +166,7 @@ final class CorrectionChecks {
                     && calls.size() == new HashSet<>(calls).size() && original.equals(c.input()),
                     n + " 位按删位、换位、邻键、插入截断，超过 12 位无词库全码不插入，按档限次");
         }
-        for (int n : new int[]{25, 32, 33, 48, 49, 64, 96}) {
+        for (int n : new int[]{25, 32, 33, 48, 49, 51, 56, 57, 64, 96}) {
             String original = "62".repeat(48).substring(0, n);
             type(c, original);
             Corrections ranked = c.correct(Collections.emptySet(), code -> { throw new AssertionError(); });
@@ -179,17 +179,17 @@ final class CorrectionChecks {
                 return Associations.EMPTY;
             });
             check(primary.length > 0 && !c.options().isEmpty() && more != null
-                    && calls.size() == (n <= 48 ? c.options().size() : 0)
+                    && calls.size() == (n <= Composition.MAX_SENTENCE_KEYS ? c.options().size() : 0)
                     && Arrays.equals(primary, more.folded(c.resolveCandidates(primary, more)))
                     && more.groups.values().stream().flatMap(List::stream).collect(Collectors.toSet())
                             .containsAll(Arrays.asList(primary)),
                     n + " 位按档合并首音切分，完整保留精确候选与手动选音");
         }
-        type(c, "62'".repeat(24));
+        type(c, "62'".repeat(28));
         calls.clear();
         ExpandedCandidates.supplement(c, Associations.EMPTY, code -> { calls.add(code); return Associations.EMPTY; });
         check(calls.size() > 0 && calls.size() == c.options().size() && c.push('6')
-                && c.expansionOptions().isEmpty() && c.lock("na"), "手动分词不占 48 位补查预算，越档仍可锁音");
+                && c.expansionOptions().isEmpty() && c.lock("na"), "手动分词不占 56 位补查预算，越档仍可锁音");
         type(c, "62".repeat(23));
         int[] count = {0};
         check(ExpandedCandidates.supplement(c, Associations.EMPTY,

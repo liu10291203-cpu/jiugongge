@@ -61,23 +61,24 @@ final class Build064Checks {
                     && data.count(TAIL) == 0 && data.count("完成了没\t" + PREFIX + "53634") == count && data.count("完成了没\twan cheng ke mei") == 0
                     && data.count("了没\tke mei") == 0, "录屏分段按原码记整句，自动造词保留 le mei，不拆记末段 #" + count);
             lookup(PREFIX + "53634");
-            check("完成可没".equals(Keyboard.shown[0])
-                    && Arrays.asList(Keyboard.shown).indexOf("完成了没") == (count == 3 ? 1 : -1),
-                    "录屏整词满三次才靠前且不抢首选 #" + count);
+            check("完成可没".equals(Keyboard.shown[count == 3 ? 1 : 0])
+                    && Arrays.asList(Keyboard.shown).indexOf("完成了没") == (count == 3 ? 0 : -1),
+                    "录屏整词满三次即第一 #" + count);
         }
         LearnedPage page = new LearnedPage(data.entries(), "完成了没", 0);
         check(page.rows.stream().filter(e -> e.key.equals(WHOLE) && e.count == 3).count() == 1,
                 "已学词列表按正确拼音展示唯一一条「完成了没」");
         enter("92624'36453'634");
         EngineWorker.deliver("完成可没", "完成");
-        check("完成了没".equals(Keyboard.shown[1]), "录屏整词按同一数字串跨切分靠前");
+        check("完成了没".equals(Keyboard.shown[0]), "录屏整词按同一数字串跨切分靠前");
         choose("完成了没");
         settle();
-        check("完成了没".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.count(WHOLE) == 4,
-                "跨切分点选消费整串并沿用原正确读音");
+        check("完成了没".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.count(WHOLE) == 3
+                && data.count("完成了没\t" + PREFIX + "53634") == 4,
+                "跨切分首选消费整串，整句累计，正确读音造词不计非首位命中");
         lookup("92624'36453634");
-        check(Arrays.asList(Keyboard.shown).indexOf("完成了没") == 1,
-                "真实 Rime 异切分重打同一数字串时录屏整词排在原首选后");
+        check(Arrays.asList(Keyboard.shown).indexOf("完成了没") == 0,
+                "真实 Rime 异切分重打同一数字串时录屏整词排在原首选前");
         data.clear();
     }
 
@@ -93,13 +94,13 @@ final class Build064Checks {
                     "真实错键分段按纠正后的完整读音计数 #" + count);
         }
         lookup(PREFIX + "64426");
-        check(Arrays.asList(Keyboard.shown).indexOf("完成你好") == 1, "打对全拼时真实纠正整词靠前");
+        check(Arrays.asList(Keyboard.shown).indexOf("完成你好") == 0, "打对全拼时真实纠正整词靠前");
         check(data.entries().stream().anyMatch(entry -> entry.word.equals("完成你好")
                 && entry.digits.equals(PREFIX + "64426") && entry.reading.equals("wan cheng ni hao")),
                 "真实纠正整词的数字键来自正确拼音，不是原错码");
         enter(PREFIX + "644'26");
         EngineWorker.deliver("造车名号", "完成");
-        check("完成你好".equals(Keyboard.shown[1]), "真实错键分段学成的整词按正确数字串异切分命中");
+        check("完成你好".equals(Keyboard.shown[0]), "真实错键分段学成的整词按正确数字串异切分命中");
         lookup(PREFIX + "65426");
         check(Arrays.asList(Keyboard.shown).contains("完成你好"), "同样的原始错码可召回整句");
         data.clear();
@@ -132,8 +133,8 @@ final class Build064Checks {
         data.add(second);
         enter("2426'426'");
         EngineWorker.deliver("常", "厂");
-        check(Arrays.asList(Keyboard.shown).equals(Arrays.asList("常", "长安", "长按", "厂")),
-                "同串两词分别按次数靠前，不覆盖、不抢首选");
+        check(Arrays.asList(Keyboard.shown).equals(Arrays.asList("长安", "长按", "常", "厂")),
+                "同串两词分别按次数靠前，不覆盖、领先原首选");
         choose("长按");
         check(data.count(first) == 3 && data.count(second) == 4 && Keyboard.raw.isEmpty()
                 && android.os.Handler.pending != null, "跨切分选词先待确认");
@@ -146,8 +147,8 @@ final class Build064Checks {
         enter("2426'426");
         EngineWorker.deliver("常", "厂");
         tap("置顶/长按");
-        check(Arrays.asList(Keyboard.shown).equals(Arrays.asList("长按", "常", "长安", "厂")),
-                "同码低频词显式置顶后，原首选仍在其他学习词之前");
+        check(Arrays.asList(Keyboard.shown).equals(Arrays.asList("长按", "长安", "常", "厂")),
+                "同码低频词显式置顶后，其他学习词仍在原首选之前");
         tap("隐藏/长按");
         check(!Arrays.asList(Keyboard.shown).contains("长按") && data.count(first) == 0
                 && data.count(second) == 4 && Arrays.asList(Keyboard.shown).contains("长安"),
@@ -184,7 +185,7 @@ final class Build064Checks {
         String[] base = {"完成", "万"};
         FrequencyRanking ranking = new FrequencyRanking(legacy, EngineWorker.request, null,
                 Collections.emptyList(), base, Collections.emptySet(), 2);
-        check(Arrays.equals(ranking.folded(), new String[]{"完成", "完成了没", "完成可没", "万"}),
+        check(Arrays.equals(ranking.folded(), new String[]{"完成了没", "完成可没", "完成", "万"}),
                 "旧拼音文件未重写就能按异切分数字串命中两个同码词");
         legacy.add(WHOLE);
         FrequencyChecks.drain();
@@ -194,8 +195,8 @@ final class Build064Checks {
                 "新版按词音恢复九键码，保留旧计数和英文词");
         FrequencyRanking restored = new FrequencyRanking(reopened, EngineWorker.request, null,
                 Collections.emptyList(), base, Collections.emptySet(), 1);
-        check(Arrays.equals(restored.folded(), new String[]{"完成", "完成了没", "万"}),
-                "迁移写回重启后同码高频词获得唯一名额，仍保留首选");
+        check(Arrays.equals(restored.folded(), new String[]{"完成了没", "完成可没", "完成", "万"}),
+                "迁移写回重启后两个同码词仍按次数居前");
         LearnedPage page = new LearnedPage(reopened.entries(), "wan cheng le mei", 0);
         check(page.rows.size() == 1 && page.rows.get(0).key.equals(WHOLE) && page.rows.get(0).count == 10
                 && page.rows.get(0).reading.equals("wan cheng le mei"), "迁移后学习页仍按拼音查找和显示，不混入数字串");

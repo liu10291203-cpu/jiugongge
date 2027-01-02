@@ -17,14 +17,15 @@ if [[ ${1:-} == --build074b || ${1:-} == --build074a || ${1:-} == --logs || ${1:
         [[ -f $assets/associations.tsv ]] || python3 build/associations.py "$assets"
     fi
 else
-    source tests/host-rime.sh
+    host_beam=1 source tests/host-rime.sh
 fi
 "$jdk/bin/javac" -J-XX:-UsePerfData -encoding UTF-8 -classpath "$android" -d "$out" \
     tests/service/*.java tests/LogStoreTest.java tests/AssociationTest.java tests/LocalTextsTest.java tests/InitialsTest.java tests/SymbolLayoutTest.java \
+    app/src/app/jiugong/ime/Backup{Data,File,Store,Options}.java \
     app/src/app/jiugong/ime/{DeleteSwipe,DeleteHistory,DeleteEdits,EnglishIndex}.java \
-    app/src/app/jiugong/ime/{KeyFeedback,SelectionStrip,PinyinGrid,EditorSelection,LearnedPage,LearningSession,SymbolColumn,Calculation}.java \
-    app/src/app/jiugong/ime/{Rime,Associations,LocalTexts,ClipExtractor,TextPanel,ClipboardMonitor,BackspaceRepeat,CandidateBox,CandidatePanel,GuideStatus,InputSettings,FrequencyRanking,WordFrequency,CandidatePins,PersonalWords,Composition,Corrections,InitialFallback,Abbreviations,ExpandedCandidates,EnterActionLabel,EnglishGrid,KeyboardGrid,InputPolicy,JiugongService,Punctuation,SpaceSwipe,SymbolLayout,RecentSymbols}.java \
-    app/src/app/jiugong/ime/{LogSink,LogBridge,LogPolicy,LogStore,DiagnosticLog}.java
+    app/src/app/jiugong/ime/{KeyFeedback,SelectionStrip,PinyinGrid,EditorSelection,LearnedPage,CursorContext,LearningSession,SymbolColumn,Calculation}.java \
+    app/src/app/jiugong/ime/{Rime,Associations,LocalTexts,ClipExtractor,TextPanel,ClipboardMonitor,BackspaceRepeat,CandidateBox,CandidatePanel,GuideStatus,InputSettings,FrequencyRanking,RankingStats,Calibration,PersonalMemory,EditFeedback,WordFrequency,CandidatePins,PersonalWords,Composition,SplitBeam,Corrections,InitialFallback,Abbreviations,SentencePaths,ExpandedCandidates,EnterActionLabel,EnglishGrid,KeyboardGrid,InputPolicy,BeamSearch,NeuralRank,JiugongService,Punctuation,SpaceSwipe,SymbolLayout,RecentSymbols}.java \
+    app/src/app/jiugong/ime/{LogSink,LogBridge,LogPolicy,LogStore,DiagnosticLog,InputTrace}.java
 if [[ ${1:-} == --build074b ]]; then
     exec "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.Build074bTest
 fi
@@ -33,6 +34,9 @@ if [[ ${1:-} == --build074a ]]; then
 fi
 if [[ ${1:-} == --logs ]]; then
     exec "$jdk/bin/java" -XX:-UsePerfData -Djava.io.tmpdir="$out" -cp "$out:$android" app.jiugong.ime.LogStoreTest "${2:-}"
+fi
+if [[ ${1:-} == --input-trace ]]; then
+    exec "$jdk/bin/java" -XX:-UsePerfData -Djava.io.tmpdir="$out" -cp "$out:$android" app.jiugong.ime.InputTraceTest
 fi
 if [[ ${1:-} == --toolbar ]]; then
     exec "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.ToolbarChecks
@@ -63,11 +67,16 @@ if [[ ${1:-} == --build066 ]]; then
     exec "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.Build066Checks
 fi
 main=ServiceTest
+if [[ ${1:-} == --iter22 ]]; then main=Iteration22Test; fi
+if [[ ${1:-} == --iter21 ]]; then main=PersonalMemoryTest; fi
 if [[ ${1:-} == --context-accuracy ]]; then main=ContextAccuracy; fi
 if [[ ${1:-} == --abbrev-accuracy ]]; then main=AbbreviationAccuracy; fi
 if [[ ${1:-} == --english-accuracy ]]; then main=EnglishChecks; fi
 LD_LIBRARY_PATH="$lib" "$jdk/bin/java" -XX:-UsePerfData -Djava.library.path="$out" -cp "$out:$android" "app.jiugong.ime.$main" "$case_dir"
 if [[ $main != ServiceTest ]]; then exit; fi
+LD_LIBRARY_PATH="$lib" "$jdk/bin/java" -XX:-UsePerfData -Djava.library.path="$out" -cp "$out:$android" app.jiugong.ime.Iteration22Test "$case_dir"
+"$jdk/bin/java" -XX:-UsePerfData -Djava.io.tmpdir="$out" -cp "$out:$android" app.jiugong.ime.InputTraceTest
+LD_LIBRARY_PATH="$lib" "$jdk/bin/java" -XX:-UsePerfData -Djava.library.path="$out" -cp "$out:$android" app.jiugong.ime.PersonalMemoryTest
 "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.ToolbarChecks
 "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.AutoEvolveTest
 "$jdk/bin/java" -XX:-UsePerfData -cp "$out:$android" app.jiugong.ime.Build074aTest

@@ -18,14 +18,6 @@ final class CandidatePanel {
             this.layer = layer;
         }
 
-        boolean startsGroup(Item previous) {
-            if (previous == null) return true;
-            // Keep the first single in the grid, and stripe adjacent long rows together.
-            if (previous.layer == Layer.PRIORITY && (layer == Layer.SINGLE || layer == Layer.LONG)
-                    && CandidateBox.kind(previous.word) == CandidateBox.kind(word)) return false;
-            return previous.layer != layer;
-        }
-
         String action() { return "展开词/" + end + "/" + word; }
     }
 
@@ -35,6 +27,7 @@ final class CandidatePanel {
     private final boolean oneSyllable;
     private final Set<String> corrections;
     private final Map<String, Set<Integer>> seen = new HashMap<>();
+    private final Map<String, Integer> foldedEnds = new HashMap<>();
     private final List<Item> result = new ArrayList<>();
     private final List<ExpandedCandidates.Hit> complete = new ArrayList<>(), partial = new ArrayList<>(),
             alternate = new ArrayList<>(), weak = new ArrayList<>(), rare = new ArrayList<>(),
@@ -74,6 +67,20 @@ final class CandidatePanel {
 
     private void collect(String[] folded, List<String> pins, Map<String, List<String>> primary) {
         List<String> bar = Arrays.asList(folded);
+        // A pinned custom abbreviation exists only in the panel, even in English mixed mode.
+        for (String pin : pins) {
+            if (bar.contains(pin) || more.extraEnds.containsKey(pin)) priority(pin);
+        }
+        if (!more.personalPaths.isEmpty()) {
+            for (String word : folded) priority(word);
+            for (String word : more.personalPaths.keySet()) priority(word);
+        }
+        if (!more.beamPanel.isEmpty()) {
+            priority(folded[0]);
+            priority(folded[1]);
+            priority(folded[2]); // A promoted beam sentence can displace the old second choice.
+            for (String word : more.beamPanel) priority(word);
+        }
         // Keep the shared frequency order before adding the expansion-only groups.
         for (String word : folded) {
             if (WordFrequency.isEnglish(word) && !more.customExact.contains(word)
@@ -82,21 +89,23 @@ final class CandidatePanel {
                 break;
             }
         }
-        for (String pin : pins) {
-            if (bar.contains(pin) || more.extraEnds.containsKey(pin)) priority(pin);
-        }
         if (folded.length > 0) priority(folded[0]);
-        for (String word : more.customExact) priority(word);
-        // Only promotions already awarded by FrequencyRanking, never a second learning budget.
+        // Keep the entire learned prefix together before unlearned personal words.
         for (String word : more.groups.getOrDefault("学习", Collections.emptyList())) {
             priority(word);
         }
+        // Keep the former panel leader ahead of the other unlearned layers.
+        if (more.originalLead != null) priority(more.originalLead);
+        for (String word : more.customExact) priority(word);
+        // A learned end describes consumption.
+        // Deduplicate by (word, end) against the priorities actually emitted.
         for (Map.Entry<String, List<String>> group : primary.entrySet()) {
             for (String word : group.getValue()) {
                 if (corrections.contains(word) || more.customExact.contains(word)
-                        || more.customInitials.contains(word) || more.learnedEnds.containsKey(word)) continue;
+                        || more.customInitials.contains(word)) continue;
                 int end = end(word);
                 if (!take(word, end)) continue;
+                foldedEnds.put(word, end);
                 ExpandedCandidates.Hit hit = new ExpandedCandidates.Hit(word, group.getKey(), end,
                         bar.indexOf(word), c.commonHan(word));
                 if (c.isInitialWord(word) || c.inFallback()) initials.add(hit);
@@ -104,7 +113,7 @@ final class CandidatePanel {
             }
         }
         for (ExpandedCandidates.Hit hit : more.hits()) {
-            if (!more.learnedEnds.containsKey(hit.word) && take(hit.word, hit.end)) classify(hit, false);
+            if (take(hit.word, hit.end)) classify(hit, false);
         }
     }
 
@@ -158,7 +167,18 @@ final class CandidatePanel {
 
     private List<Item> arrange() {
         List<ExpandedCandidates.Hit> words = rounds(shorts), chars = rounds(singles);
-        if (oneSyllable) emit(chars, 0, SINGLE, Layer.SINGLE);
+        if (oneSyllable) {
+            // A forced pronunciation should not give three low-frequency characters
+            // precedence over an exact, more frequent alternative. Keep round-robin
+            // order for ties and for completions or shorter consumption spans.
+            if (c.lockedCount() == 0) {
+                String code = c.digits();
+                chars.sort(Comparator.comparingInt((ExpandedCandidates.Hit hit) ->
+                        hit.end == c.rawLength() && code.equals(c.digitsFor(hit.first))
+                                ? c.readingWeight(hit.word, hit.first) : -1).reversed());
+            }
+            emit(chars, 0, SINGLE, Layer.SINGLE);
+        }
         emit(complete, 0, LONG, Layer.LONG);
         emit(partial, 0, LONG - complete.size(), Layer.LONG);
         int alternateCount = Math.min(1, alternate.size());
@@ -194,6 +214,12 @@ final class CandidatePanel {
         rare.sort(Comparator.comparingInt(h -> (main.equals(h.first) ? 0 : 1) + (h.rank >= 10 ? 1 : 0)));
         int limit = ExpandedCandidates.LIMIT;
         int keep = Math.min(limit, Math.min(result.size(), Math.max(front, limit - tail.size())));
+        // Trim supplemental rows from the back first. A polyphone's other span
+        // cannot stand in for the action the user saw in the folded bar.
+        for (int i = result.size() - 1; i >= front && result.size() > keep; i--) {
+            Item item = result.get(i);
+            if (foldedEnds.getOrDefault(item.word, -1) != item.end) result.remove(i);
+        }
         result.subList(keep, result.size()).clear();
         result.addAll(tail.subList(0, Math.min(tail.size(), limit - keep)));
         int rareBudget = ExpandedCandidates.FALLBACK_LIMIT;

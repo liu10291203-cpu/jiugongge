@@ -1,0 +1,19 @@
+Chinese dialogue bigram statistics for Jiugong IME, version 0.1.85
+
+KdConv, copyright the KdConv authors (THU-CoAI).
+https://github.com/thu-coai/KdConv/tree/653db76432de09a004ba708a68f8bbd5500e6bec
+CrossWOZ, copyright the CrossWOZ authors (THU-CoAI).
+https://github.com/thu-coai/CrossWOZ/tree/df82c9fdff91b9b130f2d6b89110d3870ba6260e
+
+Both dialogue sources are licensed under the Apache License, Version 2.0.
+See pinyin_simp.txt in this directory for the full Apache License, Version 2.0.
+https://www.apache.org/licenses/LICENSE-2.0
+
+Excerpts sampled, segmented and phonetic labels added by chinese-ime-lm
+contributors. Source manifest, attribution and redistribution terms at
+https://github.com/metasequoiaime/chinese-ime-lm/tree/3192cb35054daf95585ea52e24f7fbd8671e7498/eval/sentences-ctx-v1
+Only the KdConv and CrossWOZ original dialogue text from sampled.jsonl.gz
+was used. Jiugong IME contributors normalized, filtered, deduplicated,
+partitioned and tokenized the excerpts, then estimated adjacent-word counts
+and combined smoothed scores with the lexicon prior. The APK contains the
+resulting model, without dialogue records or phonetic labels from these data.

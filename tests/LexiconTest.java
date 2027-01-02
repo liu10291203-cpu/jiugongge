@@ -41,8 +41,11 @@ public final class LexiconTest {
         expected.addAll(extra);
         // 分类页只展示一至四字。apk.py 另逐词核对五至七字长词进入简拼索引。
         check(expected.size() == 72163, "两份原件合计 72163 个不同词，含 33 个长词");
+        for (String line : Files.readAllLines(Paths.get("engine/data/phrase-extra.tsv")))
+            expected.add(line.split("\t")[0]);
+        check(expected.size() == 72309, "40 条长句补词及 106 条领域补词均为新增词");
         expected.removeIf(word -> word.length() > 4);
-        int[] sizes = {16472, 33954, 7613, 14091, 7126};
+        int[] sizes = {16472, 34005, 7667, 14127, 7126};
         Set<String> found = new HashSet<>(), subset = new HashSet<>();
         int readings = 0;
         for (Lexicon.Group group : Lexicon.Group.values()) {
@@ -64,8 +67,8 @@ public final class LexiconTest {
                 }
             }
         }
-        check(found.size() == 72130 && index.size() == found.size() && found.equals(expected) && readings == 72830,
-                "四组互斥、顺序正确，覆盖两份原件所有一至四字词与读音");
+        check(found.size() == 72271 && index.size() == found.size() && found.equals(expected) && readings == 72971,
+                "四组互斥、顺序正确，覆盖三份原件所有一至四字词与读音");
         check(subset.equals(extra) && found.containsAll(subset), "成语与补表逐词相同，仅是四字词子集");
         Lexicon.Entry polyphone = index.search("行").get(0);
         check(polyphone.word.equals("行") && polyphone.readings.size() == 2

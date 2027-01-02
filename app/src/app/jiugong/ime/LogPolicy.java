@@ -18,8 +18,14 @@ final class LogPolicy {
         if ((type & ~(TYPE_MASK_CLASS | TYPE_MASK_VARIATION | TEXT_FLAGS)) != 0) return false;
         if ((type & TYPE_MASK_VARIATION) != TYPE_TEXT_VARIATION_NORMAL) return false;
         if (packageName == null || packageName.trim().isEmpty()) return false;
+        return !web(type, packageName);
+    }
+
+    static boolean web(int type, String packageName) {
+        if ((type & TYPE_MASK_VARIATION) == 0xa0) return true; // TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+        if (packageName == null) return false;
         String name = packageName.toLowerCase(Locale.US);
-        return !name.contains("webview") && !name.contains("chromium")
-                && !name.contains("chrome") && !name.contains("browser");
+        return name.contains("webview") || name.contains("chromium")
+                || name.contains("chrome") || name.contains("browser");
     }
 }

@@ -63,7 +63,7 @@ final class Build059Checks {
             tap("回车");
             settle();
             lookup("86536");
-            check(data.count("token") == count && bar().indexOf("token") == (count == 1 || count == 10 ? 1 : -1),
+            check(data.count("token") == count && bar().indexOf("token") == (count == 1 || count == 10 ? 0 : -1),
                     "英文实际确认按一至十次门槛判断 #" + count);
             if (count == 1) {
                 InputSettings.THRESHOLD.save(settings, "10");
@@ -75,7 +75,7 @@ final class Build059Checks {
         check(!bar().contains("token") && data.count("token") == 10,
                 "恢复默认门槛不改变零名额和英文累计次数");
         InputSettings.PROMOTIONS.reset(settings);
-        check(bar().indexOf("token") == 1, "恢复名额后立即按默认门槛补入英文词");
+        check(bar().indexOf("token") == 0, "恢复名额后立即按默认门槛补入英文词");
         data.clear();
     }
 
@@ -83,7 +83,7 @@ final class Build059Checks {
         lookup("86536");
         String[] original = Keyboard.shown;
         tap("空格");
-        String first = ime.text.toString(), rest = Keyboard.raw;
+        check(!"token".contentEquals(ime.text), "未学时空格不选 token");
         for (int n = 1; n <= 3; n++) {
             if (n == 2) prefix();
             else lookup("86536");
@@ -95,15 +95,15 @@ final class Build059Checks {
                     "完整与部分选字后回车只学 token 一次 #" + n);
             lookup("86536");
             check(n < 3 ? Arrays.equals(original, Keyboard.shown)
-                    : bar().indexOf("token") == 1 && original[0].equals(Keyboard.shown[0]),
-                    "86536 按三次门槛靠前并保留首选 #" + n);
+                    : bar().indexOf("token") == 0 && original[0].equals(Keyboard.shown[1]),
+                    "86536 满三次才成为首选 #" + n);
         }
         tap("空格");
-        check(first.contentEquals(ime.text) && rest.equals(Keyboard.raw) && data.count("token") == 3,
-                "英文出现后空格仍上屏原首选并保留相同余码");
+        check("token".contentEquals(ime.text) && Keyboard.raw.isEmpty() && data.count("token") == 3,
+                "达标英文第一，空格上屏并消费完整键位");
         lookup("86536");
         tap("置顶/token");
-        check(bar().indexOf("token") == 1 && Keyboard.pins.isEmpty(), "学习英文不能置顶抢走空格");
+        check(bar().indexOf("token") == 0 && Keyboard.pins.isEmpty(), "单独学得的英文仍不能手工置顶");
         ime.rejectCommit = true;
         tap("词/token");
         ime.rejectCommit = false;
@@ -115,10 +115,10 @@ final class Build059Checks {
         check("toke".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "点英文后退格只删一字母");
         prefix();
         tap("候选切换");
-        check(Keyboard.expandedWords.indexOf("token") == 1
+        check(Keyboard.expandedWords.indexOf("token") == 0
                 && Collections.frequency(Keyboard.expandedWords, "token") == 1
-                && Keyboard.expandedItems.get(1).end == 5, "部分上屏后展开同序、去重、完整消费五键");
-        tap(Keyboard.expandedItems.get(1).action());
+                && Keyboard.expandedItems.get(0).end == 5, "部分上屏后展开同序、去重、完整消费五键");
+        tap(Keyboard.expandedItems.get(0).action());
         check("这是token".contentEquals(ime.text) && Keyboard.raw.isEmpty() && !Keyboard.box.expanded()
                 && Keyboard.suggestions.length == 0 && data.size() == 1 && data.count("token") == 3,
                 "展开点英文保留前段不学混合词");
@@ -134,7 +134,7 @@ final class Build059Checks {
             settle();
         }
         lookup("64426");
-        check("你好".equals(Keyboard.shown[0]) && bar().indexOf("nihao") == 1 && data.count("nihao") == 3,
+        check("你好".equals(Keyboard.shown[1]) && bar().indexOf("nihao") == 0 && data.count("nihao") == 3,
                 "纯拼音 nihao 也按字面学习");
         lookup("64");
         check(!bar().contains("nihao"), "简拼 64 不触发英文 nihao");
@@ -207,7 +207,7 @@ final class Build059Checks {
             settle();
         }
         lookup("86536");
-        check(bar().indexOf("token") == 1, "单删后重新学习满三次才靠前");
+        check(bar().indexOf("token") == 0, "单删后重新学习满三次才靠前");
         tap("候选切换", "隐藏/token");
         check(data.count("token") == 0 && !bar().contains("token") && !Keyboard.expandedWords.contains("token"),
                 "展开隐藏立即清除学习记录及两栏候选");
@@ -276,7 +276,7 @@ final class Build059Checks {
         lookup("5555");
         check(!bar().contains("kjlkj"), "中文简拼兜底不按缩短的英文串注入");
         lookup("55555");
-        check(bar().indexOf("kjlkj") == 1, "中文只有兜底词时仍按英文实际五键精确匹配");
+        check(bar().indexOf("kjlkj") == 0, "中文只有兜底词时仍按英文实际五键精确匹配");
         data.clear();
     }
 
@@ -293,14 +293,14 @@ final class Build059Checks {
         learn("米\tmi", 4);
         enter("64426");
         EngineWorker.deliver("你好", "吗");
-        check(bar().equals(Arrays.asList("你好", "米好", "nihao", "你", "吗", "mihao", "nihan")),
-                "默认五名额中英文整词与单字混排，第六项不注入");
+        List<String> expected = List.of("米好", "nihao", "你", "mihao", "nihan", "米", "你好", "吗");
+        check(bar().equals(expected), "中英文整词与单字同池，六条全部排在原生之前");
         tap("候选切换");
         check(Keyboard.expandedWords.subList(0, 6).equals(bar().subList(0, 6))
-                && !Keyboard.expandedWords.contains("米"), "展开与折叠共享五名额和次序");
+                && Keyboard.expandedWords.contains("米"), "展开与折叠共享六个已学词和次序");
         InputSettings.saveLimit(settings, "1");
-        check(bar().get(1).equals("米好") && !bar().contains("nihao") && !Keyboard.expandedWords.contains("nihao"),
-                "一名额中文次数更高时英文落选");
+        check(bar().equals(expected) && Keyboard.expandedWords.subList(0, 6).equals(expected.subList(0, 6)),
+                "旧设置填一仍显示全部达标词");
         InputSettings.saveLimit(settings, "0");
         check(bar().equals(Arrays.asList("你好", "吗")) && !Keyboard.expandedWords.contains("nihao"),
                 "零名额两栏均不补英文或中文");
@@ -311,14 +311,14 @@ final class Build059Checks {
         InputSettings.saveLimit(settings, "1");
         enter("64426");
         EngineWorker.deliver("你好", "你");
-        check(bar().equals(Arrays.asList("你好", "nihao", "你")), "一名额英文次数更高时排在首选后");
+        check(bar().equals(List.of("nihao", "米好", "你", "mihao", "nihan", "米", "你好")), "英文次数更高时第一");
         personal.edit().putString("words_v1", "nihao\tni hao").apply();
         enter("64426");
         EngineWorker.deliver("你好", "你");
         tap("候选切换");
         check(bar().get(0).equals("nihao") && bar().get(1).equals("米好")
                 && Collections.frequency(bar(), "nihao") == 1 && Collections.frequency(Keyboard.expandedWords, "nihao") == 1,
-                "同文自定义保留原身份，两栏去重且不占学习额度");
+                "同文自定义保留原身份，两栏去重且不重复补入");
         tap("隐藏/nihao");
         check(!bar().contains("nihao") && data.count("nihao") == 0, "隐藏同文自定义词不会露出学习副本");
         personal.edit().clear().apply();
@@ -333,8 +333,8 @@ final class Build059Checks {
         more.corrections = new String[]{"拟好", "米高"};
         FrequencyRanking ranking = new FrequencyRanking(data, c, more, Collections.emptyList(), base,
                 Collections.emptySet(), 1);
-        check(Arrays.equals(ranking.folded(), new String[]{"你好", "拟好", "米高", "nihao", "你"}),
-                "有普通结果时英文排在全部受保护容错项之后");
+        check(Arrays.equals(ranking.folded(), new String[]{"nihao", "米好", "你", "mihao", "nihan", "米", "你好", "拟好", "米高"}),
+                "已学全在前，普通和纠错保持相对顺序");
         data.clear();
     }
 

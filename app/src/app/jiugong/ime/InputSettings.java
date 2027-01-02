@@ -9,6 +9,8 @@ final class InputSettings {
     static final String RESTORE = "restore_pinyin";
     static final String LIMIT = "learning_limit";
     static final Flag UPPER = new Flag("auto_upper", true);
+    static final Flag NEURAL = new Flag("neural_rerank", true);
+    static final Flag BEAM = new Flag("full_sentence_beam", true);
     static final Flag ENGLISH = new Flag("t9_english", true);
     static final Flag RESTORE_PINYIN = new Flag(RESTORE, true);
     static final Flag DELETE_SWIPE = new Flag("delete_swipe", true);
@@ -17,16 +19,20 @@ final class InputSettings {
     static final Flag SOUND = new Flag("key_sound", false);
     static final Size VIBRATION = new Size("key_vibration", 100, 0, 100);
     static final Size STRONG_AMPLITUDE = new Size("strong_amplitude", 255, 1, 255, false);
+    // Device-specific holdout gate and opt-in never travel with a backup.
+    static final Flag CALIBRATED = new Flag("cal_enabled", false);
+    static final Flag MEMORY = new Flag("commit_memory", true);
     static final Flag LEARNING = new Flag(WordFrequency.ENABLED, true);
     static final Size ROW_HEIGHT = new Size("keyboard_row_height", KeyboardGrid.rowDp(false), 50, 78);
     static final Size CANDIDATE_HEIGHT = new Size("candidate_height", CandidateBox.COLLAPSED_HEIGHT_DP, 40, 80);
     static final Size CANDIDATE_SIZE = new Size("candidate_size", 22, 16, 30);
     static final Size PROMOTIONS = new Size(LIMIT, 5, 0, 50, false);
+    static final Size PROMOTE_WORD = new Size("promote_word", 2, 1, 5);
     static final Size THRESHOLD = new Size("learning_threshold", 1, 1, 10);
     static final SymbolColumn CHINESE_SYMBOLS = new SymbolColumn("chinese_symbols", "中文符号", Punctuation.items());
     static final SymbolColumn NUMBER_SYMBOLS = new SymbolColumn("number_symbols", "数字符号", KeyboardGrid.numberSide(false));
-    private static final Setting[] ALL = {UPPER, ENGLISH, RESTORE_PINYIN, DELETE_SWIPE, AUTO_CALCULATE, QUICK_SYMBOLS, LEARNING,
-            ROW_HEIGHT, CANDIDATE_HEIGHT, CANDIDATE_SIZE, VIBRATION, STRONG_AMPLITUDE, SOUND, PROMOTIONS, THRESHOLD,
+    private static final Setting[] ALL = {UPPER, ENGLISH, BEAM, NEURAL, RESTORE_PINYIN, DELETE_SWIPE, AUTO_CALCULATE, QUICK_SYMBOLS, LEARNING, MEMORY,
+            ROW_HEIGHT, CANDIDATE_HEIGHT, CANDIDATE_SIZE, VIBRATION, STRONG_AMPLITUDE, SOUND, PROMOTIONS, THRESHOLD, PROMOTE_WORD,
             CHINESE_SYMBOLS, NUMBER_SYMBOLS};
 
     static Setting find(String key) {

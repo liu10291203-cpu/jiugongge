@@ -75,24 +75,26 @@ final class AutoEvolveTest {
         for (int index = 0; index < 3; index++) { now += DAY; compose(); }
         fresh();
         type("2426426", "长", "长安");
-        check(rank("长按") == 2 && rank("长") == 1, "整词晋升第二，不夺原生首选");
+        check(rank("长按") == 1 && rank("长") == 2, "整词达标即居首");
         for (int index = 0; index < 5; index++) {
-            tap("词/长按");
+            tap("置顶/长", "词/长按"); // 维持非首位主动命中场景。
             waitForCommit();
             fresh();
             type("2426426", "长", "厂");
-            check(rank("长按") == (index == 4 ? 1 : 2), "无整词五次主动命中才可首选 #" + index);
+            check(rank("长按") == 2, "造词让位置顶 #" + index);
+            tap("置顶/长");
+            check(rank("长按") == 1, "无须五次主动命中即可首选 #" + index);
         }
         fresh();
         type("2426426", "长安", "长");
-        check(rank("长安") == 1 && rank("长按") == 2, "高信造词也让原生整词优先");
+        check(rank("长安") == 2 && rank("长按") == 1, "已学造词先于原生整词");
         tap("候选切换");
-        check(Keyboard.expandedWords.indexOf("长按") == 1 && Collections.frequency(Keyboard.expandedWords, "长按") == 1,
+        check(Keyboard.expandedWords.indexOf("长按") == 0 && Collections.frequency(Keyboard.expandedWords, "长按") == 1,
                 "折叠展开共享造词去重");
         InputSettings.LEARNING.save(settings, false);
         check(rank("长按") == 0 && data.count(AUTO) == 8, "总开关关闭立即停用已有造词");
         InputSettings.LEARNING.reset(settings);
-        check(rank("长按") == 2, "恢复单项默认立即重排");
+        check(rank("长按") == 1, "恢复单项默认立即重排");
         FrequencyChecks.drain();
         WordFrequency disk = new WordFrequency(ime.getNoBackupFilesDir(), () -> now);
         check(disk.count(AUTO) == 8 && disk.entries().stream().anyMatch(e -> e.key.equals(AUTO) && e.hits == 5), "原子快照重启保留晋升和主动命中");
@@ -185,7 +187,7 @@ final class AutoEvolveTest {
             if (index == 2) ime.onUpdateSelection(2, 2, 1, 1, -1, -1);
             if (index == 3) fresh();
             type("744", SHI);
-            check(rank("是") == 1 && (index == 0 ? rank("市") == 2 : rank("市") > 2),
+            check(index == 0 ? rank("市") == 1 && rank("是") == 2 : rank("是") == 1 && rank("市") > 2,
                     "搭配只用紧邻上下文，停顿、移光标、换框截断 #" + index);
         }
         fresh(); type("64426", "你好", "你"); tap("词/你好", "回车"); type("744", SHI);
@@ -219,7 +221,7 @@ final class AutoEvolveTest {
         WordFrequency.Config config = restored.deserialize(bytes);
         check(config.enabled && config.limit == 4 && config.minimum == 3 && restored.size() == 2
                 && restored.count("市\tshi") == 50 && restored.associations("你好").containsKey("市"), "备份平移日期，排除两类草稿和冷休眠");
-        check(data.count("时\tshi") == 0 && data.count(AUTO) == 0, "低于零点一物理清理和草稿淘汰");
+        check(data.count("时\tshi") == 1 && data.count(AUTO) == 0, "低于零点一保留历史次数和草稿淘汰");
         boolean rejected = false;
         try { restored.deserialize(Arrays.copyOf(bytes, bytes.length - 1)); } catch (IOException expected) { rejected = true; }
         check(rejected && restored.size() == 2, "破损备份不覆盖原数据");
@@ -241,16 +243,16 @@ final class AutoEvolveTest {
         for (int index = 0; index < 8; index++) data.add("nihao");
         FrequencyRanking mix = new FrequencyRanking(data, query, null, List.of(), base, Set.of(), 5, 3, null);
         List<String> words = Arrays.asList(mix.folded());
-        check(words.get(0).equals("你好") && words.get(3).equals("nihao") && words.get(4).equals("你")
-                && words.size() == base.length + 3, "造词优先于高频词，子上限二，原生次选保底");
+        check(words.subList(0, 6).equals(List.of("nihao", "尼好", "拟好", "米好", "你好", "你"))
+                && words.size() == base.length + 4, "八次英文先于三个三次造词，原生相对顺序不变");
         fresh(); type("744", SHI);
         query = EngineWorker.request;
         pair("你好", "石", 3); pair("你好", "十", 4); pair("你好", "试", 5);
         for (String word : new String[]{"时", "事", "市"}) for (int index = 0; index < 6; index++) data.add(word + "\tshi");
         FrequencyRanking pooled = new FrequencyRanking(data, query, null, List.of(), SHI, Set.of(), 5, 3, "你好");
         words = Arrays.asList(pooled.folded());
-        check(words.subList(0, 4).equals(List.of("是", "试", "十", "时")) && words.indexOf("石") >= 4,
-                "搭配优先且最多两个，三类共用前五提权槽");
+        check(words.equals(List.of("市", "事", "时", "试", "十", "石", "是")),
+                "六次单字和五、四、三次搭配共用次数序，全部排在原生前");
         data.correct("744", "时", true); data.correct("744", "时", true); data.correct("744", "时", true);
         FrequencyRanking negative = new FrequencyRanking(data, query, null, List.of(), SHI, Set.of(), 5, 3, "你好");
         check(Arrays.asList(negative.folded()).indexOf("时") >= 5, "负反馈压制历史正权重");
@@ -258,7 +260,7 @@ final class AutoEvolveTest {
         check(!Arrays.asList(hidden.folded()).contains("时"), "隐藏优先于置顶与所有学习信号");
         for (int index = 0; index < 3; index++) data.add("石\tshi");
         FrequencyRanking one = new FrequencyRanking(data, query, null, List.of(), SHI, Set.of(), 1, 3, "你好");
-        check(one.folded()[1].equals("试") && one.folded()[2].equals("事"), "一席名额优先给搭配且降权不撤销");
+        check(Arrays.asList(one.folded()).equals(List.of("市", "事", "试", "十", "石", "时", "是")), "旧正值不截断，搭配去重且降权不撤销");
     }
 
     static void safeguards() throws Exception {
@@ -324,6 +326,8 @@ final class AutoEvolveTest {
         ranking();
         safeguards();
         EvolveReplay.run();
+        LearningChecks.run();
+        GestureReplay.run();
         ime.onDestroy();
         System.out.println("AutoEvolveTest passed=" + count);
     }

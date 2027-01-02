@@ -418,9 +418,9 @@ public final class BackupTest {
                 check(BackupFile.inspect(archive).formatVersion == 4 && "schema_version".equals(rows.readUTF())
                         && rows.readInt() == 2, "长句备份仍为容器四和学习二");
             }
-            check(incoming.evolution.records.size() == 6 && incoming.learned.size() == 4
-                    && !incoming.learned.containsKey("冷\tleng") && incoming.evolution.config.limit == 4,
-                    "加锁导出正式造词、词频、搭配和降权，不泄漏草稿和休眠记录");
+            check(incoming.evolution.records.size() == 7 && incoming.learned.size() == 5
+                    && incoming.learned.containsKey("冷\tleng") && incoming.evolution.config.limit == 4,
+                    "加锁导出正式造词、词频、搭配和降权，保留过期次数但不泄漏草稿");
             data.clear();
             settings.edit().clear().putInt(InputSettings.THRESHOLD.key, 3).commit();
             now[0] += day * 100;
@@ -446,8 +446,8 @@ public final class BackupTest {
             for (char digit : "744".toCharArray()) shi.push(digit);
             FrequencyRanking rank = new FrequencyRanking(disk, shi, null, List.of(), new String[]{"是", "时", "事", "市"},
                     Set.of(), 4, 3, "你好");
-            check(Arrays.equals(rank.folded(), new String[]{"时", "是", "市", "事"}),
-                    "重载后降权一档的原首选在第二位，完整读音搭配优先于其他余项");
+            check(Arrays.equals(rank.folded(), new String[]{"市", "是", "时", "事"}),
+                    "重载后三次搭配第一，降权一档的原首选第二，一次的时未达三次门槛");
             BackupData installed = store.snapshot(true);
             check(BackupData.merge(installed, incoming).target.same(installed), "重复导入不翻倍且不丢本机两类草稿");
             BackupData undo = store.previous(table);
@@ -641,6 +641,187 @@ public final class BackupTest {
         check(store.snapshot(true).same(duplicate), "撤销旧备份恢复完整常用语绑定和顺序");
     }
 
+    private static BackupStore emptyStore() throws IOException {
+        return new BackupStore(Files.createTempDirectory(root.toPath(), "device-").toFile(), new SharedPreferences(),
+                new SharedPreferences(), new SharedPreferences(), new SharedPreferences(), "0.1.81");
+    }
+
+    private static void apply(BackupStore store, BackupData incoming) throws Exception {
+        BackupData local = store.snapshot(true);
+        BackupData target = BackupData.merge(local, incoming).target;
+        prepare(store, local, target);
+        store.commit(local, target, false);
+    }
+
+    private static KeyLayout localOnly(SharedPreferences settings, int slot) {
+        InputSettings.Tools tools = new InputSettings.Tools(settings);
+        tools.add(slot == 1 ? "设置" : "标记问题");
+        tools.show("剪贴板", false);
+        KeyLayout layout = new KeyLayout();
+        for (String page : LayoutGrid.IDS) layout.swap(page, slot, slot + 1);
+        check(LayoutStore.save(settings, layout) && layout.same(LayoutStore.read(settings.snapshot()))
+                && LayoutGrid.IDS.stream().allMatch(id -> layout.custom(id) != null)
+                && new InputSettings.Tools(settings.snapshot()).visible().equals(tools.visible()),
+                "四页布局与工具栏保存重读 " + slot);
+        return layout;
+    }
+
+    private static void settingsAudit() throws Exception {
+        BackupStore source = emptyStore(), dest = emptyStore();
+        SharedPreferences prefs = source.settings;
+        List<InputSettings.Setting> items = Arrays.asList(InputSettings.UPPER, InputSettings.ENGLISH, InputSettings.BEAM, InputSettings.NEURAL,
+                InputSettings.RESTORE_PINYIN, InputSettings.DELETE_SWIPE, InputSettings.AUTO_CALCULATE,
+                InputSettings.QUICK_SYMBOLS, InputSettings.SOUND, InputSettings.LEARNING, InputSettings.VIBRATION,
+                InputSettings.STRONG_AMPLITUDE, InputSettings.ROW_HEIGHT, InputSettings.CANDIDATE_HEIGHT,
+                InputSettings.CANDIDATE_SIZE, InputSettings.PROMOTIONS, InputSettings.THRESHOLD,
+                InputSettings.CHINESE_SYMBOLS, InputSettings.NUMBER_SYMBOLS);
+        for (InputSettings.Setting item : items) {
+            if (item instanceof InputSettings.Flag) {
+                InputSettings.Flag flag = (InputSettings.Flag) item;
+                flag.save(prefs, !flag.read(prefs));
+            } else if (item instanceof InputSettings.Size) {
+                InputSettings.Size size = (InputSettings.Size) item;
+                size.save(prefs, size.fallback == size.min ? size.max : size.min);
+            } else ((SymbolColumn) item).edit(prefs).move(0, 1);
+        }
+        localOnly(prefs, 1);
+        KeyLayout layout = localOnly(dest.settings, 2);
+        Map<String, ?> untouched = dest.settings.getAll();
+        prefs.edit().putBoolean("log_detailed", true).putLong("log_detailed_until", NOW)
+                .putString("unrelated", "keep").apply();
+        BackupData sample = sample();
+        source.candidates.edit().putString(PersonalWords.WORDS, sample.words.get(0))
+                .putString(PersonalWords.HIDDEN, sample.hidden.get(0))
+                .putString(CandidatePins.index("542"), "甲\n丙").apply();
+        source.phrases.edit().putInt("count", 0).apply();
+        LocalTexts.Phrases phrases = new LocalTexts.Phrases(source.phrases);
+        phrases.add("常用\n语😀", "CY");
+        phrases.add("第二行", "cy");
+        LocalTexts.History history = LocalTexts.History.shared(source.clips);
+        history.add("第一条");
+        history.add("第二条😀");
+        for (String key : Arrays.asList("甲\tjia", "demo", "今天去图书馆\t546842648887484268",
+                "Hello世界\t43556744543", "HelloWorld\t4355696753")) {
+            source.frequency.add(key);
+            source.frequency.add(key);
+        }
+        BackupData original = source.snapshot(true);
+        original.validate(table);
+        check(original.learned.size() == 5 && original.settings.size() == items.size(), "五种学习键与全部十九项可移植设置入快照");
+        save(source.snapshot(false), null);
+        BackupStore keep = emptyStore();
+        LocalTexts.History.shared(keep.clips).add("本机记录");
+        apply(keep, load(null));
+        check(keep.snapshot(true).clips.equals(List.of(Map.entry("本机记录", false))), "未勾剪贴板导入保留本机历史");
+        save(original, SECRET);
+        ByteArrayOutputStream delivered = new ByteArrayOutputStream();
+        check(new BackupReminder(new SharedPreferences()).deliver(archive, delivered), "加锁文件输出到用户流");
+        BackupFile.copy(new ByteArrayInputStream(delivered.toByteArray()), archive);
+        BackupData incoming = load(SECRET);
+        check(original.same(incoming), "勾选剪贴板的加锁文件复制与解锁全字段一致");
+        apply(dest, incoming);
+        BackupData actual = dest.snapshot(true);
+        for (String key : original.learned.keySet())
+            check(actual.learned.get(key) == 2 && actual.evolution.records.get(key).same(original.evolution.records.get(key)),
+                    "合并后次数、权重、日期 " + key.replace('\t', '/'));
+        check(actual.words.equals(original.words) && actual.hidden.equals(original.hidden)
+                && actual.pins.equals(original.pins) && actual.phrases.equals(original.phrases)
+                && actual.clips.equals(original.clips), "自定义词、隐藏、置顶顺序、带缩写常用语及历史逐行一致");
+        check(untouched.entrySet().stream().allMatch(e -> e.getValue().equals(dest.settings.getAll().get(e.getKey())))
+                && LayoutStore.read(dest.settings).same(layout) && dest.settings.getAll().size() == untouched.size() + items.size(),
+                "导入既不携带源端布局及工具栏也不覆盖目的端，诊断及无关键未写入");
+        for (InputSettings.Setting item : items) {
+            SharedPreferences copy = dest.settings.snapshot();
+            Map<String, ?> others = copy.getAll();
+            Object value = others.remove(item.key);
+            boolean saved = item.modified(copy) && value.equals(prefs.getAll().get(item.key));
+            item.reset(copy);
+            check(saved && !item.modified(copy.snapshot()) && copy.getAll().equals(others), item.key + " 导入重读、单项恢复只删本键");
+        }
+        apply(dest, incoming);
+        check(dest.snapshot(true).same(actual), "再次导入权重、计数及各区均不变");
+        Map<String, ?> all = prefs.getAll();
+        check(!InputSettings.resetAll(prefs, false) && prefs.getAll().equals(all), "取消恢复全部默认零改动");
+        InputSettings.resetAll(prefs, true);
+        BackupData reset = source.snapshot(true);
+        check(prefs.snapshot().getAll().equals(Map.of("unrelated","keep")) && reset.settings.isEmpty()
+                && items.stream().noneMatch(item -> item.modified(prefs)) && LayoutStore.read(prefs) == null
+                && reset.learned.equals(original.learned) && reset.pins.equals(original.pins)
+                && reset.words.equals(original.words) && reset.hidden.equals(original.hidden)
+                && reset.phrases.equals(original.phrases) && reset.clips.equals(original.clips),
+                "全局恢复关诊断、复原工具栏布局与十七项设置，保留六类数据和无关键");
+        byte[] valid = delivered.toByteArray();
+        for (int n : new int[]{0, 7, valid.length / 2, valid.length - 1, valid.length, BackupFile.MAX_FILE + 1}) {
+            byte[] input = Arrays.copyOf(valid, n);
+            if (n == valid.length) input[n / 2] ^= 1;
+            boolean rejected = false;
+            try {
+                BackupFile.copy(new ByteArrayInputStream(input), archive);
+                apply(dest, load(SECRET));
+            } catch (IOException expected) { rejected = true; }
+            check(rejected && dest.snapshot(true).same(actual) && dest.previous(table).same(actual) && !dest.needsRecovery(),
+                    "拒绝坏流，保留本机和既有撤销 " + n);
+        }
+        // Fail during install and again on rollback. The pending journal must survive until recovery.
+        BackupData target = new BackupData();
+        prepare(dest, actual, target);
+        dest.settings.failNextCommit = dest.phrases.failNextCommit = true;
+        rejects(() -> dest.commit(actual, target, false), "恢复未完成", "提交和回滚连续失败");
+        check(dest.needsRecovery(), "双失败保留提交日志");
+        recover(dest);
+        check(!dest.needsRecovery() && dest.snapshot(true).same(actual) && dest.previous(table).same(actual),
+                "启动恢复全量数据并保留前次撤销");
+    }
+
+    private static void legacyFiles() throws Exception {
+        for (int version = 1; version <= 3; version++) {
+            ByteArrayOutputStream raw = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(raw);
+            out.writeInt(0x4a47424b); out.writeShort(version); out.writeShort(version);
+            out.writeBoolean(false); out.writeLong(NOW); out.writeUTF("0.1.56"); out.write(new byte[33]);
+            out.writeBoolean(true);
+            out.writeUTF("learned"); out.writeInt(1); out.writeUTF("甲\tjia"); out.writeByte(2); out.writeInt(7);
+            out.writeUTF("settings"); out.writeInt(2);
+            out.writeUTF("auto_upper"); out.writeByte(3); out.writeBoolean(false);
+            out.writeUTF("obsolete"); out.writeByte(2); out.writeInt(1);
+            out.writeUTF("words"); out.writeInt(0);
+            out.writeUTF("hidden"); out.writeInt(0);
+            out.writeUTF("pins"); out.writeInt(1); out.writeUTF(CandidatePins.index("542")); out.writeByte(1); out.writeUTF("甲");
+            out.writeUTF("clips"); out.writeInt(1); out.writeUTF("旧剪贴"); out.writeByte(3); out.writeBoolean(true);
+            if (version >= 2) {
+                out.writeUTF("phrases"); out.writeInt(1); out.writeUTF(version == 3 ? "cy" : "");
+                out.writeByte(1); out.writeUTF("旧常用语");
+            }
+            out.writeUTF(""); out.write(new byte[32]);
+            rewrite(raw.toByteArray());
+            BackupStore store = emptyStore();
+            apply(store, load(null));
+            BackupData data = store.snapshot(true);
+            check(data.learned.equals(Map.of("甲\tjia", 7)) && data.settings.equals(Map.of("auto_upper", false))
+                    && data.pins.get(CandidatePins.index("542")).equals(List.of("甲"))
+                    && data.clips.equals(List.of(Map.entry("旧剪贴", false))) && (version == 1 ? data.phrases == null
+                    : data.phrases.equals(List.of(BackupData.phrase("旧常用语", version == 3 ? "cy" : "")))),
+                    "独立构造格式 " + version + " 无进化分区旧档，落库后重读");
+        }
+    }
+
+    private static void repeatedPhrases() throws Exception {
+        BackupStore from = emptyStore(), to = emptyStore();
+        from.phrases.edit().putInt("count", 0).apply();
+        LocalTexts.Phrases list = new LocalTexts.Phrases(from.phrases);
+        list.add("重复", "cf");
+        list.add("中间");
+        list.add("重复", "cf");
+        BackupData original = from.snapshot(false);
+        save(original, null);
+        apply(to, load(null));
+        check(to.snapshot(false).phrases.equals(original.phrases) && original.phrases.size() == 3,
+                "同文同缩写的两条独立常用语往返保序");
+        apply(to, load(null));
+        apply(to, new BackupData());
+        check(to.snapshot(false).phrases.equals(original.phrases), "重导或导入无常用语的旧档不增删本机重复行");
+    }
+
     public static void main(String[] args) throws Exception {
         root = Files.createTempDirectory("backup-synthetic-").toFile();
         archive = new File(root, "sample");
@@ -655,6 +836,9 @@ public final class BackupTest {
             transaction();
             evolution();
             hiddenLearning();
+            settingsAudit();
+            legacyFiles();
+            repeatedPhrases();
             System.out.println("BackupTest passed=" + passed + " failed=0 skipped=0");
         } finally {
             for (File file : root.listFiles()) file.delete();

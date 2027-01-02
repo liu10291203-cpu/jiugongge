@@ -34,7 +34,7 @@ final class Build054Checks {
 
     private static void preferences() {
         check(InputSettings.limit(settings) == 5 && settings.getBoolean(InputSettings.RESTORE, true),
-                "新设置默认恢复开启、靠前五词");
+                "新设置默认恢复开启、兼容旧正值五");
         for (String value : new String[]{"0","50","05","17"}) {
             check(InputSettings.saveLimit(settings, value)
                     && InputSettings.limit(ime.getSharedPreferences("settings", 0)) == Integer.parseInt(value),
@@ -175,15 +175,15 @@ final class Build054Checks {
                     "同串分段含首选且至少一次点选，整词计数 #" + n);
             enter(CODE);
             EngineWorker.deliver("长安", "长");
-            check(Arrays.asList(Keyboard.shown).indexOf(WORD) == (n == 3 ? 1 : -1)
-                    && Keyboard.shown[0].equals("长安"), "下次连打第三次起补入且不抢首选 #" + n);
+            check(Arrays.asList(Keyboard.shown).indexOf(WORD) == (n == 3 ? 0 : -1)
+                    && Keyboard.shown[n == 3 ? 1 : 0].equals("长安"), "下次连打第三次起成为首选 #" + n);
         }
         tap("空格");
-        check("长安".contentEquals(ime.text), "补入整词不改变空格结果");
+        check(WORD.contentEquals(ime.text), "达标整词排第一，空格上屏该词");
         lookup(CODE);
-        check(Arrays.asList(Keyboard.shown).indexOf(WORD) == 1, "实际引擎同码连打可见已学整词");
+        check(Arrays.asList(Keyboard.shown).indexOf(WORD) == 0, "实际引擎同码连打可见已学整词");
         tap("候选切换");
-        check(Collections.frequency(Keyboard.expandedWords, WORD) == 1 && Keyboard.expandedWords.indexOf(WORD) == 1,
+        check(Collections.frequency(Keyboard.expandedWords, WORD) == 1 && Keyboard.expandedWords.indexOf(WORD) == 0,
                 "展开与折叠共享整词排序且去重");
         tap("词/" + WORD);
         check(WORD.contentEquals(ime.text) && Keyboard.raw.isEmpty(), "展开点选引擎外整词消费完整拼音");
@@ -269,19 +269,15 @@ final class Build054Checks {
         }
         enter(CODE);
         EngineWorker.deliver("长", "厂", phrases[51]);
-        List<String> expected = new ArrayList<>(Arrays.asList(phrases).subList(0, 5));
-        expected.add(3, "厂");
-        check(Keyboard.shown.length == 8 && Arrays.asList(Keyboard.shown).subList(1, 7)
-                .equals(expected) && Keyboard.shown[7].equals(phrases[51]),
-                "默认五个名额，前三学习位后留原生次选，余两位从第六开始");
+        List<String> expected = new ArrayList<>(Arrays.asList(phrases));
+        expected.add("长");
+        expected.add("厂");
+        check(Arrays.asList(Keyboard.shown).equals(expected), "五十二个达标词按次数居前，含原有末项且不重复");
         tap("候选切换");
-        check(Keyboard.expandedWords.size() == 8 && Keyboard.expandedWords.subList(1, 7)
-                .equals(expected), "展开不再分配第二份五词额度");
+        check(Keyboard.expandedWords.equals(expected), "展开同序且无第二份额度");
         InputSettings.saveLimit(settings, "50");
-        check(Keyboard.shown.length == 53 && Keyboard.expandedWords.size() == 53
-                && !Keyboard.expandedWords.contains(phrases[50])
-                && Arrays.asList(Keyboard.shown).subList(5,52).equals(Arrays.asList(phrases).subList(3,50)),
-                "同一组合改为五十立即重排，两视图均截断第五十一项");
+        check(Arrays.asList(Keyboard.shown).equals(expected) && Keyboard.expandedWords.equals(expected),
+                "旧正数设置不再截断第五十一、五十二项");
         InputSettings.saveLimit(settings, "0");
         check(Keyboard.shown.length == 3 && Keyboard.expandedWords.size() == 3 && data.size() == 52,
                 "零额度即时取消靠前和注入，保留全部记录");
@@ -292,22 +288,24 @@ final class Build054Checks {
         enter(CODE);
         String[] base = {"长", "厂", "场", "常", "长安", "长按"};
         EngineWorker.deliver(base);
-        check(Keyboard.shown.length == base.length && Keyboard.shown[1].equals("长安")
-                && Keyboard.shown[4].equals("常") && Keyboard.shown[5].equals("长按"),
-                "同次整词保持原序，高频整词占用唯一名额，已有词去重");
+        // 只计数时复选长按，追平长安 56 次且最近使用。
+        Collections.swap(expected, 0, 1);
+        expected.add(2, "常"); // 与长案同为 54 次且同权，常是最近使用。
+        expected.add("场");
+        check(Arrays.asList(Keyboard.shown).equals(expected), "次数相同按权重、最近使用，已有词去重");
         InputSettings.saveLimit(settings, "2");
         tap("置顶/长安");
-        check(Arrays.asList(Keyboard.shown).subList(0,3).equals(Arrays.asList("长安","长按","长案"))
+        check(Arrays.asList(Keyboard.shown).subList(0,3).equals(Arrays.asList("长安","长按","常"))
                 && Collections.frequency(Arrays.asList(Keyboard.shown), "长安") == 1,
-                "置顶重合优先且不占两个学习名额");
+                "置顶重合优先且不重复");
         tap("置顶/长安");
         personal.edit().putString("words_v1","长安\tchang an").apply();
         enter(CODE);
         EngineWorker.deliver("长", "常");
         tap("候选切换");
-        check(Keyboard.shown[0].equals("长安") && Keyboard.shown[1].equals("长按") && Keyboard.shown[2].equals("长案")
+        check(Keyboard.shown[0].equals("长按") && Keyboard.shown[1].equals("长安") && Keyboard.shown[2].equals("常")
                 && Keyboard.more.customExact.contains("长安") && Collections.frequency(Keyboard.expandedWords, "长安") == 1,
-                "自定义重合保留身份，补词在保护项后，展开去重");
+                "自定义重合保留身份，按次数排序，展开去重");
         personal.edit().clear().apply();
         enter(CODE);
         Composition c = EngineWorker.request;
@@ -316,8 +314,8 @@ final class Build054Checks {
         String[] protectedBase = {"长", "长安", "厂", "常"};
         FrequencyRanking order = new FrequencyRanking(data, c, more, Collections.emptyList(),
                 protectedBase, Collections.emptySet(), 2);
-        check(Arrays.equals(order.folded(), new String[]{"长","长安","长按","长案","厂","常"})
-                && order.expanded().corrections[0].equals("长安"), "容错重合保持原位置与身份且不占名额");
+        check(Arrays.asList(order.folded()).equals(expected.subList(0, expected.size() - 1))
+                && order.expanded().corrections[0].equals("长安"), "容错重合保留身份且只按学习顺序出现一次");
         check(new FrequencyRanking(data, c, null, Collections.emptyList(), new String[0],
                 Collections.emptySet(), 50).folded().length > 0, "原结果为空时仍能召回同码学习词");
         String[] ordinary = {"长","厂","场","常"};
@@ -325,10 +323,10 @@ final class Build054Checks {
         learn(WORD, "chang an", 3);
         learn("常", "chang", 6);
         EngineWorker.deliver(ordinary);
-        check(Keyboard.shown[1].equals("常") && Keyboard.shown[2].equals(WORD), "两名额按次数降序包含原单字和整词");
+        check(Keyboard.shown[0].equals("常") && Keyboard.shown[1].equals(WORD), "两条记录按次数降序包含原单字和整词");
         InputSettings.saveLimit(settings,"1");
-        check(Keyboard.shown[1].equals("常") && !Arrays.asList(Keyboard.shown).contains(WORD),
-                "缩至一名额时高频单字优先于低频整词");
+        check(Keyboard.shown[0].equals("常") && Keyboard.shown[1].equals(WORD),
+                "改填一仍让高频单字与低频整词一起靠前");
         InputSettings.saveLimit(settings, "2");
         tap("置顶/" + WORD);
         check(Keyboard.shown[0].equals(WORD) && Keyboard.pins.contains(WORD), "引擎外整词可手动置顶");
@@ -340,6 +338,6 @@ final class Build054Checks {
         enter("24264'26"); EngineWorker.deliver("长安","长");
         check(Arrays.asList(Keyboard.shown).contains(WORD), "全拼与正确手动分词可命中同一整词");
         enter("2426'426"); EngineWorker.deliver("长安","长");
-        check(Arrays.asList(Keyboard.shown).indexOf(WORD) == 1, "数字串相同则手动异切分也注入整词");
+        check(Arrays.asList(Keyboard.shown).indexOf(WORD) == 0, "数字串相同则手动异切分也注入整词");
     }
 }

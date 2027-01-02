@@ -10,9 +10,10 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 
 src = Path("app/src/app/jiugong/ime")
-apk = Path("build/jiugong-ime-0.1.74-arm64-v8a-unsigned.apk")
+apk = Path("build/jiugong-ime-0.1.89-arm64-v8a-unsigned.apk")
 tools = Path.home() / "workspace/tools/android-toolchain"
 llvm = Path("build/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin")
 count = 0
@@ -41,9 +42,9 @@ with tempfile.TemporaryDirectory(dir="build/tmp") as fixture:
 
 badging = dump("badging")
 manifest = dump("xmltree", "--file", "AndroidManifest.xml")
-check("package: name='app.jiugong.ime' versionCode='75' versionName='0.1.74'" in badging, "包名和版本")
+check("package: name='app.jiugong.ime' versionCode='90' versionName='0.1.89'" in badging, "包名和版本")
 check(all(apk.name in Path(name).read_text() for name in ('build/build.sh', 'build/package.py', 'build/README.md'))
-      and '（0.1.74 / 75）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
+      and '（0.1.89 / 90）' in Path('build/README.md').read_text(), "构建、打包、成品核对和 README 使用同一版本及文件名")
 check(re.search(r"android:allowBackup\([^)]+\)=false", manifest), "成品明确禁止应用备份")
 check("application-label:'九宫格输入法'" in badging, "应用名")
 check("minSdkVersion:'24'" in badging and "targetSdkVersion:'35'" in badging, "最低与目标 SDK")
@@ -204,7 +205,7 @@ check(all(part in log_provider_source for part in ('getCacheDir(), "log-share"',
       'parts.get(0).matches("share-', 'parts.get(1).matches("jiugong-log-', '!"r".equals(mode)', 'MODE_READ_ONLY'))
       and 'new File(getNoBackupFilesDir(), "logs")' in Path("app/src/app/jiugong/ime/BackupApplication.java").read_text(),
       "诊断目录与分享缓存分离，只读两段路径白名单")
-check(all(part in guide_source for part in ('menu(Screen.LOGS', 'LogStore.Export.DETAILED', '这份日志含有输入文字',
+check(all(part in guide_source for part in ('menu(Screen.LOGS', 'LogStore.Export.DETAILED', '旧版记录可能含有输入文字',
       'Intent.createChooser(send, "分享日志")', 'FLAG_GRANT_READ_URI_PERMISSION', 'setClipData(',
       '清空本机全部日志', 'setPositiveButton("清空"', 'app.logs.clear()', 'LogFileProvider.clean(app)',
       'postDelayed(discard,', '在菜单点「标记问题」')), "日志菜单、含文字分享确认、只读选择器、临时清理与清空确认")
@@ -219,7 +220,7 @@ check("newSingleThreadExecutor" in frequency and "AtomicFile" in frequency
       "学习文件串行异步原子写，仅按天聚合不记录宿主或精确时间")
 check(all(x in guide_source for x in ['已开启', '已关闭', '学到了什么', '自动学习总开关', 'confirm("清空全部已学词"',
          'data.entries()', 'data.delete(entry.key)', 'data.clear()', 'entry.title(data.day())'])
-      and all("学习默认开启，可关闭，只存本机，不保存输入流水" in src for src in (guide_source, Path("build/README.md").read_text())),
+      and all("学习默认开启，可关闭，只存本机，不保存逐次输入流水" in src for src in (guide_source, Path("build/README.md").read_text())),
       "学习子页开关、列表、逐条删除与确认清空，隐私说明同步")
 check(all(term in guide_source for term in ('DATA("数据说明")', 'menu(Screen.DATA,', 'case DATA: dataInfo()', 'private void dataInfo()', '学习数据', '普通日志', '详细诊断',
          '选完最后一段，整句自动上屏', '学习草稿', '清空日志', '导出日志', '剪贴板历史需要在导出前单独勾选', '最近使用符号不会放进备份', '全部本地保存'))
@@ -257,24 +258,24 @@ check('TIPS("使用说明")' in settings_pages and 'ABOUT("帮助与关于")' in
       and 'SETTINGS_HELP.split(' in settings_pages and 'OVERVIEW.split(' in settings_pages
       and 'group(lines[0])' in settings_pages and 'add(left(CLIPBOARD_INFO,' not in settings_pages
       and all(term in help_copy and term not in settings_pages for term in (
-          '在系统设置中打开', '填 0 暂停靠前和补入', '标点带出的末段不算', '选字后的剩余字母',
+          '在系统设置中打开', '关闭「学习词靠前」会暂停靠前和补入', '标点带出的末段不算', '选字后的剩余字母',
           '简拼请展开候选查看', '只保存你主动添加的词', 'liu a tan', '纯汉字词每字一个音节',
-          '拼音留空时', '不保存输入流水', '长按条目可编辑或删除')),
+          '拼音留空时', '不保存逐次输入流水', '长按条目可编辑或删除')),
       '使用说明只有一个入口，设置教程、学习规则、注音示例和隐私长文只在分组说明页展示')
 settings_help = help_copy.split('String SETTINGS_HELP =', 1)[1].split(';', 1)[0]
 settings_text = ''.join(re.findall(r'"([^"]*)"', settings_help)).replace('\\n', '\n')
 topics = dict(block.split('\n', 1) for block in settings_text.split('\n\n'))
 for topic, details in {
     '启用与切换': ('系统设置中打开「九宫格输入法」', '再返回这里切换'),
-    '词频学习': ('默认开启', '只存本机', '聚合权重', '活跃日', '相邻两词', '不保存输入流水', '4 秒', '10 分钟', '14 天',
+    '词频学习': ('默认开启', '只存本机', '聚合权重', '活跃日', '相邻两词', '不保存逐次输入流水', '4 秒', '10 分钟', '14 天',
              '整句学习最多 64 字、96 键', '全拼点选非首选词', '一串全拼分段选完', '自动造词最多 6 字', '至少点选一次', '末段可用空格',
              '标点带出的末段不算', '2–32 个小写英文字母', 'nihao', '选字后的剩余字母', '点选英文词不计次',
              '直输框和禁止学习的输入框不记录、不显示学习词', '关闭后暂停记录和排序', '保留已学词', '删除后可重新学习'),
-    '学习词靠前数量': ('默认满 1 次', '1–10', '中文按九键数字串匹配', '分词不同也能命中', '英文按完整键位匹配', '原生整词', '按有效权重排序',
-                  '同次整词优先', '英文词与中文单字和整词共用名额', '默认 5', '可填 0–50', '填 0 暂停靠前和补入，继续计数'),
+    '学习词靠前': ('默认满 1 次', '1–10', '中文按九键数字串匹配', '分词不同也能命中', '英文按完整键位匹配', '置顶优先', '按次数从高到低排列',
+                  '次数相同先看有效权重，再看最近使用', '达标词全部排在未学候选前', '暂停靠前和补入，继续计数'),
     '我的词语': ('完整拼音时优先显示', '简拼请展开候选查看', '只保存你主动添加的词', '音节之间用空格隔开',
              'liu a tan', '纯汉字词每字一个音节', '拼音留空时', '点保存可自动填入', '核对或修改读音后再点保存'),
-    '本机隐私': ('离线运行', '仅震动权限', '学习默认开启，可关闭，只存本机，不保存输入流水'),
+    '本机隐私': ('离线运行', '仅震动权限', '学习默认开启，可关闭，只存本机，不保存逐次输入流水'),
 }.items():
     check(all(detail in topics.get(topic, '') for detail in details), '迁移内容按主题保留：' + topic)
 check('离线运行，仅震动权限。' in guide_source.split('private void about()', 1)[1].split('\n    }', 1)[0],
@@ -653,11 +654,11 @@ check('setHorizontalScrollBarEnabled(false)' in reading_source
           strip_draw.index('canvas.drawRect(x, 0, x + w, getHeight(), paint)') < strip_draw.index('canvas.drawText("…"')
       and reading_source.count('canvas.draw') == 2,
       "候选无原生滚动条，所有自绘都在拼音省略判断之后，仅含省略背景和文字")
-check('else if (loading) visibleWords = lastCandidates;' in keyboard_source
+check('String[] visibleWords = loading ? Associations.EMPTY : words;' in keyboard_source
       and 'CandidatePanel.project(c, visibleWords, more, pins)' in keyboard_source
       and 'visibleWords.length == 0 && !status.isEmpty()' in keyboard_source
       and '正在查询' not in keyboard_source,
-      "查询等待时保留上一组候选显示，不闪状态小字")
+      "查询等待时清空旧候选，不闪状态小字")
 check('reading = new ReadingStrip(s, true)' in keyboard_source
       and 'LinearLayout segments = reading.items' in keyboard_source
       and 'segments.addView(pinyin, WRAP_CONTENT, MATCH_PARENT)' in keyboard_source
@@ -672,11 +673,15 @@ check('extends HorizontalScrollView' in reading_source and 'super.onInterceptTou
 pins_source = Path('app/src/app/jiugong/ime/CandidatePins.java').read_text()
 worker_source = Path('app/src/app/jiugong/ime/EngineWorker.java').read_text()
 check('if (id == revision) callback.show(words, null)' in worker_source
-      and 'input -> id == revision ? Rime.lookup(input) : null' in worker_source
+      and 'input -> id == revision ? batch.lookup(input, previous) : null' in worker_source
+      and 'if (row == null) row = Rime.lookup(input);' in worker_source
+      and 'code.startsWith(previous.code)' in worker_source
+      and 'last = null;' in worker_source.split('void cancel()', 1)[1].split('}', 1)[0]
       and 'if (id != revision) return;' in worker_source.split('if (id == revision &&', 1)[1]
               .split('if (fallback) callback.show', 1)[0],
       "精确回包、逐项补查和整批发布均检查查询版本")
-check('request.filterCandidates(Rime.lookup(request.decoderInput()))' in worker_source
+check('String code = request.decoderInput();' in worker_source
+      and 'request.filterCandidates(batch.lookup(code, previous))' in worker_source
       and 'primary.length == 0 ||' in pins_source
       and 'if (!fallback) ui.post(' in worker_source
       and worker_source.index('ExpandedCandidates.supplement(') < worker_source.index('if (fallback) callback.show(words, more)')
@@ -685,7 +690,7 @@ check('request.filterCandidates(Rime.lookup(request.decoderInput()))' in worker_
       "使用独立解码串，主结果为空等补查完成再判定兜底，展开按当前组合分组")
 check(keyboard_source.count('bindPin(v, ') == 2 and 'view.setText("★" + word)' in keyboard_source
       and 'view.setOnLongClickListener' in keyboard_source and 'listener.key("置顶/" + word)' in keyboard_source
-      and 'CandidatePanel.project(' in keyboard_source and 'flow.add(v, item.startsGroup(previous)' in keyboard_source
+      and 'CandidatePanel.project(' in keyboard_source and 'flow.add(v, kind)' in keyboard_source
       and 'CandidatePins.needsSupplement(request, words, pins)' in worker_source,
       "展开和折叠共用长按标记，展开按内容分层显示，必要时等待补查")
 check('getSharedPreferences("candidate_pins", MODE_PRIVATE)' in service_source
@@ -716,8 +721,14 @@ check('getSharedPreferences("candidate_pins", MODE_PRIVATE)' in guide_source
 check('offerUndo(phraseRows,' in guide_source and 'offerUndo(rows,' in learning_panel
       and 'data.restore(removed)' in learning_panel and 'action(notice, "撤销"' in guide_source
       and 'phrases.delete(index)' in guide_source and 'undo.run();' in guide_source
-      and guide_source.count('confirm("') == 3 and '.setPositiveButton("删除"' not in guide_source,
-      '常用语、我的词语和学习词单条删除均可撤销，原有三种清空确认保留')
+      and sorted(re.findall(r'confirm\("([^"]+)"', guide_source)) == sorted([
+          '清空全部已学词', '清除剪贴板历史', '清除最近符号', '清空组合记录', '清空删改与纠错对', '重置校准并恢复原排序'])
+      and '.setPositiveButton("删除"' not in guide_source,
+      '常用语、我的词语和学习词单条删除可撤销，清空组合、删改与重置校准分别确认')
+check('sizeMenu("晋升到个人词表", InputSettings.PROMOTE_WORD' in learning_panel
+      and 'heading(wordRows, "自动晋升  "' in guide_source and 'data.removePromoted(' in guide_source
+      and 'new Size("promote_word", 2, 1, 5)' in (src/"InputSettings.java").read_text(),
+      '个人词表晋升默认两次、可设一到五次，设置页列出并可移除晋升词')
 check('offerUndo(pinRows, position, "已取消置顶"' in guide_source
       and 'offerUndo(hiddenRows, position, "已恢复"' in guide_source
       and 'Runnable undo = personal.restore(entry);' in guide_source
@@ -975,9 +986,10 @@ check('icon.setColorFilter(active ? s.onAccent() : s.muted())' in keyboard_sourc
       and '"菜单", "剪贴板", "常用语", "选择", "收起"' in settings_source and 'LIBRARY.subList(0, 5)' in settings_source
       and 'new InputSettings.Tools(settings).visible()' in idle_tools
       and idle_tools.index('if (i == 1) top.addView(status') < idle_tools.index('tool(top, names.get(i), true)')
-      and 'tool(top, "收起", false)' in idle_tools and 'if (!title.isEmpty()) top.statusWidth' in idle_tools
+      and idle_tools.index('if (!allowed) return;') < idle_tools.index('toolbar.addView(top,')
+      and 'tool(top, "收起", false)' not in idle_tools and 'if (!title.isEmpty()) top.statusWidth' in idle_tools
       and all('drawable/tool_' + name in themes for name in ('menu', 'clip', 'phrases', 'select', 'hide')),
-      "默认五钮和首钮后弹性状态区不变，受限时只保留收起")
+      "默认五钮和首钮后弹性状态区不变，受限空闲不创建工具行")
 check('new ToolbarEditor(s, settings)' in guide_source and 'new ToolbarEditor.Order(s, settings, null)' in idle_tools
       and '"自定义工具栏"' in guide_source and '自定义工具栏' not in keyboard_source
       and 'top.onHold = name -> listener.key("调序/" + name)' in idle_tools
@@ -1074,9 +1086,9 @@ check('new Action[]{Action.EXTRACT, Action.EDIT, Action.DELETE}' in panel_model 
       and 'Action.COPY' not in clips and 'new PopupMenu(s.context, anchor)' in clips,
       '剪贴板系统菜单含智能提取、编辑和删除')
 check('String preview = panel.label(i)' in texts and 'text.setContentDescription(preview' in texts
-      and 'ClipExtractor.sensitive(value)' in panel_model and 'panel.results.isEmpty()' in clips
+      and 'ClipExtractor.sensitive(value)' not in panel_model and 'panel.results.isEmpty()' in clips
       and '未提取到可用内容' in clips and 'TextPanel.Action.INSERT, index, result' in clips,
-      '剪贴板朗读共用遮挡预览，提取有空态并按快照下标选择结果')
+      '剪贴板朗读共用原文预览，提取有空态并按快照下标选择结果')
 check('for (String symbol : quickSymbols)' in associations_bar and '"联想/" + symbol' in associations_bar
       and 'toggle("标点和 emoji 联想", InputSettings.QUICK_SYMBOLS)' in guide_source,
       '横滚栏追加可点选标点和 emoji，设置有独立开关')
@@ -1088,7 +1100,7 @@ check('new Action[]{Action.CONFIRM_DELETE, Action.CLOSE}' in panel_model
       and 'source.confirmingDelete' in service_source and 'panel = source.confirmDelete()' in service_source,
       '剪贴板和常用语共用二次确认菜单')
 check('if (c.ready())' in bar and 'c.pendingText()' in bar and 'composition.undoStage()' in service_source
-      and 'composition.stage(committed, consumed)' in service_source, '未完成时支持退段，拒收后可重试整句')
+      and 'composition.stage(committed, consumed, english, selection);' in service_source, '未完成时支持退段，拒收后可重试整句')
 check('new Size("learning_threshold", 1, 1, 10)' in settings_source
       and 'WordFrequency.selectionKey(' in service_source, '默认一次生效，中文上屏绑定原始按键串')
 check(all(token in clips for token in ('new EditText(s.context)', 'TYPE_TEXT_FLAG_MULTI_LINE',
@@ -1160,12 +1172,12 @@ check(re.search(r'sizeMenu\("键盘行高", InputSettings.ROW_HEIGHT, null\);\s*
       and 'InputSettings.CANDIDATE_HEIGHT.read(settings)' in keyboard_source,
       '候选栏高度紧接键盘行高，布局预览重读同一偏好')
 check(all(item in learning_panel for item in ('toggle("自动学习总开关", InputSettings.LEARNING)',
-      'sizeMenu("学习词靠前数量", InputSettings.PROMOTIONS', 'sizeMenu("满几次生效", InputSettings.THRESHOLD'))
+      'toggle("学习词靠前", InputSettings.PROMOTIONS', 'InputSettings.limit(settings) > 0', 'InputSettings.saveLimit(settings, checked ? String.valueOf(InputSettings.PROMOTIONS.fallback) : "0")', 'sizeMenu("满几次生效", InputSettings.THRESHOLD'))
       and 'setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER)' in guide_source
       and 'size.save(settings, number.getText().toString())' in guide_source
       and 'number.setText(String.valueOf(size.read(settings)))' in guide_source and 'number.setError(' in guide_source,
-      '学习开关、靠前数量、生效门槛同页，数值复用预填、原文校验及报错')
-check('settingRow(flag, control,' in guide_source and 'settingRow(size, control,' in guide_source
+      '学习开关、靠前开关、生效门槛同页，数值复用预填、原文校验及报错')
+check('settingRow(setting, control,' in guide_source and 'settingRow(size, control,' in guide_source
       and 'reset.setVisibility(item.modified(settings) ? View.VISIBLE : View.GONE)' in guide_source
       and re.search(r'item.reset\(settings\);\s*refresh.run\(\);', guide_source)
       and 'setNeutralButton("恢复默认"' not in guide_source and 'reset' not in learning_panel,
@@ -1298,7 +1310,7 @@ check('CandidateBox.Flow' in flow_source and 'child.getMeasuredWidth()' in flow_
       and 'CandidateBox.MIN_WORD_DP' in keyboard_source and 'MeasureSpec.AT_MOST' in flow_source and 'MeasureSpec.makeMeasureSpec(flow.width, MeasureSpec.EXACTLY)' in flow_source
       and 'CandidateBox.kind(word)' in refill and 'v.setBackground(s.key(0, 9))' in refill
       and 'v.setGravity(Gravity.CENTER)' in style_source and 's.accent() : s.ink()' in refill,
-      "候选实测后按五列、整行或流式定宽，文本居中与首选彩色保留")
+      "候选按实宽连续排布，常用语整行，文本居中与首选彩色保留")
 draw = flow_source.split('protected void dispatchDraw(Canvas canvas)', 1)[1]
 check('right.setBackgroundColor(s.keySurface())' in panel
       and 'stripe.setColor(s.candidateStripe())' in flow_source
@@ -1318,6 +1330,8 @@ check('for (int i = 0; i < getChildCount(); i++)' in draw and 'if (!child.isClic
 check('cell.x = flow.left' in flow_source and 'cell.y = flow.row * lineHeight' in flow_source
       and 'child.layout(cell.x, cell.y, cell.x + child.getMeasuredWidth(), cell.y + child.getMeasuredHeight())' in flow_source
       and 'child.measure(exactWidth, itemHeight)' in flow_source
+      and 'if (cell.kind != CandidateBox.Kind.PHRASE) child.measure(itemWidth, itemHeight)' in flow_source
+      and 'flow.place(child.getMeasuredWidth(), cell.kind)' in flow_source
       and 'if (child.getLeft() == 0)' in draw
       and 'canvas.drawRect(0, bottom - dividerWidth, getWidth(), bottom, divider)' in draw,
       "各行首块触发贯穿右区的下边线，换组及末行不满宽也绘制")
@@ -1364,9 +1378,9 @@ check('if (k.startsWith("符号/"))' in service_source
 with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     names = z.namelist()
     dex = z.read("classes.dex")
-    check(all(x.encode() in dex for x in ("智能提取", "未提取到可用内容", "可能含验证码，内容已隐藏",
+    check(all(x.encode() in dex for x in ("智能提取", "未提取到可用内容", "验证码直接显示原文",
                                           "标点和 emoji 联想", "收起联想", "quick_symbols")),
-          "成品含提取菜单、遮挡提示、空态、联想开关和收起操作")
+          "成品含提取菜单、明文提示、空态、联想开关和收起操作")
     table = z.read("assets/english.tsv")
     check(table == Path("engine/data/english.tsv").read_bytes(), "成品英文词表与源表逐字节相同")
     rows_en = table.decode("ascii").splitlines()
@@ -1390,6 +1404,37 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     check('toggle("九键英文候选", InputSettings.ENGLISH)' in input_page
           and 'new Flag("t9_english", true)' in settings_source and b"t9_english" in dex
           and "九键英文候选".encode() in dex and b"english.tsv" in dex, "九键英文开关默认开，入口与资源名入包")
+    check('toggle("全拼长句补充候选", InputSettings.BEAM)' in input_page
+          and 'new Flag("full_sentence_beam", true)' in settings_source and b"full_sentence_beam" in dex
+          and "全拼长句补充候选".encode() in dex and b"beam.bin" in dex, "全拼长句补位默认开启，设置开关和模型路径入包")
+    check('toggle("拼装候选智能排序", InputSettings.NEURAL)' in input_page
+          and 'new Flag("neural_rerank", true)' in settings_source and b"neural_rerank" in dex
+          and "拼装候选智能排序".encode() in dex and b"sentence-model.safetensors" in dex,
+          "智能排序默认开启，开关和离线模型路径入包")
+    weights = "assets/sentence-model.safetensors"
+    check(z.getinfo(weights).compress_type == zipfile.ZIP_DEFLATED
+          and hashlib.sha256(z.read(weights)).hexdigest() ==
+          "86ac529510cb3b4968a5e6ade83ec8080f5b34a0a681e75c362accbbd387d1c1",
+          "随包 4M 原始权重及语料署名逐字节校验")
+    check(all(z.read("assets/licenses/chinese-ime-lm-"+name) ==
+              (Path("build/iter16/source")/name).read_bytes() for name in ("LICENSE", "NOTICE")),
+          "随包 Apache-2.0 许可及 NOTICE 与官方原文一致")
+    model = z.read("assets/beam.bin")
+    length, crc = struct.unpack_from(">II", model)
+    check(z.getinfo("assets/beam.bin").compress_type == zipfile.ZIP_DEFLATED
+          and model == Path("build/out/assets/beam.bin").read_bytes()
+          and length == len(model) - 8 and zlib.crc32(model[8:]) == crc,
+          "压缩模型与构建产物一致，数据长度和校验值匹配")
+    check(hashlib.sha256(model).hexdigest() == "3f5a5ac79d8815067e386c21f08827af861e5ae0c74e0c2e137c9f5a2f07ed01"
+          and "assets/licenses/dialogue.txt" in names
+          and not any(n.endswith((".jsonl.gz", "dialogue-bigrams.tsv")) for n in names),
+          "固定对话搭配模型及来源声明入包，不附语料与计数原表")
+    offset = 24
+    for name, size in zip(("pairs", "ends", "classes", "lex"), struct.unpack_from("<4I", model, 8)):
+        check(model[offset:offset+size] == Path("build/out/beam", name+".bin").read_bytes(),
+              "补位模型表一致 " + name)
+        offset += size
+    check(offset == len(model), "四张模型表完整消费")
     outputs = Path("build/out")
     built = {Path(path): digest for digest, path in (line.split("  ", 1)
              for line in (outputs/"app.sha256").read_text().splitlines())}
@@ -1412,7 +1457,8 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     check(all(label.encode() in dex for label in ('设备厂商和型号、Android 版本', '删除本机日志和临时分享文件',
           '已另存或发给别人的副本不受影响')) and '清空本机数据不会删除已导出的文件'.encode() not in dex,
           '数据说明列明日志设备信息并区分临时分享文件和另存副本')
-    check("版本 0.1.74  ·  75".encode() in dex and "单字每行五个".encode() in dex, "引导页版本和展开技巧已同步打包")
+    check("版本 0.1.89  ·  90".encode() in dex and "按宽度自动换行".encode() in dex
+          and "单字每行五个".encode() not in dex, "引导页版本和展开技巧已同步打包")
     check(all(value.encode() in dex for value in ("算式自动计算", "auto_calculate", "计算/日期/", "计算/替换/", "计算/追加/")),
           "成品包含计算开关及日期、结果和等式动作")
     check(all(value.encode() in dex for value in ('帮助与关于', '满几次生效', 'learning_threshold', '恢复全部默认设置',
@@ -1423,23 +1469,23 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           '分组使用说明全文及搜索隐私标记入包，无旧入口名')
     check(all(value.encode() in dex for value in ('搜索已学词', '没有匹配的词。', '还没有学过的词。',
           '学到了什么', '自动学习总开关', '自动造词', '常用词频', '搭配联想', '已降权',
-          '清空全部已学词', '数据说明', '忘记学习', '使用说明', '学习词靠前数量', '纯汉字词每字一个音节', 'liu a tan',
-          '简拼请展开候选查看', '填 0 暂停靠前和补入', '本机隐私', 'LearnedPage', 'addTextChangedListener')),
+          '清空全部已学词', '数据说明', '忘记学习', '使用说明', '学习词靠前', '纯汉字词每字一个音节', 'liu a tan',
+          '简拼请展开候选查看', '关闭「学习词靠前」会暂停靠前和补入', '本机隐私', 'LearnedPage', 'addTextChangedListener')),
           '成品包含搜索、两种空状态、全量清空提示与迁移后的分组说明')
     check(all(value.encode() in dex for value in ("键盘行高", "候选字号", "恢复默认", "keyboard_row_height",
-          "候选栏高度", "candidate_height", "candidate_size", "rime-assets-3")), "三项尺寸设置、恢复默认及新版部署标记进入 DEX")
+          "候选栏高度", "candidate_height", "candidate_size", "rime-assets-6")), "三项尺寸设置、恢复默认及新版部署标记进入 DEX")
     check(all(s.encode() in dex for s in ("默认设置下，用「确认」输入 token 满 1 次", "2–32 个小写英文字母", "点选英文词不计次",
-          "英文按完整键位匹配", "英文词与中文单字和整词共用", "删除后可重新学习"))
+          "英文按完整键位匹配", "已生效的搭配和已学英文一起排序", "删除后可重新学习"))
           and "切换输入法".encode() not in dex.replace("拼音加载失败，请切换输入法".encode(), b""),
-          "成品含英文学习门槛、键位、共享名额与删除说明，无候选栏切换入口")
+          "成品含英文学习门槛、键位、统一排序与删除说明，无候选栏切换入口")
     check(all(s.encode() in dex for s in ("86536", "这是token", "长按该字母锁定", "小写和大写字母之间", "点数字锁定这一位", "松开再按"))
           and 'bindLetterLock(button, value)' in side_bind and 'listener.key("锁字母/" + value)' in keyboard_source,
           "回车上屏示例、长按锁字母与松开再按说明已打包")
     overview = guide_source.split("static final String OVERVIEW =", 1)[1].split(";", 1)[0]
     check(all(token in dex for token in (b"setPrimaryClip", b"setExtras", b"app.jiugong.ime.HISTORY_COPY",
           b"onCreateInputConnection", b"PopupWindow", "内容不能为空".encode(),
-          "长按条目可编辑或删除".encode(), "单字和整词共用".encode(), "同次整词优先".encode())),
-          "成品包含自复制标记、面板编辑、浮窗操作与共享学习名额说明")
+          "长按条目可编辑或删除".encode(), "按次数从高到低排列".encode(), "次数相同先看有效权重，再看最近使用".encode())),
+          "成品包含自复制标记、面板编辑、浮窗操作与词频排序说明")
     check("CLIPBOARD_INFO" in overview and all(s in clip_info and s.encode() in dex for s in (
           "纯文本都会收录", "包括标为敏感的内容", "打开键盘或剪贴板面板时", "补收系统剪贴板当前的文字",
           "每条最多 1 万字", "最多保留 100 条", "不过期", "只存本机", "长按条目可编辑或删除", "在工具菜单点「清除剪贴板历史」并确认"))
@@ -1477,6 +1523,8 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     loads = [r for r in elf.splitlines() if r.strip().startswith("LOAD ")]
     check(loads and all(int(r.split()[-1],16)>=16384 for r in loads), "16 KB ELF 段对齐")
     check(all("Java_app_jiugong_ime_Rime_"+s in elf for s in ("lookup","open","closeSession")), "JNI 导出")
+    check(all("Java_app_jiugong_ime_NeuralRank_"+s in elf for s in ("load", "best")), "C++17 神经重排 JNI 均已链接")
+    check(all("Java_app_jiugong_ime_BeamSearch_"+s in elf for s in ("decode","reset")), "解码和释放 JNI 均已链接")
     check(not re.search(r"(lua_gears|predict_module|octagram|librime-t9)", Path("build/out/native.map").read_text()), "排除可选插件")
     check("classes.dex" in names and not any(n.upper().startswith("META-INF/") for n in names)
           and b"APK Sig Block 42" not in apk.read_bytes(), "包含 DEX，保留未签名状态")
@@ -1556,9 +1604,9 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
           and index == Path("build/out/assets/initials.tsv").read_bytes() and thank_you_rank == 11,
           f"随包简拼索引 {len(initials)} 行逐项核对读音首字母、字表、词频、去重与 16 条上限，99码谢谢第{thank_you_rank}位")
     long_words = {word for word, _, _ in readings if len(word) > 4}
-    check(len(long_words) == 33 and long_words == {word for code, words in initials.items()
+    check(len(long_words) == 38 and long_words == {word for code, words in initials.items()
                                                   if len(code) > 4 for word in words},
-          "分类词库四字上限之外的 33 个长词全部进入随包简拼索引")
+          "分类词库四字上限之外的 38 个长词全部进入随包简拼索引")
     check(b"initials.tsv" in dex and b"addPrimaryClipChangedListener" in dex
           and b"removePrimaryClipChangedListener" in dex and b"getPrimaryClip" in dex
           and b"android.content.extra.IS_SENSITIVE" not in dex and b"coerceToText" not in dex
@@ -1596,11 +1644,14 @@ with zipfile.ZipFile(apk) as z, apk.open("rb") as raw:
     extra = Path("engine/data/idiom-extra.tsv").read_bytes()
     check(z.read("assets/rime/idioms.txt").decode().splitlines() ==
           [line.split("\t")[0] for line in extra.decode().splitlines()], "成语纯词表逐行对应补表首列")
+    phrases = Path("engine/data/phrase-extra.tsv").read_bytes()
+    check(hashlib.sha256(phrases).hexdigest() == "ededc2f378e0e1a59bd56aa53be59a717f1dfac1a7fe0bac18125eadc8b4c27c"
+          and dictionary.endswith(phrases), "长句及领域补词原件与打包末尾逐字节一致")
     check(hashlib.sha256(extra).hexdigest() == "ce81da64dab78bc882b923460df709a8e425b05fb873fc118d43e0d601985106"
-          and dictionary[len(original):].decode() == extra.decode().replace("　", " ").replace("ɡ", "g"),
+          and dictionary[len(original):-len(phrases)].decode() == extra.decode().replace("　", " ").replace("ɡ", "g"),
           "成语补表原件未改，成品逐行追加，仅规范全角空格和字形")
-    check(len(readings) == 65737 + 7126 and ["阿猫阿狗", "a mao a gou", "164"] in readings,
-          "词库 65737 条增加 7126 条至 72863 条，含阿猫阿狗")
+    check(len(readings) == 65737 + 7126 + 146 and ["阿猫阿狗", "a mao a gou", "164"] in readings,
+          "词库 65737 条增加 7126 条成语和146 条补词至 73009 条，含阿猫阿狗")
     check("阿猫阿狗" in initials["2624"] and "狗" in expected["阿猫阿"], "成语进入随包简拼与联想索引")
     check(hashlib.sha256(z.read("assets/rime/spellings.tsv")).hexdigest()
           == "ca8e82535b854a9135d91b1dca76c0c46ff01ab4cc45fbf220d2e4da628d4acb", "拼写表与原版 415 个音节及顺序一致")

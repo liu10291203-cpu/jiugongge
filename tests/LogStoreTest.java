@@ -62,7 +62,7 @@ public final class LogStoreTest {
         files[0].setLastModified(now.get());
         check(store.export(output) == LogStore.Export.BASIC && !files[0].exists()
                 && !read(output).contains("key_latency") && read(output).contains("problem_mark"),
-                "第七个日期仍保留，第八个日期按文件名过期，与修改时间无关");
+                "恰满七天按事件时间过期，与文件修改时间无关");
         store.close();
         now.addAndGet(DAY);
         store = new LogStore(dir, null, now::get);
@@ -166,12 +166,12 @@ public final class LogStoreTest {
         log.deleteSwipe(false);
         log.deleteSwipe(true);
         log.candidateCalculation(7);
-        log.detailedKey("私有键");
-        log.candidates(new String[]{"私有候选"});
-        log.selected("私有上屏", 3);
+        log.detailedKey("secret-key-sequence");
+        log.candidates("secret-input", new String[]{"secret-candidate"});
+        log.selected(3);
         log.selectedDeleted(true);
         String base = export(log, LogStore.Export.BASIC);
-        check(!base.contains("私有") && !base.contains("D|") && base.contains("contains_detailed_content=false")
+        check(!base.contains("私有") && !base.contains("secret-") && !base.contains("D|") && base.contains("contains_detailed_content=false")
                 && base.contains("detailed_enabled=false"), "默认档无按键、候选、选中或自定义设置内容");
         check(base.contains("version=0.1.73") && base.contains("model=测试机") && base.contains("android=15")
                 && base.contains("key_vibration=55"), "导出文件头含版本、机型、系统、白名单设置");
@@ -184,44 +184,46 @@ public final class LogStoreTest {
         log = create(dir, settings.snapshot());
         check(log.detailedEnabled(), "重启保留未过期详细开关");
         log.updateEditor(true);
-        String[] words = new String[23];
-        for (int i = 0; i < words.length; i++) words[i] = "候选" + (i + 1);
-        log.candidates(words);
-        words[0] = "后续覆盖";
-        log.detailedKey("6|4\n键");
-        log.selected("候选23", 23);
+        String[] detailedWords = new String[21];
+        detailedWords[0] = "生日";
+        detailedWords[1] = "升日";
+        for (int i = 2; i < detailedWords.length; i++) detailedWords[i] = "词" + i;
+        log.candidates("shengri", detailedWords);
+        log.detailedKey("shengri");
+        log.selected(23);
         log.selectedDeleted(true);
-        log.selected("下一项", 1);
+        log.selected(1);
         log.selectedDeleted(false);
         File file = new File(root, "not-directory");
         check(log.export(new File(file, "bad")) == LogStore.Export.FAILED && log.detailedEnabled(),
                 "导出失败不误关");
         String text = export(log, LogStore.Export.DETAILED);
-        check(!log.detailedEnabled() && text.contains("detailed_enabled=true") && text.contains("6\\|4\\n键"),
+        check(!log.detailedEnabled() && text.contains("detailed_enabled=true") && text.contains("|key|1|shengri"),
                 "生成成功立即关，文件记录生成时状态");
-        check(text.contains("|candidates|候选1|") && text.contains("|候选20\n") && !text.contains("候选21")
-                && !text.contains("后续覆盖") && text.contains("|selected|23|候选23"), "候选前二十快照及列表外选中项");
+        check(text.contains("|candidates|21|shengri|生日|升日") && text.contains("|词19")
+                && !text.contains("|词20") && text.contains("|selected|23\n") && text.contains("|selected|1\n"),
+                "详细诊断记录候选数量和前 20 项文字及选中名次");
         check(text.contains("|selected_deleted|1") && text.contains("|selected_deleted|0"), "选后删除与保留均可追踪");
-        log.detailedKey("关后键");
-        check(!export(log, LogStore.Export.DETAILED).contains("关后键"), "关闭后导出仍标出历史详情，无新文字");
+        log.detailedKey("closed-key");
+        check(export(log, LogStore.Export.DETAILED).lines().filter(line -> line.contains("|key|")).count() == 1, "关闭后导出仍标出历史详情，无新文字");
         log.clear();
-        check(!export(log, LogStore.Export.BASIC).contains("候选23"), "清空后导出无历史详情");
+        check(!export(log, LogStore.Export.BASIC).contains("|candidates|"), "清空后导出无历史详情");
         log.close();
         log = create(dir, settings);
         log.updateEditor(true);
         now.set(START + DAY);
-        log.detailedKey("已过期");
+        log.detailedKey("expired-key");
         check(!log.detailedEnabled() && !settings.getBoolean(DiagnosticLog.DETAILED, false)
-                && !export(log, LogStore.Export.BASIC).contains("已过期"), "到期临界写入拒绝且持久开关复位");
+                && !export(log, LogStore.Export.BASIC).contains("|key|"), "到期临界写入拒绝且持久开关复位");
         log.setDetailed(true);
         elapsed.addAndGet(DAY);
         check(!log.recording(), "墙钟未走满时按单调时间封顶");
         log.setDetailed(true);
-        log.detailedKey("恢复默认前");
+        log.detailedKey("before-reset-key");
         InputSettings.resetAll(settings, true);
-        log.detailedKey("恢复默认后");
+        log.detailedKey("after-reset-key");
         text = export(log, LogStore.Export.DETAILED);
-        check(!log.detailedEnabled() && text.contains("恢复默认前") && !text.contains("恢复默认后"),
+        check(!log.detailedEnabled() && text.lines().filter(line -> line.contains("|key|")).count() == 1,
                 "恢复默认只关开关且保留旧日志");
         settings.edit().putLong(DiagnosticLog.DETAILED_UNTIL, now.get() + DAY).apply();
         check(!log.detailedEnabled(), "孤立截止时间不能打开详细诊断");
@@ -291,8 +293,9 @@ public final class LogStoreTest {
         EngineWorker.deliver("你", "尼");
         tap("词/你", "退格", "退格");
         String text = export(log, LogStore.Export.DETAILED);
-        check(text.contains("|key|6\n") && text.contains("|key|4\n") && text.contains("|candidates|你")
-                && text.contains("|selected|1|你") && text.contains("|selected_deleted|1"), "真实服务诊断按键串、候选、选择、回删");
+        check(text.contains("|key|1|6") && text.contains("|key|1|4")
+                && text.contains("|candidates|20|64|你|") && text.contains("|尼|") && text.contains("|selected|1\n")
+                && text.contains("|selected_deleted|1"), "真实服务详细诊断记录按键串、候选和选中回删链路");
         start(plain, plain);
         log.clear();
         log.setDetailed(true);
@@ -316,12 +319,14 @@ public final class LogStoreTest {
             log.setDetailed(true);
             tap("数字", "2", "退格", "长按/1");
             log.candidateCalculation(4);
-            log.candidates(new String[]{"隐私"});
-            log.selected("隐私", 1);
+            log.candidates("restricted-secret-key", new String[]{"restricted-secret-candidate"});
+            log.detailedKey("restricted-secret-key");
+            log.selected(1);
             log.deleteSwipe(true);
             log.markProblem();
             String restricted = export(log, LogStore.Export.BASIC);
             check(restricted.contains("key_latency") && restricted.contains("candidate_calculation")
+                    && !restricted.contains("restricted-secret")
                     && restricted.lines().allMatch(line -> line.startsWith("#") || line.contains("|key_latency|")
                     || line.contains("|candidate_calculation|")), "两次编辑器信息取交集，受限只记耗时 "
                     + fields[0].inputType + "/" + fields[1].inputType + "/" + fields[1].imeOptions
@@ -362,7 +367,18 @@ public final class LogStoreTest {
         tap("快捷/标记问题", "6");
         String reopened = export(log, LogStore.Export.DETAILED);
         check("已标记问题".equals(Keyboard.feedback) && reopened.contains("|problem_mark")
-                && reopened.contains("|key|6\n"), "普通框只重开视图仍可标记并记录详细按键");
+                && reopened.contains("|key|1|6"), "普通框只重开视图仍可标记并记录详细按键");
+        EditorInfo terminal = editor(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        terminal.packageName = "com.termux";
+        start(terminal, terminal);
+        log.clear();
+        log.setDetailed(true);
+        tap("中文", "6", "4");
+        EngineWorker.deliver("你", "尼");
+        tap("词/你");
+        String restricted = export(log, LogStore.Export.BASIC);
+        check(!log.recording() && !restricted.contains("|key|") && !restricted.contains("|candidates|")
+                && !restricted.contains("你") && !restricted.contains("尼"), "终端可打中文但详细诊断不记按键和候选内容");
         EditorInfo otherHost = editor(1), otherField = editor(1);
         otherHost.packageName = "different.host";
         otherField.fieldId = plain.fieldId + 1;

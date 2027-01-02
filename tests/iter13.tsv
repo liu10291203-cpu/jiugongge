@@ -1,0 +1,504 @@
+词	谢谢	99	xx
+词	明天	68	mt
+词	知道	93	zd
+词	可以	59	ky
+词	没有	69	my
+词	什么	76	sm
+词	怎么	96	zm
+词	因为	99	yw
+词	所以	79	sy
+词	但是	37	ds
+词	如果	74	rg
+词	现在	99	xz
+词	时间	75	sj
+词	问题	98	wt
+词	朋友	79	py
+词	手机	75	sj
+词	输入法	773	srf
+词	你好	64	nh
+词	我们	96	wm
+词	你们	66	nm
+词	他们	86	tm
+词	今天	58	jt
+词	昨天	98	zt
+词	早上	97	zs
+词	晚上	97	ws
+词	上午	79	sw
+词	下午	99	xw
+词	工作	49	gz
+词	生活	74	sh
+词	公司	47	gs
+词	学校	99	xx
+词	家里	55	jl
+词	事情	77	sq
+词	一起	97	yq
+词	觉得	53	jd
+词	不用	29	by
+词	回来	45	hl
+词	吃饭	23	cf
+词	睡觉	75	sj
+词	真的	93	zd
+词	喜欢	94	xh
+词	需要	99	xy
+词	信息	99	xx
+词	消息	99	xx
+词	文件	95	wj
+词	电脑	36	dn
+词	会议	49	hy
+词	地铁	38	dt
+词	地址	39	dz
+词	多少	37	ds
+词	已经	95	yj
+词	可能	56	kn
+词	还是	47	hs
+词	应该	94	yg
+词	这个	94	zg
+词	那个	64	ng
+词	自己	95	zj
+词	收到	73	sd
+词	再见	95	zj
+词	好的	43	hd
+三	全简拼	757	qjp
+三末	全简拼	75746	qjpin
+三首	全简拼	782657	quanjp
+三全	全简拼	78265426746	quan jian pin
+三	我看看	955	wkk
+三末	我看看	95526	wkkan
+三首	我看看	9655	wokk
+三全	我看看	96526526	wo kan kan
+三	输入法	773	srf
+三末	输入法	7732	srfa
+三首	输入法	74873	shurf
+三全	输入法	7487832	shu ru fa
+三	计算机	575	jsj
+三末	计算机	5754	jsji
+三首	计算机	5475	jisj
+三全	计算机	54782654	ji suan ji
+三	对不起	327	dbq
+三末	对不起	3274	dbqi
+三首	对不起	38427	duibq
+三全	对不起	3842874	dui bu qi
+三	没关系	649	mgx
+三末	没关系	6494	mgxi
+三首	没关系	63449	meigx
+三全	没关系	634482694	mei guan xi
+三	不知道	293	bzd
+三末	不知道	29326	bzdao
+三首	不知道	2893	buzd
+三全	不知道	28944326	bu zhi dao
+三	为什么	976	wsm
+三末	为什么	9763	wsme
+三首	为什么	93476	weism
+三全	为什么	934743663	wei shen me
+三	怎么样	969	zmy
+三末	怎么样	969264	zmyang
+三首	怎么样	93669	zenmy
+三全	怎么样	936639264	zen me yang
+三	有没有	969	ymy
+三末	有没有	96968	ymyou
+三首	有没有	96869	youmy
+三全	有没有	968634968	you mei you
+三	一会儿	943	yhe
+三末	一会儿	9437	yher
+三首	一会儿	9443	yihe
+三全	一会儿	9448437	yi hui er
+三	多少钱	377	dsq
+三末	多少钱	377426	dsqian
+三首	多少钱	38677	duosq
+三全	多少钱	38674267426	duo shao qian
+三	身份证	739	sfz
+三末	身份证	7394364	sfzheng
+三首	身份证	743639	shenfz
+三全	身份证	743633694364	shen fen zheng
+三	出租车	292	czc
+三末	出租车	29243	czche
+三首	出租车	24892	chuzc
+三全	出租车	24898243	chu zu che
+三	公交车	452	gjc
+三末	公交车	45243	gjche
+三首	公交车	466452	gongjc
+三全	公交车	46645426243	gong jiao che
+三	地铁站	389	dtz
+三末	地铁站	389426	dtzhan
+三首	地铁站	3489	ditz
+三全	地铁站	348439426	di tie zhan
+三	火车站	429	hcz
+三末	火车站	429426	hczhan
+三首	火车站	48629	huocz
+三全	火车站	4862439426	huo che zhan
+三	停车场	822	tcc
+三末	停车场	8224264	tcchang
+三首	停车场	846422	tingcc
+三全	停车场	846424324264	ting che chang
+三	洗衣机	995	xyj
+三末	洗衣机	9954	xyji
+三首	洗衣机	9495	xiyj
+三全	洗衣机	949454	xi yi ji
+三	充电器	237	cdq
+三末	充电器	2374	cdqi
+三首	充电器	2466437	chongdq
+三全	充电器	24664342674	chong dian qi
+三	朋友圈	797	pyq
+三末	朋友圈	797826	pyquan
+三首	朋友圈	736497	pengyq
+三全	朋友圈	73649687826	peng you quan
+三	办公室	247	bgs
+三末	办公室	24744	bgshi
+三首	办公室	22647	bangs
+三全	办公室	2264664744	ban gong shi
+三	负责人	397	fzr
+三末	负责人	39736	fzren
+三首	负责人	3897	fuzr
+三全	负责人	3893736	fu ze ren
+三	打电话	334	ddh
+三末	打电话	33482	ddhua
+三首	打电话	3234	dadh
+三全	打电话	323426482	da dian hua
+三	没问题	698	mwt
+三末	没问题	6984	mwti
+三首	没问题	63498	meiwt
+三全	没问题	63493684	mei wen ti
+三	好不好	424	hbh
+三末	好不好	42426	hbhao
+三首	好不好	42624	haobh
+三全	好不好	42628426	hao bu hao
+三	不客气	257	bkq
+三末	不客气	2574	bkqi
+三首	不客气	2857	bukq
+三全	不客气	285374	bu ke qi
+三	辛苦了	955	xkl
+三末	辛苦了	9553	xkle
+三首	辛苦了	94655	xinkl
+三全	辛苦了	9465853	xin ku le
+三	星期一	979	xqy
+三末	星期一	9794	xqyi
+三首	星期一	946479	xingqy
+三全	星期一	94647494	xing qi yi
+三	明天见	685	mtj
+三末	明天见	685426	mtjian
+三首	明天见	646485	mingtj
+三全	明天见	646484265426	ming tian jian
+四	北京大学	2539	bjdx
+四末	北京大学	253983	bjdxue
+四首	北京大学	234539	beijdx
+四全	北京大学	234546432983	bei jing da xue
+四	完全可以	9759	wqky
+四末	完全可以	97594	wqkyi
+四首	完全可以	926759	wanqky
+四全	完全可以	92678265394	wan quan ke yi
+四	新年快乐	9655	xnkl
+四末	新年快乐	96553	xnkle
+四首	新年快乐	946655	xinnkl
+四全	新年快乐	9466426582453	xin nian kuai le
+四	生日快乐	7755	srkl
+四末	生日快乐	77553	srkle
+四首	生日快乐	74364755	shengrkl
+四全	生日快乐	7436474582453	sheng ri kuai le
+四	一路平安	9572	ylpa
+四末	一路平安	95726	ylpan
+四首	一路平安	94572	yilpa
+四全	一路平安	9458746426	yi lu ping an
+四	工作顺利	4975	gzsl
+四末	工作顺利	49754	gzsli
+四首	工作顺利	4664975	gongzsl
+四全	工作顺利	4664986748654	gong zuo shun li
+四	注意安全	9927	zyaq
+四末	注意安全	9927826	zyaquan
+四首	注意安全	948927	zhuyaq
+四全	注意安全	94894267826	zhu yi an quan
+四	早上好啊	9742	zsha
+四末	早上好啊	9742	zsha
+四首	早上好啊	926742	zaosha
+四全	早上好啊	926742644262	zao shang hao a
+四	不好意思	2497	bhys
+四末	不好意思	24974	bhysi
+四首	不好意思	28497	buhys
+四全	不好意思	284269474	bu hao yi si
+四	没有关系	6949	mygx
+四末	没有关系	69494	mygxi
+四首	没有关系	634949	meiygx
+四全	没有关系	634968482694	mei you guan xi
+四	等我一下	3999	dwyx
+四末	等我一下	399942	dwyxia
+四首	等我一下	3364999	dengwyx
+四全	等我一下	33649694942	deng wo yi xia
+四	什么时候	7674	smsh
+四末	什么时候	767468	smshou
+四首	什么时候	7436674	shenmsh
+四全	什么时候	743663744468	shen me shi hou
+四	今天晚上	5897	jtws
+四末	今天晚上	58974264	jtwshang
+四首	今天晚上	546897	jintws
+四全	今天晚上	546842692674264	jin tian wan shang
+四	明天早上	6897	mtzs
+四末	明天早上	68974264	mtzshang
+四首	明天早上	6464897	mingtzs
+四全	明天早上	6464842692674264	ming tian zao shang
+四	周末快乐	9655	zmkl
+四末	周末快乐	96553	zmkle
+四首	周末快乐	9468655	zhoumkl
+四全	周末快乐	946866582453	zhou mo kuai le
+四	再说一次	9792	zsyc
+四末	再说一次	97924	zsyci
+四首	再说一次	924792	zaisyc
+四全	再说一次	92474869424	zai shuo yi ci
+四	一会再说	9497	yhzs
+四末	一会再说	9497486	yhzshuo
+四首	一会再说	94497	yihzs
+四全	一会再说	944849247486	yi hui zai shuo
+四	现在开始	9957	xzks
+四末	现在开始	995744	xzkshi
+四首	现在开始	9426957	xianzks
+四全	现在开始	9426924524744	xian zai kai shi
+四	移动电话	9334	yddh
+四末	移动电话	933482	yddhua
+四首	移动电话	94334	yiddh
+四全	移动电话	9436643426482	yi dong dian hua
+四	电子邮件	3995	dzyj
+四末	电子邮件	3995426	dzyjian
+四首	电子邮件	3426995	dianzyj
+四全	电子邮件	3426949685426	dian zi you jian
+四	人工智能	7496	rgzn
+四末	人工智能	7496364	rgzneng
+四首	人工智能	736496	rengzn
+四全	人工智能	73646649446364	ren gong zhi neng
+四	高速公路	4745	gsgl
+四末	高速公路	47458	gsglu
+四首	高速公路	426745	gaosgl
+四全	高速公路	42678466458	gao su gong lu
+四	公共汽车	4472	ggqc
+四末	公共汽车	447243	ggqche
+四首	公共汽车	4664472	gonggqc
+四全	公共汽车	4664466474243	gong gong qi che
+四	身体健康	7855	stjk
+四末	身体健康	7855264	stjkang
+四首	身体健康	7436855	shentjk
+四全	身体健康	74368454265264	shen ti jian kang
+四	项目经理	9655	xmjl
+四末	项目经理	96554	xmjli
+四首	项目经理	94264655	xiangmjl
+四全	项目经理	9426468546454	xiang mu jing li
+四	谢谢大家	9935	xxdj
+四末	谢谢大家	993542	xxdjia
+四首	谢谢大家	943935	xiexdj
+四全	谢谢大家	94394332542	xie xie da jia
+四	解决问题	5598	jjwt
+四末	解决问题	55984	jjwti
+四首	解决问题	543598	jiejwt
+四全	解决问题	54358393684	jie jue wen ti
+四	没有问题	6998	mywt
+四末	没有问题	69984	mywti
+四首	没有问题	634998	meiywt
+四全	没有问题	63496893684	mei you wen ti
+四	下班以后	9294	xbyh
+四末	下班以后	929468	xbyhou
+四首	下班以后	942294	xiabyh
+四全	下班以后	94222694468	xia ban yi hou
+四	马上回来	6745	mshl
+四末	马上回来	674524	mshlai
+四首	马上回来	62745	mashl
+四全	马上回来	6274264484524	ma shang hui lai
+例	你好	64	nh
+例	我爱你	926	wan
+例	可以	594	kyi
+例	完全可以	926759	wanqky
+全聊天	你今天晚上有空吗	64546842692674264968566462	ni jin tian wan shang you kong ma
+简聊天	你今天晚上有空吗	65897956	njtwsykm
+全聊天	我明天早上给你打电话	96646484269267426443464323426482	wo ming tian zao shang gei ni da dian hua
+简聊天	我明天早上给你打电话	9689746334	wmtzsgnddh
+全聊天	我们好久没有见面了	966364265486349685426642653	wo men hao jiu mei you jian mian le
+简聊天	我们好久没有见面了	964569565	wmhjmyjml
+全聊天	你现在在哪儿	6494269249246237	ni xian zai zai na er
+简聊天	你现在在哪儿	699963	nxzzne
+全聊天	今天过得怎么样	546842648633936639264	jin tian guo de zen me yang
+简聊天	今天过得怎么样	5843969	jtgdzmy
+全聊天	你怎么还没睡觉	649366342463474845426	ni zen me hai mei shui jiao
+简聊天	你怎么还没睡觉	6964675	nzmhmsj
+全聊天	我马上就到家了	96627426454832654253	wo ma shang jiu dao jia le
+简聊天	我马上就到家了	9675355	wmsjdjl
+全聊天	你吃过晚饭了吗	642444869263265362	ni chi guo wan fan le ma
+简聊天	你吃过晚饭了吗	6249356	ncgwflm
+全聊天	我想和你一起去看电影	9694264436494747852634269464	wo xiang he ni yi qi qu kan dian ying
+简聊天	我想和你一起去看电影	9946977539	wxhnyqqkdy
+全聊天	谢谢你今天来接我	94394364546842652454396	xie xie ni jin tian lai jie wo
+简聊天	谢谢你今天来接我	99658559	xxnjtljw
+全聊天	不好意思让你久等了	284269474726464548336453	bu hao yi si rang ni jiu deng le
+简聊天	不好意思让你久等了	249776535	bhysrnjdl
+全聊天	有时间一起吃个饭吧	968744542694742444332622	you shi jian yi qi chi ge fan ba
+简聊天	有时间一起吃个饭吧	975972432	ysjyqcgfb
+全聊天	你最近工作忙不忙	6498454646649866264286264	ni zui jin gong zuo mang bu mang
+简聊天	你最近工作忙不忙	69549626	nzjgzmbm
+全聊天	我刚才没有听清楚	96426422463496884647464248	wo gang cai mei you ting qing chu
+简聊天	我刚才没有听清楚	94269872	wgcmytqc
+全聊天	你说的是什么意思	647486337447436639474	ni shuo de shi shen me yi si
+简聊天	你说的是什么意思	67377697	nsdssmys
+全聊天	这件事情我也不知道	94354267447464969328944326	zhe jian shi qing wo ye bu zhi dao
+简聊天	这件事情我也不知道	957799293	zjsqwybzd
+全聊天	我们下个星期再见	96636942439464749245426	wo men xia ge xing qi zai jian
+简聊天	我们下个星期再见	96949795	wmxgxqzj
+全聊天	我觉得这个主意不错	9658333943439489428286	wo jue de zhe ge zhu yi bu cuo
+简聊天	我觉得这个主意不错	953949922	wjdzgzybc
+全聊天	你先忙我等会再来	6494266264963364484924524	ni xian mang wo deng hui zai lai
+简聊天	你先忙我等会再来	69693495	nxmwdhzl
+全聊天	我已经在路上了	96945464924587426453	wo yi jing zai lu shang le
+简聊天	我已经在路上了	9959575	wyjzlsl
+全聊天	别忘了给我发消息	2439264534349632942694	bie wang le gei wo fa xiao xi
+简聊天	别忘了给我发消息	29549399	bwlgwfxx
+全聊天	今天是你的生日吗	54684267446433743647462	jin tian shi ni de sheng ri ma
+简聊天	今天是你的生日吗	58763776	jtsndsrm
+全聊天	我给你准备了一个礼物	964346494862345394435498	wo gei ni zhun bei le yi ge li wu
+简聊天	我给你准备了一个礼物	9469259459	wgnzblyglw
+全聊天	这个周末有什么安排	9434394686696874366326724	zhe ge zhou mo you shen me an pai
+简聊天	这个周末有什么安排	949697627	zgzmysmap
+全聊天	你什么时候回来	64743663744468484524	ni shen me shi hou hui lai
+简聊天	你什么时候回来	6767445	nsmshhl
+全聊天	如果下雨我们就不去了	784869429896636548287853	ru guo xia yu wo men jiu bu qu le
+简聊天	如果下雨我们就不去了	7499965275	rgxywmjbql
+全聊天	刚刚手机没有电了	42644264746854634968342653	gang gang shou ji mei you dian le
+简聊天	刚刚手机没有电了	44756935	ggsjmydl
+全聊天	朋友说他今天不能来	73649687486825468426286364524	peng you shuo ta jin tian bu neng lai
+简聊天	朋友说他今天不能来	797858265	pystjtbnl
+全聊天	我很高兴认识你	96436426946473674464	wo hen gao xing ren shi ni
+简聊天	我很高兴认识你	9449776	whgxrsn
+全聊天	有问题可以随时联系我	96893684539478474454269496	you wen ti ke yi sui shi lian xi wo
+简聊天	有问题可以随时联系我	9985977599	ywtkysslxw
+全生活	明天早上七点叫我起床	646484269267426474342654269674248264	ming tian zao shang qi dian jiao wo qi chuang
+简生活	明天早上七点叫我起床	6897735972	mtzsqdjwqc
+全生活	今天晚上吃什么	546842692674264244743663	jin tian wan shang chi shen me
+简生活	今天晚上吃什么	5897276	jtwscsm
+全生活	家里的牛奶喝完了	54254336486244392653	jia li de niu nai he wan le
+简生活	家里的牛奶喝完了	55366495	jldnnhwl
+全生活	出门记得带上雨伞	24863654333247426498726	chu men ji de dai shang yu san
+简生活	出门记得带上雨伞	26533797	cmjddsys
+全生活	我要去超市买点水果	9692678242674462434267484486	wo yao qu chao shi mai dian shui guo
+简生活	我要去超市买点水果	997276374	wyqcsmdsg
+全生活	帮我拿一下快递	2264966294942582434	bang wo na yi xia kuai di
+简生活	帮我拿一下快递	2969953	bwnyxkd
+全生活	地铁站离这里有多远	34843942654943549683869826	di tie zhan li zhe li you duo yuan
+简生活	地铁站离这里有多远	389595939	dtzlzlydy
+全生活	我想买一张火车票	969426462494942644862437426	wo xiang mai yi zhang huo che piao
+简生活	我想买一张火车票	99699427	wxmyzhcp
+全生活	请问附近有停车场吗	74649363854696884642432426462	qing wen fu jin you ting che chang ma
+简生活	请问附近有停车场吗	793598226	qwfjytccm
+全生活	明天下午去医院检查	6464842694298789498265426242	ming tian xia wu qu yi yuan jian cha
+简生活	明天下午去医院检查	689979952	mtxwqyyjc
+全生活	我今天有点不舒服	96546842696834262874838	wo jin tian you dian bu shu fu
+简生活	我今天有点不舒服	95893273	wjtydbsf
+全生活	晚上回家路上注意安全	92674264484542587426494894267826	wan shang hui jia lu shang zhu yi an quan
+简生活	晚上回家路上注意安全	9745579927	wshjlszyaq
+全生活	这个苹果多少钱一斤	9434374644863867426742694546	zhe ge ping guo duo shao qian yi jin
+简生活	这个苹果多少钱一斤	947437795	zgpgdsqyj
+全生活	我想喝一杯热水	96942644394234737484	wo xiang he yi bei re shui
+简生活	我想喝一杯热水	9949277	wxhybrs
+全生活	冰箱里面还有鸡蛋吗	2464942645464264249685432662	bing xiang li mian hai you ji dan ma
+简生活	冰箱里面还有鸡蛋吗	295649536	bxlmhyjdm
+全生活	今天的天气真不错	546842633842674943628286	jin tian de tian qi zhen bu cuo
+简生活	今天的天气真不错	58387922	jtdtqzbc
+全生活	孩子已经睡着了	424949454647484942653	hai zi yi jing shui zhao le
+简生活	孩子已经睡着了	4995795	hzyjszl
+全生活	我们一起去公园散步	966369474784664982672628	wo men yi qi qu gong yuan san bu
+简生活	我们一起去公园散步	969774972	wmyqqgysb
+全生活	你把钥匙放在哪里了	64229267443264924625453	ni ba yao shi fang zai na li le
+简生活	你把钥匙放在哪里了	629739655	nbysfznll
+全生活	这个手机怎么连接电脑	943437468549366354265433426626	zhe ge shou ji zen me lian jie dian nao
+简生活	这个手机怎么连接电脑	9475965536	zgsjzmljdn
+全生活	我在门口等你	96924636568336464	wo zai men kou deng ni
+简生活	我在门口等你	996536	wzmkdn
+全生活	下班以后顺便买点菜	94222694468748624266243426224	xia ban yi hou shun bian mai dian cai
+简生活	下班以后顺便买点菜	929472632	xbyhsbmdc
+全生活	今天的公交车来得很慢	5468426334664542624352433436626	jin tian de gong jiao che lai de hen man
+简生活	今天的公交车来得很慢	5834525346	jtdgjcldhm
+全生活	请把空调温度调高一点	74642256648426936388426426943426	qing ba kong tiao wen du tiao gao yi dian
+简生活	请把空调温度调高一点	7258938493	qbktwdtgyd
+全生活	我想换一个新的输入法	969426448269443946337487832	wo xiang huan yi ge xin de shu ru fa
+简生活	我想换一个新的输入法	9949493773	wxhygxdsrf
+全生活	这个房间有点冷	943433264542696834265364	zhe ge fang jian you dian leng
+简生活	这个房间有点冷	9435935	zgfjydl
+全生活	明天上午我要去银行	64648426742649896926789464264	ming tian shang wu wo yao qu yin hang
+简生活	明天上午我要去银行	687999794	mtswwyqyh
+全生活	周末我们全家去爬山	94686696636782654278727426	zhou mo wo men quan jia qu pa shan
+简生活	周末我们全家去爬山	969675777	zmwmqjqps
+全生活	今天晚上早点休息	546842692674264926342694894	jin tian wan shang zao dian xiu xi
+简生活	今天晚上早点休息	58979399	jtwszdxx
+全生活	我忘了带身份证	96926453324743633694364	wo wang le dai shen fen zheng
+简生活	我忘了带身份证	9953739	wwldsfz
+全工作	明天上午十点开会	6464842674264987443426524484	ming tian shang wu shi dian kai hui
+简工作	明天上午十点开会	68797354	mtswsdkh
+全工作	请把文件发给我	74642293654263243496	qing ba wen jian fa gei wo
+简工作	请把文件发给我	7295349	qbwjfgw
+全工作	这个问题已经解决了	943439368494546454358353	zhe ge wen ti yi jing jie jue le
+简工作	这个问题已经解决了	949895555	zgwtyjjjl
+全工作	我们需要重新确认一下时间	966369892624664946783736949427445426	wo men xu yao chong xin que ren yi xia shi jian
+简工作	我们需要重新确认一下时间	969929779975	wmxycxqryxsj
+全工作	今天下午有一个会议	546842694298968944348494	jin tian xia wu you yi ge hui yi
+简工作	今天下午有一个会议	589999449	jtxwyyghy
+全工作	我把资料放在桌子上了	962294542632649249486947426453	wo ba zi liao fang zai zhuo zi shang le
+简工作	我把资料放在桌子上了	9295399975	wbzlfzzzsl
+全工作	这份报告还需要修改	94333622642642498926948424	zhe fen bao gao hai xu yao xiu gai
+简工作	这份报告还需要修改	932449994	zfbghxyxg
+全工作	请大家准时参加会议	746432542948674422654248494	qing da jia zhun shi can jia hui yi
+简工作	请大家准时参加会议	735972549	qdjzscjhy
+全工作	下周一开始新的项目	942946894524744946339426468	xia zhou yi kai shi xin de xiang mu
+简工作	下周一开始新的项目	999579396	xzyksxdxm
+全工作	我现在正在处理这个问题	96942692494364924248549434393684	wo xian zai zheng zai chu li zhe ge wen ti
+简工作	我现在正在处理这个问题	99999259498	wxzzzclzgwt
+全工作	麻烦你再检查一遍	62326649245426242942426	ma fan ni zai jian cha yi bian
+简工作	麻烦你再检查一遍	63695292	mfnzjcyb
+全工作	今天的工作已经完成了	54684263346649869454649262436453	jin tian de gong zuo yi jing wan cheng le
+简工作	今天的工作已经完成了	5834995925	jtdgzyjwcl
+全工作	客户希望明天收到邮件	53489492646464842674683269685426	ke hu xi wang ming tian shou dao you jian
+简工作	客户希望明天收到邮件	5499687395	khxwmtsdyj
+全工作	我会尽快给你回复	9648454658244346448438	wo hui jin kuai gei ni hui fu
+简工作	我会尽快给你回复	94554643	whjkgnhf
+全工作	会议结束以后再讨论	4849454374894468924826586	hui yi jie shu yi hou zai tao lun
+简工作	会议结束以后再讨论	495794985	hyjsyhztl
+全工作	现在可以开始了吗	942692453945247445362	xian zai ke yi kai shi le ma
+简工作	现在可以开始了吗	99595756	xzkykslm
+全工作	请把地址发到群里	746422349443232678654	qing ba di zhi fa dao qun li
+简工作	请把地址发到群里	72393375	qbdzfdql
+全工作	这个功能什么时候上线	9434346646364743663744468742649426	zhe ge gong neng shen me shi hou shang xian
+简工作	这个功能什么时候上线	9446767479	zggnsmshsx
+全工作	我们下午一起看一下方案	9663694298947452694942326426	wo men xia wu yi qi kan yi xia fang an
+简工作	我们下午一起看一下方案	96999759932	wmxwyqkyxfa
+全工作	电脑突然不能上网了	34266268872628636474264926453	dian nao tu ran bu neng shang wang le
+简工作	电脑突然不能上网了	368726795	dntrbnswl
+全工作	昨天的数据有点问题	98684263374858968342693684	zuo tian de shu ju you dian wen ti
+简工作	昨天的数据有点问题	983759398	ztdsjydwt
+全工作	这个月的计划已经确定	9434398333544829454647833464	zhe ge yue de ji hua yi jing que ding
+简工作	这个月的计划已经确定	9493549573	zgydjhyjqd
+全工作	我需要申请一天假期	96989267436746494842654274	wo xu yao shen qing yi tian jia qi
+简工作	我需要申请一天假期	999779857	wxysqytjq
+全工作	我们还要等几分钟	9663642492633645433694664	wo men hai yao deng ji fen zhong
+简工作	我们还要等几分钟	96493539	wmhydjfz
+全工作	今天可能需要加班	546842653636498926542226	jin tian ke neng xu yao jia ban
+简工作	今天可能需要加班	58569952	jtknxyjb
+全工作	有新的消息请通知我	968946339426947464866494496	you xin de xiao xi qing tong zhi wo
+简工作	有新的消息请通知我	993997899	yxdxxqtzw
+全工作	这个项目的负责人是谁	9434394264683338937367447434	zhe ge xiang mu de fu ze ren shi shei
+简工作	这个项目的负责人是谁	9496339777	zgxmdfzrss
+全工作	今天上午的会议取消了	54684267426498334849478942653	jin tian shang wu de hui yi qu xiao le
+简工作	今天上午的会议取消了	5879349795	jtswdhyqxl
+全工作	请确认收到的文件	74647837367468326339365426	qing que ren shou dao de wen jian
+简工作	请确认收到的文件	77773395	qqrsddwj
+全工作	我把结果发给大家	96225434863243432542	wo ba jie guo fa gei da jia
+简工作	我把结果发给大家	92543435	wbjgfgdj
+全同音	他知道她也知道这件事	8294432682939443269435426744	ta zhi dao ta ye zhi dao zhe jian shi
+简同音	他知道她也知道这件事	8938993957	tzdtyzdzjs
+全同音	这是事实也是问题的开始	943744744744937449368433524744	zhe shi shi shi ye shi wen ti de kai shi
+简同音	这是事实也是问题的开始	97779798357	zsssyswtdks
+全同音	请及时联系技术支持	74645474454269454748944244	qing ji shi lian xi ji shu zhi chi
+简同音	请及时联系技术支持	757595792	qjslxjszc
+全同音	我已经把意见发给经理了	96945464229454263243454645453	wo yi jing ba yi jian fa gei jing li le
+简同音	我已经把意见发给经理了	99529534555	wyjbyjfgjll
+全同音	会议的意义是什么	48494339494744743663	hui yi de yi yi shi shen me
+简同音	会议的意义是什么	49399776	hydyyssm
+全同音	我们需要一个合理的解释	96636989269443435433543744	wo men xu yao yi ge he li de jie shi
+简同音	我们需要一个合理的解释	96999445357	wmxyyghldjs
+全同音	试试这件衣服是不是合适	744744943542694387442874443744	shi shi zhe jian yi fu shi bu shi he shi
+简同音	试试这件衣服是不是合适	77959372747	sszjyfsbshs
+全同音	这次考试的时间是十点	943245267443374454267447443426	zhe ci kao shi de shi jian shi shi dian
+简同音	这次考试的时间是十点	9257375773	zcksdsjssd
+全同音	这家公司的工资是多少	943542466474334664947443867426	zhe jia gong si de gong zi shi duo shao
+简同音	这家公司的工资是多少	9547349737	zjgsdgzsds
+全同音	你可以把快递送到这里吗	6453942258243476643269435462	ni ke yi ba kuai di song dao zhe li ma
+简同音	你可以把快递送到这里吗	65925373956	nkybkdsdzlm

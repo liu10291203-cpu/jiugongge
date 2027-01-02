@@ -70,8 +70,33 @@ final class EnglishChecks {
         EnglishIndex partial = new EnglishIndex(new ByteArrayInputStream(samples.getBytes(StandardCharsets.US_ASCII)));
         EnglishIndex.Result limited = partial.merge(EngineWorker.request, new String[]{"试"},
                 Collections.emptyList(), new PersonalWords.Matches());
-        check(limited.preferred.size() == 1 && limited.preferred.containsKey("iphone")
-                && Arrays.asList(limited.groups).contains("grinning"), "短前缀至多补一组新增词，保留原表补全");
+        check(limited.preferred.size() == 1 && limited.preferred.containsKey("grin")
+                && !Arrays.asList(limited.groups).contains("iphone")
+                && !Arrays.asList(limited.groups).contains("grinning"), "三键最多补两字母，原词和新增词都限长");
+        lookup("277");
+        List<String> appBar = bar();
+        List<String> bundled = new ArrayList<>();
+        for (String word : appBar) if (WordFrequency.isEnglish(word)) bundled.add(word);
+        check(appBar.indexOf("app") > 0 && appBar.indexOf("app") < 5 && bundled.get(0).equals("app")
+                && bundled.size() <= 5 && bundled.stream().allMatch(w -> w.length() <= 5)
+                && bundled.stream().map(w -> w.toLowerCase(Locale.ROOT)).distinct().count() <= 5,
+                "277 完整 app 在前五，英文至多五个写法，没有跨长前缀");
+        tap("候选切换");
+        List<String> expanded = new ArrayList<>();
+        for (String word : Keyboard.expandedWords) if (WordFrequency.isEnglish(word)) expanded.add(word);
+        check(expanded.equals(bundled), "277 展开不重新塞入长补全");
+        tap("展开词/3/app");
+        check("app".contentEquals(ime.text) && Keyboard.raw.isEmpty(), "展开 app 只消费三键");
+        lookup("27754228466");
+        check(bar().contains("application") && bar().get(bar().size()-1).equals("applications"),
+                "长词完整输入可用，只差一键的长补全放最后");
+        lookup("277");
+        String fixture = "applications\t5000\nappropriate\t4000\napp\t20\n";
+        EnglishIndex old = new EnglishIndex(new ByteArrayInputStream(fixture.getBytes(StandardCharsets.US_ASCII)));
+        EnglishIndex.Result pinned = old.merge(EngineWorker.request, new String[]{"比如说"},
+                List.of("applications"), new PersonalWords.Matches());
+        check(pinned.groups[0].equals("applications") && Arrays.asList(pinned.groups).contains("app"),
+                "旧版长补全置顶仍可见，完整词不受名额影响");
         lookup("9426");
         check(bar().get(0).equals("小") && bar().contains("Xiaomi"), "只有新增词补全时保持中文原首选");
         lookup("263");
@@ -91,9 +116,12 @@ final class EnglishChecks {
         check(!bar().contains("wifi") && bar().contains("WiFi") && Keyboard.pins.isEmpty(), "隐藏小写保留 WiFi");
         for (int i = 0; i < 3; i++) data.add("cpu");
         lookup("278");
-        pair(bar(), "CPU", "小写学习晋升整组");
+        check(bar().get(0).equals("cpu") && Collections.frequency(bar(), "cpu") == 1
+                && Collections.frequency(bar(), "CPU") == 1, "仅已学小写升首位，未学大写保留一份");
         tap("候选切换");
-        pair(Keyboard.expandedWords, "CPU", "学习后展开仍只有两种写法");
+        check(Keyboard.expandedWords.get(0).equals("cpu") && Keyboard.expandedWords.indexOf("CPU") == bar().indexOf("CPU")
+                && Collections.frequency(Keyboard.expandedWords, "cpu") == 1
+                && Collections.frequency(Keyboard.expandedWords, "CPU") == 1, "学习后展开仍只有两种写法且顺序一致");
         check(new LearnedPage(data.entries(), "CPU", 0).rows.size() == 1 && data.count("cpu") == 3,
                 "学到的词仍按小写查找与计数");
         InputSettings.ENGLISH.save(settings, false);
@@ -104,15 +132,16 @@ final class EnglishChecks {
     }
 
     private static void ordering() throws Exception {
-        // Deliberately unrelated to the real word frequencies. No first-place or per-language quota.
+        // Deliberately unrelated to the real word frequencies. Exact matches and predictions have different priority.
         String rows = "hello\t3000000\nhell\t2000000\nhelp\t1\n";
         EnglishIndex index = new EnglishIndex(new ByteArrayInputStream(rows.getBytes(StandardCharsets.US_ASCII)));
         Composition c = EngineWorker.request;
         String[] result = index.merge(c, new String[]{"好", "我", "你"}, Collections.emptyList(), new PersonalWords.Matches()).groups;
-        check(Arrays.equals(result, new String[]{"hello", "hell", "我", "你", "好"}),
-                "高频英文可连续占据前两位，中英文按词频总量混排，排除异码");
+        check(result[0].equals("hell") && Arrays.asList(result).contains("hello")
+                && !Arrays.asList(result).contains("help"), "完整英文先于更高频补全，排除异码");
         result = index.merge(c, new String[]{"好", "的"}, Collections.emptyList(), new PersonalWords.Matches()).groups;
-        check(Arrays.equals(result, new String[]{"的", "hello", "hell", "好"}), "高频中文与英文按同一比较规则排序");
+        check(result[0].equals("的") && result[1].equals("hell")
+                && Arrays.asList(result).contains("hello"), "高频中文保留首选，英文整码排在高频补全前");
         check(c.totalWeight("的") > c.weight("的"), "同一词的多读音词频相加，原中文解码权重保留");
         EnglishIndex low = new EnglishIndex(new ByteArrayInputStream("hello\t1\n".getBytes(StandardCharsets.US_ASCII)));
         result = low.merge(c, new String[]{"的"}, Collections.singletonList("hello"), new PersonalWords.Matches()).groups;

@@ -39,30 +39,30 @@ public final class GuideActivity extends Activity {
             "启用与切换\n"
             + "在系统设置中打开「九宫格输入法」，再返回这里切换。\n\n"
             + "词频学习\n"
-            + "默认开启，只存本机。保存词、读音或按键串、聚合权重、活跃日和相邻两词的搭配，不保存输入流水。同次上屏的中文整段计一次，选段和预览不计。上屏 4 秒未回删或继续输入下一词才计次。\n"
+            + "默认开启，只存本机。保存词、读音或按键串、聚合权重、活跃日和相邻两词的搭配，不保存逐次输入流水；独立按键流水可在日志页关闭、清空或单独导出。同次上屏的中文整段计一次，选段和预览不计。上屏 4 秒未回删或继续输入下一词才计次。\n"
             + "分段造词 10 分钟内只计一次，草稿 14 天过期。快速删光、重敲同码改选才降权；手动选回可恢复。久不用的学习记录逐渐淡出。\n"
             + "整句学习最多 64 字、96 键。超过 64 字仍可上屏，整句不计次。全拼点选非首选词也能学习。把一串全拼分段选完还可自动造词。自动造词最多 6 字，至少点选一次，末段可用空格，标点带出的末段不算。\n"
             + "在拼音栏按「确认」成功输入 2–32 个小写英文字母就记一次，包括 nihao 和选字后的剩余字母。点选英文词不计次。\n"
             + "直输框和禁止学习的输入框不记录、不显示学习词。关闭后暂停记录和排序，保留已学词。删除后可重新学习。\n"
             + "在「学到了什么」按词或拼音查找，删除词也会删除相关搭配。可一键清空全部已学词。\n\n"
-            + "学习词靠前数量\n"
+            + "学习词靠前\n"
             + "中英文默认满 1 次生效，可在「词频学习」里改为 1–10 次，已学词也按新次数判断。\n"
-            + "中文按九键数字串匹配，分词不同也能命中。英文按完整键位匹配。搭配、造词和词频依次竞争前五中的最多三席，按有效权重排序，同次整词优先。\n"
-            + "置顶优先。除误选降权外，只有无原生整词时主动选过 5 次的造词能成为首选。\n"
-            + "英文词与中文单字和整词共用名额，默认 5，可填 0–50。填 0 暂停靠前和补入，继续计数。\n\n"
+            + "中文按九键数字串匹配，分词不同也能命中。英文按完整键位匹配。同一按键串下，单字、词、整句、造词、已生效的搭配和已学英文一起排序。\n"
+            + "置顶优先。短输入时，达标词全部排在未学候选前，按次数从高到低排列。次数相同先看有效权重，再看最近使用。误选降权的词会让位。连续输入 14–56 键全拼时，已学整句和词典精确首选优先。整句胜出后，学过的开头单字仍可在后面的候选中选择。\n"
+            + "关闭「学习词靠前」会暂停靠前和补入，继续计数。\n\n"
             + "我的词语\n"
-            + "输入完整拼音时优先显示，简拼请展开候选查看。只保存你主动添加的词。\n"
+            + "输入完整拼音时优先显示在未学候选中，简拼请展开候选查看。只保存你主动添加的词。\n"
             + "音节之间用空格隔开，如 liu a tan。纯汉字词每字一个音节。\n"
             + "拼音留空时，点保存可自动填入，核对或修改读音后再点保存。\n\n"
             + "本机隐私\n"
-            + "离线运行，仅震动权限。学习默认开启，可关闭，只存本机，不保存输入流水。日志默认不记内容，手动打开详细诊断才会记录普通文本框里的输入文字。";
+            + "离线运行，仅震动权限。学习默认开启，可关闭，只存本机，不保存逐次输入流水；独立按键流水默认开启，可关闭，仅普通文本框记录并滚动保留 7 天、最多 5 MB，直输和终端不记内容，不进备份，导出前会提示含输入内容。普通诊断日志不记输入内容；手动打开详细诊断后，普通文本框会记录按键串和候选文字。";
     private static final String CLIPBOARD_INFO =
             "在普通文本框里，键盘可见时复制的纯文本都会收录，包括标为敏感的内容。"
-            + "打开键盘或剪贴板面板时，会补收系统剪贴板当前的文字。\n"
+            + "网页、网址、邮箱和禁用个性化学习的文本框也可收录，密码、终端和直输框不收录。打开键盘或剪贴板面板时，会补收系统剪贴板当前的文字。清空历史后只收新复制的文字，不清除系统剪贴板。\n"
             + "每条最多 1 万字，最多保留 100 条，不过期。新复制、点用或编辑保存后移到最前，满了移除末条。\n"
             + "历史只存本机。点文字输入全文。长按条目可编辑或删除，删除需要再次确认。\n"
             + "长按条目点「智能提取」，可在本机识别取件码、验证码、链接、手机号和快递单号。点一项只输入该结果。未识别到内容时会提示。\n"
-            + "疑似验证码的条目在列表中隐藏预览。点「智能提取」才显示识别结果。原文仍保存在历史中，点条目仍输入全文，编辑时可见原文。\n"
+            + "验证码直接显示原文。请留意旁观者，点「智能提取」可单独输入验证码。\n"
             + "在面板里编辑，保存只改原条目，取消放弃改动。要清空历史，请在工具菜单点「清除剪贴板历史」并确认。";
     static final String OVERVIEW =
             "打字更快\n"
@@ -74,7 +74,8 @@ public final class GuideActivity extends Activity {
             + "拼音选词上屏后，横滑候选栏可选常用标点和 8 个 emoji，点 × 收起。继续打字时自动收起，直输框不显示。可在「输入设置」关闭默认开启的「标点和 emoji 联想」。\n"
             + "还有拼音时，按回车键「确认」输入栏里剩下的字母，保留大小写，自动去掉分隔符。已选的汉字保留。松开再按才换行、发送或搜索。\n"
             + "按 86536，在左列依次点 t、o、ken，按「确认」输入 token。按 94374486536，先选 zhe、shi，点「这是」，再同样操作就能输入这是token。\n"
-            + "「输入设置」里的「九键英文候选」默认开启。按 4355 可补全 hello。中英文按词频一起排，空格输入首选。关闭后不再显示词库英文和已学英文。\n"
+            + "「全拼长句补充候选」和「拼装候选智能排序」默认开启。连续输入较长的全拼时，展开栏里的整句也能排到首位，顶部拼音跟随首选。关闭智能排序后，整句仍可补在第三位。\n"
+            + "「输入设置」里的「九键英文候选」默认开启。按 277 可选 app，按 4355 可补全 hello。优先显示已打全的词，长词接近打完才补全。空格输入首选。关闭后不再显示词库英文和已学英文。\n"
             + "开启词频学习后，默认设置下，用「确认」输入 token 满 1 次，再按 86536 可点选 token。\n"
             + "左列可逐个选小写或大写字母。如果点小写字母只改了第一个声母，长按该字母锁定，再选下一位。\n"
             + "左列小写和大写字母之间显示当前键的数字。点数字锁定这一位，按「确认」原样输入，也可继续打拼音，选词时一起输入。\n"
@@ -82,7 +83,7 @@ public final class GuideActivity extends Activity {
             + "无关联字时，「删错恢复拼音」默认开启。选词后在同一输入框原位置立即按退格恢复拼音，关掉则直接删字。\n"
             + "移动光标、改变选区或无法确认位置 → 无关联字时只做普通退格。\n"
             + "开启词频学习后，一串全拼分段选完也能学整词。至少点选一段，最后可按空格。\n"
-            + "单字和整词达到生效次数后，按相同数字串可靠前。例如打 94 显示 yi 时，学过的「字」也可靠前。可在「词频学习」调整生效次数和靠前数量。\n"
+            + "单字和整词达到生效次数后，按相同数字串可靠前。例如打 94 显示 yi 时，学过的「字」也可靠前。可在「词频学习」调整生效次数或关闭靠前。\n"
             + "点顶栏的剪贴板、常用语或选择 → 连续操作，再点同一图标回键盘。\n"
             + "长按顶栏图标打开工具库。点加号添加，点减号移除，长按左右拖动排序，点勾返回。可在「输入设置」里隐藏入口或调整全部图标顺序。\n"
             + "在常用语面板点「新增常用语」，长按条目可编辑、上移、下移或删除。可连续移动，删除需要再次确认。正文可换行，缩写选填。编辑时可从剪贴板或常用语连续插入，取消或收起键盘会放弃草稿。\n"
@@ -117,7 +118,7 @@ public final class GuideActivity extends Activity {
             + "普通文本框从符号页成功输入 → 收录到「最近使用」。\n"
             + "直输框不显示旧项 → 输入符号也不记录。\n\n"
             + "展开找词\n"
-            + "点候选栏右侧箭头，长句一行一条，短词排在一起，单字每行五个。\n"
+            + "点候选栏右侧箭头展开。单字、词和长句按宽度自动换行，常用语单独成行。\n"
             + "上下滑动可找更多候选。点左侧音节可缩小范围，右下角可退格。\n\n"
             + "改候选\n"
             + "长按候选词会打开菜单 → 点「置顶」「取消置顶」或「隐藏此词」。\n"
@@ -137,11 +138,11 @@ public final class GuideActivity extends Activity {
             "全部本地保存\n"
             + "输入法没有网络权限，不会主动上传数据。导出备份或分享日志时，文件去哪里由你选择。\n\n"
             + "学习数据\n"
-            + "开启词频学习后，输入法在本机私有目录保存学过的词或整句、读音或按键串、次数、排序权重和活跃日期。还会记下分段学到的新词、相邻两词的搭配和误选后降低的排名。学习记录不含应用名，也不保存逐次输入流水。\n\n"
+            + "开启词频学习后，输入法在本机私有目录保存学过的词或整句、读音或按键串、次数、排序权重和活跃日期。还会记下分段学到的新词、相邻两词的搭配和误选后降低的排名。学习记录不含应用名，也不保存逐次输入流水；独立按键流水单独管理。\n\n"
             + "日志与诊断\n"
             + "普通日志记按键和候选计算耗时、切页、退格、长按、删除手势、问题标记和崩溃位置，不记按键串、候选文字或上屏内容。两档日志都包含设备厂商和型号、Android 版本、输入法版本和部分设置。\n"
-            + "手动打开详细诊断后，普通文本框还会记录按键串、前 20 个候选、选中项和选后删除情况。密码、直输、网页和禁止个性化学习的输入框只记耗时。详细诊断最长开启 24 小时，生成导出文件后自动关闭。关闭不会删除已有日志。\n"
-            + "日志留在本机，最多保留 7 天，合计不超过 5 MiB。详细日志可能含有输入的文字，请谨慎分享。\n\n"
+            + "手动打开详细诊断后，普通文本框还会记录按键串、候选数量和前 20 项候选文字、选中名次及选后删除情况。密码、直输、网页和禁止个性化学习的输入框只记耗时。详细诊断最长开启 24 小时，生成导出文件后自动关闭。关闭不会删除已有日志。\n"
+            + "日志留在本机，最多保留 7 天，合计不超过 5 MiB。旧版详细日志可能含有输入的文字，请谨慎分享。\n\n"
             + "剪贴板和常用语\n"
             + "两者分别保存在本机应用的私有存储中。剪贴板历史最多 100 条，每条最多 1 万字，不自动过期。常用语最多 100 条，每条最多 500 个字符，可另存 2 到 8 个字母的缩写。\n\n"
             + "备份\n"
@@ -150,7 +151,7 @@ public final class GuideActivity extends Activity {
             + "在「词频学习」点「清空全部已学词」。只想忘记一个词，可长按候选点「忘记学习」。常用语和我的词语可在各自页面逐条删除。\n"
             + "在键盘工具菜单里点「清除剪贴板历史」或「清除最近符号」。\n"
             + "在「日志与诊断」点「导出日志」生成临时文件，选择分享给谁。点「清空日志」会删除本机日志和临时分享文件。已另存或发给别人的副本不受影响。";
-    private static final String VERSION = "版本 0.1.74  ·  75";
+    private static final String VERSION = "版本 0.1.89  ·  90";
     private enum Screen {
         HOME(""), SETUP("启用与切换"), INPUT("输入设置"), LOGS("日志与诊断"), DATA("数据说明"), LEARNING("词频学习"), PHRASES("常用语"),
         WORDS("我的词语"), HIDDEN("已隐藏的词"), PINS("置顶的词"), LEXICON("分类词库"),
@@ -404,6 +405,11 @@ public final class GuideActivity extends Activity {
     }
 
     private void toggle(String label, InputSettings.Flag flag) {
+        toggle(label, flag, () -> flag.read(settings), checked -> flag.save(settings, checked));
+    }
+
+    private void toggle(String label, InputSettings.Setting setting, java.util.function.BooleanSupplier read,
+                        java.util.function.Consumer<Boolean> save) {
         Switch control = new Switch(this);
         control.setText(label);
         control.setTextSize(HEADING_SP);
@@ -412,10 +418,10 @@ public final class GuideActivity extends Activity {
         control.setTextColor(s.ink());
         control.setMinHeight(s.dp(56));
         control.setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(10));
-        Runnable refresh = settingRow(flag, control, () -> control.setChecked(flag.read(settings)));
+        Runnable refresh = settingRow(setting, control, () -> control.setChecked(read.getAsBoolean()));
         control.setOnCheckedChangeListener((button, checked) -> {
-            if (checked == flag.read(settings)) return;
-            flag.save(settings, checked);
+            if (checked == read.getAsBoolean()) return;
+            save.accept(checked);
             refresh.run();
         });
     }
@@ -831,6 +837,11 @@ public final class GuideActivity extends Activity {
         add(toolbar, 10);
         toggle("句首自动大写", InputSettings.UPPER);
         toggle("九键英文候选", InputSettings.ENGLISH);
+        toggle("全拼长句补充候选", InputSettings.BEAM);
+        toggle("拼装候选智能排序", InputSettings.NEURAL);
+        add(left(Calibration.report(settings), SECONDARY_SP, s.muted()), 6);
+        if (Calibration.qualified(settings)) toggle("使用已验证的曝光校准", InputSettings.CALIBRATED);
+        confirm("重置校准并恢复原排序", () -> Calibration.reset(settings));
         toggle("删错恢复拼音", InputSettings.RESTORE_PINYIN);
         toggle("删除键上下滑", InputSettings.DELETE_SWIPE);
         toggle("算式自动计算", InputSettings.AUTO_CALCULATE);
@@ -862,10 +873,38 @@ public final class GuideActivity extends Activity {
     private void logSettings() {
         BackupApplication app = (BackupApplication) getApplication();
         DiagnosticLog log = app.logs;
+        InputTrace trace = app.inputTrace;
         group("日志与诊断");
-        add(left("平时只记按键延迟、候选计算耗时、切页、退格、长按、删除手势、崩溃、版本和部分设置。默认不保存按键串、候选文字或上屏内容。只存本机，最多 7 天、5 MB，不随备份导出。", BODY_SP, s.ink()), 8);
+        add(left(RankingStats.report(settings), BODY_SP, s.ink()), 8);
+        add(left("组合记忆开启时比较新旧首选。按实际选词对账，选后删除单列。只保存次数，导入后重新统计。", SECONDARY_SP, s.muted()), 6);
+        add(left("诊断日志平时只记按键延迟、候选计算耗时、切页、退格、长按、删除手势、崩溃、版本和部分设置；不保存按键串、候选文字或上屏内容。只存本机，最多 7 天、5 MB，不随备份导出。", BODY_SP, s.ink()), 8);
         add(left("遇到问题时点键盘菜单里的「标记问题」。长按顶栏图标可把它加到顶栏。", BODY_SP, s.ink()), 8);
-        add(left("详细诊断会记录普通文本框里的按键串、前 20 个候选、选中项和选后删除情况。密码、直输、网页和禁止个性化学习的输入框只记耗时。最长 24 小时，导出文件生成后自动关闭。关闭后已有记录会保留，可单独清空。", BODY_SP, s.ink()), 8);
+        add(left("手动打开详细诊断后，普通文本框会记录按键串、候选数量和前 20 项候选文字、选中名次及选后删除情况。密码、直输、网页和禁止个性化学习的输入框只记耗时。最长 24 小时，导出文件生成后自动关闭。关闭后已有记录会保留，可单独清空。", BODY_SP, s.ink()), 8);
+        add(left("按键流水与详细诊断分开管理，默认开启，仅普通文本框记录按键顺序、前 5 项候选、实际可见候选及位次、翻页、选择方式或上屏、删除和每键耗时；不记应用名。直输框、终端、密码、网页及禁止个性化学习的输入框不记录内容。手动标记附带界面尺寸、输入框类别与剪贴板收集结果码，终端等受限框也只在标记时附加这些数值。流水仅存本机，滚动保留 7 天，最多 5 MB，不进备份。", BODY_SP, s.ink()), 8);
+        Switch traceSwitch = new Switch(this);
+        traceSwitch.setText("开启本地按键流水（最多 7 天、5 MB）");
+        traceSwitch.setTextSize(HEADING_SP);
+        traceSwitch.setTextColor(s.ink());
+        traceSwitch.setIncludeFontPadding(true);
+        traceSwitch.setMinHeight(s.dp(56));
+        traceSwitch.setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(10));
+        traceSwitch.setChecked(trace.enabled());
+        traceSwitch.setEnabled(!logBusy);
+        traceSwitch.setOnCheckedChangeListener((button, checked) -> trace.setEnabled(checked));
+        add(traceSwitch, 5);
+        TextView traceExport = button("导出完整按键流水", s.keySurface(), s.accent());
+        TextView traceMarked = button("导出最近标记前后 5 分钟", s.keySurface(), s.accent());
+        TextView traceClear = button("清空按键流水", s.keySurface(), s.danger());
+        traceExport.setEnabled(!logBusy);
+        traceMarked.setEnabled(!logBusy);
+        traceClear.setEnabled(!logBusy);
+        traceExport.setOnClickListener(view -> requestInputTraceExport(app, false));
+        traceMarked.setOnClickListener(view -> requestInputTraceExport(app, true));
+        traceClear.setOnClickListener(view -> show(dialog("清空本机按键流水？此操作不能撤销。")
+                .setNegativeButton("取消", null).setPositiveButton("清空", (d, which) -> clearInputTrace(app))));
+        add(traceExport, 8);
+        add(traceMarked, 8);
+        add(traceClear, 8);
         Switch detail = new Switch(this);
         detail.setText("打开详细诊断（最长 24 小时）");
         detail.setTextSize(HEADING_SP);
@@ -916,11 +955,54 @@ public final class GuideActivity extends Activity {
                     Toast.makeText(this, "日志暂时无法导出", Toast.LENGTH_SHORT).show();
                 } else if (result == LogStore.Export.DETAILED) {
                     pendingLogShare = discard;
-                    show(dialog("这份日志含有输入文字，包括之前的详细诊断记录。请只分享给信任的人。")
+                    show(dialog("这份日志包含详细诊断记录，旧版记录可能含有输入文字。请只分享给信任的人。")
                             .setNegativeButton("取消", (d, which) -> discard.run())
                             .setOnCancelListener(d -> discard.run())
                             .setPositiveButton("继续分享", (d, which) -> shareLogs(file, discard)));
                 } else shareLogs(file, discard);
+            });
+        });
+    }
+
+    private void requestInputTraceExport(BackupApplication app, boolean marked) {
+        if (logBusy) return;
+        show(dialog("按键流水包含输入按键、候选文字和上屏内容。导出前请确认只分享给信任的人。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("继续导出", (d, which) -> exportInputTrace(app, marked)));
+    }
+
+    private void exportInputTrace(BackupApplication app, boolean marked) {
+        if (logBusy) return;
+        logBusy = true;
+        render();
+        app.worker.execute(() -> {
+            boolean cleaned = LogFileProvider.clean(app);
+            File folder = new File(LogFileProvider.directory(app), "share-" + java.util.UUID.randomUUID());
+            File file = new File(folder, String.format(java.util.Locale.US,
+                    "jiugong-input-trace-%tY%<tm%<td-%<tH%<tM%<tS.txt", new java.util.Date()));
+            LogStore.Export result = marked ? app.inputTrace.exportMarked(file, true) : app.inputTrace.export(file, true);
+            Runnable discard = () -> app.worker.execute(() -> { file.delete(); folder.delete(); });
+            runOnUiThread(() -> {
+                if (!logDone()) { discard.run(); return; }
+                if (!cleaned || result == LogStore.Export.FAILED) {
+                    discard.run();
+                    Toast.makeText(this, marked ? "没有可导出的标记片段" : "按键流水暂时无法导出", Toast.LENGTH_SHORT).show();
+                } else {
+                    pendingLogShare = discard;
+                    shareLogs(file, discard);
+                }
+            });
+        });
+    }
+
+    private void clearInputTrace(BackupApplication app) {
+        if (logBusy) return;
+        logBusy = true;
+        render();
+        app.worker.execute(() -> {
+            boolean success = app.inputTrace.clear() && LogFileProvider.clean(app);
+            runOnUiThread(() -> {
+                if (logDone()) Toast.makeText(this, success ? "已清空按键流水" : "未能清空按键流水", Toast.LENGTH_SHORT).show();
             });
         });
     }
@@ -1149,8 +1231,19 @@ public final class GuideActivity extends Activity {
         LearningPanel() {
             toggle("自动学习总开关", InputSettings.LEARNING);
             add(left("关闭后不记录、不应用，仍可删除已学内容。", SECONDARY_SP, s.muted()), 6);
-            sizeMenu("学习词靠前数量", InputSettings.PROMOTIONS, "填 0 时只计数。");
+            // Existing settings and backups use 0 for count-only and 1–50 for enabled.
+            toggle("学习词靠前", InputSettings.PROMOTIONS, () -> InputSettings.limit(settings) > 0, checked -> {
+                InputSettings.saveLimit(settings, checked ? String.valueOf(InputSettings.PROMOTIONS.fallback) : "0");
+            });
             sizeMenu("满几次生效", InputSettings.THRESHOLD, null);
+            sizeMenu("晋升到个人词表", InputSettings.PROMOTE_WORD,
+                    "默认学满 2 次晋升，范围 1–5 次。只影响后续学习，已晋升的词保留。");
+            add(left("2–8 字的新词可自动保存在「我的词语」。首选排序仍由学习次数决定，晋升不重复加权。", SECONDARY_SP, s.muted()), 6);
+            toggle("上屏组合记忆", InputSettings.MEMORY);
+            add(left("连续上屏的词组可用全拼或简拼找回。关闭后停止记录和推荐，保留已有组合。词频优先看最近 90 天，过期后保留历史次数。", SECONDARY_SP, s.muted()), 6);
+            confirm("清空组合记录", data::clearMemory);
+            add(left("只在本机学习上屏后立即回删的首选和同音改选。纠错证据随时间衰减，默认随个人词库备份。", SECONDARY_SP, s.muted()), 6);
+            confirm("清空删改与纠错对", data::clearFeedback);
             group("学到了什么");
             add(search, 12);
             rows = section();
@@ -1426,7 +1519,9 @@ public final class GuideActivity extends Activity {
 
     private void renderWords() {
         List<PersonalWords.Entry> entries = personal.words();
-        heading(wordRows, "我的词语  " + entries.size(), true);
+        WordFrequency data = WordFrequency.get(getNoBackupFilesDir());
+        java.util.Map<String,String> learned = data.promoted();
+        heading(wordRows, "我的词语  " + (entries.size()+learned.size()), true);
         note(wordRows, "全拼时优先显示。");
         for (int i = 0; i < entries.size(); i++) {
             int index = i;
@@ -1440,6 +1535,17 @@ public final class GuideActivity extends Activity {
                 Runnable undo = personal.delete(index);
                 renderWords();
                 offerUndo(wordRows, position, "已删除", undo, this::renderWords);
+            });
+        }
+        if (!learned.isEmpty()) {
+            heading(wordRows, "自动晋升  " + learned.size(), false);
+            note(wordRows, "保留读音，不额外加权。删除只移出词表，忘记学习会一并移出。");
+            learned.forEach((word, reading) -> {
+                LinearLayout row = wordRow(wordRows, new PersonalWords.Entry(word,reading));
+                action(row, "删除", s.muted(), view -> {
+                    data.removePromoted(word);
+                    renderWords();
+                });
             });
         }
     }

@@ -11,6 +11,9 @@ final class DeleteEdits {
     private int original, pendingFrom, pendingTo, pendingRangeStart = -1;
     private int pendingProbeEnd = -1;
     private int restorePosition, pendingRestores;
+    private int inserted, insertEnd = -1;
+    private int restoredFrom = -1;
+    private boolean awaitingRestoredInsert;
     private boolean holding, pendingWhole;
 
     void clear() {
@@ -19,12 +22,95 @@ final class DeleteEdits {
         before = after = null;
         pendingFrom = pendingTo = 0;
         pendingRestores = 0;
+        inserted = 0;
+        insertEnd = -1;
+        restoredFrom = -1;
+        awaitingRestoredInsert = false;
         pendingRangeStart = pendingProbeEnd = -1;
         holding = pendingWhole = false;
     }
 
     void connected(InputConnection editor) {
         if (owner != null && owner != editor) clear();
+    }
+
+    void composing() {
+        // Entering pinyin invalidates undo, but doesn't move the editor cursor.
+        if (before != null || history.peek() != null) clear();
+    }
+
+    // Track only the length of consecutive unacknowledged inserts. Plain keys
+    // don't read the cursor, so anchor them at the next verified edit.
+    void committed(InputConnection editor, int length, int end) {
+        int previous = editor == owner && (insertEnd < 0 || end < 0 || insertEnd == end - length)
+                ? inserted : 0;
+        int restore = editor == owner && inserted == 0 && insertEnd == end - length ? restoredFrom : -1;
+        boolean awaiting = awaitingRestoredInsert;
+        clear();
+        owner = editor;
+        inserted = Math.min(DeleteHistory.LIMIT, previous + length);
+        insertEnd = end;
+        restoredFrom = restore;
+        awaitingRestoredInsert = restore >= 0 && awaiting;
+    }
+
+    // Restoring pinyin deletes a whole commit in one verified edit. A direct
+    // re-pick can land at the same base before the editor reports that edit.
+    void restored(InputConnection editor, int from, int base) {
+        boolean awaiting = editor == owner && inserted > 0 && insertEnd == from;
+        clear();
+        owner = editor;
+        restoredFrom = from;
+        awaitingRestoredInsert = awaiting;
+        insertEnd = base;
+    }
+
+    boolean lateRestore(InputConnection editor, int oldStart, int oldEnd, int start, int end,
+                        String word, int position) {
+        if (restoredFrom < 0) return false;
+        int base = insertEnd - inserted;
+        int from = restoredFrom;
+        boolean first = awaitingRestoredInsert && oldStart == base;
+        boolean original = first && start == from;
+        boolean removed = (first || oldStart == from) && start == base;
+        restoredFrom = -1;
+        awaitingRestoredInsert = false;
+        if (oldStart != oldEnd || start != end || !(original || removed) || editor != owner) return false;
+        if (inserted == 0) {
+            if (!original || cursor(editor) != base) return false;
+        } else {
+            if (word == null || position != insertEnd || word.length() != inserted || cursor(editor) != position)
+                return false;
+            try {
+                CharSequence prefix = editor.getTextBeforeCursor(word.length(), 0);
+                if (prefix == null || !word.contentEquals(prefix)) return false;
+            } catch (UnsupportedOperationException ignored) {
+                return false;
+            }
+        }
+        if (original) restoredFrom = from;
+        return true;
+    }
+
+    boolean lateInsert(InputConnection editor, int oldStart, int oldEnd, int start, int end) {
+        if (inserted == 0) return false;
+        // The first acknowledgement can arrive after several plain keys, but
+        // before backspace. Keep the length of just the unreported suffix.
+        if (insertEnd < 0 && editor == owner && oldStart >= 0 && oldStart == oldEnd
+                && start == end && start > oldStart && start - oldStart < inserted) {
+            inserted -= start - oldStart;
+            return false;
+        }
+        int from = insertEnd - inserted;
+        inserted = 0;
+        if (editor == null || editor != owner || from < 0 || oldStart != from || oldEnd != from
+                || start != end || start <= from || start > insertEnd) return false;
+        DeleteHistory.Step step = history.peek();
+        if (step == null && start == insertEnd) return false;
+        int actual = step == null ? insertEnd : step.whole ? 0 : step.position;
+        if (cursor(editor) != actual) return false;
+        inserted = insertEnd - start;
+        return true;
     }
 
     private void checkPosition(int position) {
@@ -158,6 +244,7 @@ final class DeleteEdits {
             }
             // 首步可能已被 20 步上限淘汰，单独保留这批退格的起点直到收到最终通知。
             if (history.peek() == null || pendingFrom < original) pendingFrom = original;
+            if (insertEnd < 0) insertEnd = original;
             pendingTo = position;
             pendingWhole = false;
             history.push(position, before.substring(before.length() - count), null);
@@ -221,6 +308,7 @@ final class DeleteEdits {
             restore = -1;
             owner = editor;
             pendingFrom = Math.max(pendingFrom, position);
+            if (insertEnd < 0) insertEnd = position;
             pendingTo = position;
             pendingWhole = position > 0;
             history.push(position, text, saved, true);

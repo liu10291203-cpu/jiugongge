@@ -28,11 +28,13 @@ import static app.jiugong.ime.JiugongService.Mode;
 final class Keyboard {
     interface Listener {
         void key(String action);
+        default void exposed(boolean expanded, boolean page, int[] ranks, String[] words) {}
         default boolean canForget(String word) { return false; }
     }
     final LinearLayout view;
     private final Style s;
     private final Listener listener;
+    private int barGeneration;
     private final KeyFeedback feedback;
     private final SharedPreferences settings;
     private String toolsTitle;
@@ -45,11 +47,19 @@ final class Keyboard {
     private ScrollView expandedScroll, textScroll;
     private final StripMetrics.Position expandedPosition = new StripMetrics.Position();
     private ReadingStrip reading, candidates, abbreviationStrip;
-    private String[] lastCandidates = {};
     private String barInput;
     private PopupMenu candidateMenu, textMenu;
     private PopupWindow phraseMenu;
-    private boolean barLoading;
+    private boolean barLoading, toolsVisible;
+    private int candidateState;
+
+    // Numeric schema v1. Never inspect editor text, labels or application names.
+    long[] uiState(int category, int result) {
+        boolean shown = toolbar.isShown() && toolbar.getHeight() > 0;
+        return new long[]{1, category, shown && toolsVisible ? 1 : 0, shown ? toolbar.getHeight() : 0,
+                height, height, height, height, view.getHeight(), candidateState,
+                candidates != null && candidates.isShown() ? candidates.getHeight() : 0, result};
+    }
     private boolean touching;
     private boolean singleTouch, barLiteral;
     private float fingerX, fingerY;
@@ -230,7 +240,6 @@ final class Keyboard {
         toolsTitle = null;
         composing = false;
         barInput = null;
-        lastCandidates = new String[0];
         readingText = "";
         reading = candidates = abbreviationStrip = null;
         showPanel(false);
@@ -1876,6 +1885,8 @@ final class Keyboard {
 
     private void idleTools(String title, boolean allowed, String active) {
         toolsTitle = allowed ? title : null;
+        activeIcon = null;
+        if (!allowed) return;
         ToolbarEditor.Order top = new ToolbarEditor.Order(s, settings, null);
         toolbar.addView(top, MATCH_PARENT, s.dp(KeyboardGrid.toolbarDp(wide, candidateHeightDp)));
         top.setBackgroundColor(s.panel());
@@ -1886,22 +1897,15 @@ final class Keyboard {
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         status.setPadding(s.dp(9), 0, 0, 0);
-        activeIcon = null;
-        if (allowed) {
-            top.onHold = name -> listener.key("调序/" + name);
-            List<String> names = new InputSettings.Tools(settings).visible();
-            for (int i = 0; i < names.size(); i++) {
-                // Keep the original flexible status space immediately after the first shortcut.
-                if (i == 1) top.addView(status, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
-                tool(top, names.get(i), true);
-            }
-            if (active != null) activeIcon = top.findViewWithTag(active);
-            if (activeIcon != null) tintTool(activeIcon, true);
-            if (editorGrid != null) editTools(top);
-        } else {
-            top.addView(status, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
-            tool(top, "收起", false);
+        top.onHold = name -> listener.key("调序/" + name);
+        List<String> names = new InputSettings.Tools(settings).visible();
+        for (int i = 0; i < names.size(); i++) {
+            if (i == 1) top.addView(status, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
+            tool(top, names.get(i), true);
         }
+        if (active != null) activeIcon = top.findViewWithTag(active);
+        if (activeIcon != null) tintTool(activeIcon, true);
+        if (editorGrid != null) editTools(top);
     }
 
     private final class ToolIcon extends ImageView {
@@ -2012,20 +2016,14 @@ final class Keyboard {
             return;
         }
         pendingBar = null;
+        int generation = ++barGeneration;
         if (!same && candidateMenu != null) candidateMenu.dismiss();
         barLoading = loading;
         barInput = c.empty() ? null : c.input();
         barLiteral = c.isLiteral();
         composing = !c.idle();
-        // A lookup clears the real candidates first. Keep showing the previous
-        // set until the new one lands, so the bar does not flash a status line
-        // on every key. Taps on the retained set are ignored by the service,
-        // whose own candidate list is already empty.
-        String[] visibleWords = words;
-        if (c.empty() || barLiteral) lastCandidates = new String[0];
-        else if (words.length > 0) lastCandidates = words;
-        else if (loading) visibleWords = lastCandidates;
-        else lastCandidates = new String[0];
+        // This revision owns both the preview and its candidates.
+        String[] visibleWords = loading ? Associations.EMPTY : words;
         boolean wasExpanded = candidateBox.expanded();
         candidateBox.update(!c.empty() && !barLiteral, words.length + abbreviations.size() + (more == null ? 0 : more.extraEnds.size()));
         boolean expanded = candidateBox.expanded();
@@ -2047,6 +2045,8 @@ final class Keyboard {
         boolean idle = c.idle() && suggestions.length == 0 && quickSymbols.isEmpty() && calculation == null;
         int extra = idle || expanded ? 0 : toolbarHeight - collapsedHeight;
         toolbar.setPadding(0, extra / 2, 0, extra - extra / 2);
+        toolsVisible = idle && toolsAllowed;
+        candidateState = expanded ? 3 : loading ? 1 : !c.empty() ? 2 : idle ? 0 : 4;
         toolsTitle = null;
         if (c.empty()) {
             readingText = "";
@@ -2108,6 +2108,8 @@ final class Keyboard {
         }
         String display = c.display(words, more, loading, pins);
         readingText = display;
+        String pronunciation = c.preview(words, more, display,
+                ranking == null || words.length == 0 ? null : ranking.learnedKey(words[0]));
         reading.refill(reuse);
         LinearLayout segments = reading.items;
         segments.setPadding(s.dp(9), 0, s.dp(4), 0);
@@ -2116,6 +2118,16 @@ final class Keyboard {
             selected.setGravity(Gravity.CENTER_VERTICAL);
             selected.setPadding(0, 0, s.dp(8), 0);
             segments.addView(selected, WRAP_CONTENT, MATCH_PARENT);
+        }
+        // Corrected readings may not have the same number of syllables as the
+        // actual input. In that case show the reading alongside the editable keys.
+        boolean aligned = pronunciation.split("'").length == display.split("'").length;
+        if (aligned) display = pronunciation;
+        else {
+            TextView corrected = s.text(pronunciation, 13, s.ink());
+            corrected.setGravity(Gravity.CENTER);
+            corrected.setPadding(0, 0, s.dp(8), 0);
+            segments.addView(corrected, WRAP_CONTENT, MATCH_PARENT);
         }
         String[] parts = display.split("'");
         for (int i = 0; i < parts.length; i++) {
@@ -2146,10 +2158,9 @@ final class Keyboard {
             int line = s.dp(CandidateBox.EXPANDED_ROW_DP);
             expandedItems = CandidatePanel.project(c, visibleWords, more, pins);
             for (LocalTexts.Phrases.Entry entry : abbreviations)
-                flow.add(abbreviation(entry, true, chooseAbbreviation), true, CandidateBox.Kind.PHRASE);
+                flow.add(abbreviation(entry, true, chooseAbbreviation), CandidateBox.Kind.PHRASE);
             if (abbreviations.isEmpty() && expandedItems.isEmpty() && !status.isEmpty())
-                flow.add(fitRow(s.text(status, 15, s.muted()), line), true, CandidateBox.Kind.FLOW);
-            CandidatePanel.Item previous = null;
+                flow.add(fitRow(s.text(status, 15, s.muted()), line), CandidateBox.Kind.FLOW);
             boolean highlighted = false;
             for (CandidatePanel.Item item : expandedItems) {
                 String word = item.word;
@@ -2161,13 +2172,12 @@ final class Keyboard {
                 v.setMinWidth(s.dp(CandidateBox.MIN_WORD_DP));
                 v.setBackground(s.key(0, 9));
                 CandidateBox.Kind kind = CandidateBox.kind(word);
-                int pad = s.dp(kind == CandidateBox.Kind.SINGLE ? 2 : 12);
+                int pad = s.dp(CandidateBox.paddingDp(kind));
                 v.setPadding(pad, 0, pad, 0);
                 v.setOnClickListener(button -> listener.key(item.action()));
                 bindPin(v, word, pins, more);
                 guardBounds(v);
-                flow.add(v, item.startsGroup(previous), kind);
-                previous = item;
+                flow.add(v, kind);
             }
         } else {
             candidates.refill(reuse);
@@ -2189,6 +2199,39 @@ final class Keyboard {
                 guardBounds(v);
             }
         }
+        if (!loading && !barLiteral && (expanded ? !expandedItems.isEmpty() : visibleWords.length > 0))
+            trackExposure(generation, expanded, visibleWords, abbreviations.size());
+    }
+
+    // Query real clipped child rectangles after layout. A posted callback may
+    // still belong to the preceding input or panel when it reaches the UI.
+    private void trackExposure(int generation, boolean panel, String[] folded, int skip) {
+        View viewport = panel ? expandedScroll : candidates;
+        ViewGroup cells = panel ? flow : candidates.items;
+        List<CandidatePanel.Item> items = expandedItems;
+        Runnable sample = new Runnable() {
+            private int[] previous;
+            @Override public void run() {
+                if (generation != barGeneration || !viewport.isShown() || !composing || barLoading) return;
+                List<String> visible = new ArrayList<>();
+                int[] positions = new int[panel ? items.size() : folded.length];
+                android.graphics.Rect cell = new android.graphics.Rect(), cover = new android.graphics.Rect();
+                boolean overlay = panel && expandedDelete != null && expandedDelete.getGlobalVisibleRect(cover);
+                for (int i=0; i<positions.length; i++) {
+                    View child = cells.getChildAt(i+(panel ? skip : 0));
+                    if (child == null || !child.isShown() || !child.getGlobalVisibleRect(cell)
+                            || cell.isEmpty() || overlay && cover.contains(cell)) continue;
+                    positions[visible.size()] = i+1;
+                    visible.add(panel ? items.get(i).word : folded[i]);
+                }
+                int[] ranks = Arrays.copyOf(positions,visible.size());
+                if (ranks.length == 0 || Arrays.equals(previous,ranks)) return;
+                listener.exposed(panel, panel || previous != null, ranks,visible.toArray(new String[0]));
+                previous = ranks;
+            }
+        };
+        viewport.setOnScrollChangeListener((v,x,y,oldX,oldY) -> viewport.postOnAnimation(sample));
+        viewport.post(sample);
     }
 
     private TextView fitRow(TextView label, int room) {

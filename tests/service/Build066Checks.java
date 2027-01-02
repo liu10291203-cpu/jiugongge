@@ -54,14 +54,24 @@ final class Build066Checks {
         check(Keyboard.layoutCount == before + 1, "相同配置重复回调不重复绘制");
         android.content.SharedPreferences settings = ime.getSharedPreferences("settings", 0);
         InputSettings.CANDIDATE_SIZE.save(settings, 27);
+        check(Keyboard.rowHeight == 45 && Keyboard.compact && Keyboard.candidateSize == 27
+                && Keyboard.layoutCount == before + 2 && ime.installedViews == 2,
+                "横屏改候选字号当场重排一次，保留紧凑键面");
         config.orientation = Configuration.ORIENTATION_PORTRAIT;
         ime.onConfigurationChanged(config);
         check(Keyboard.rowHeight == 58 && !Keyboard.compact && Keyboard.candidateSize == 27
-                && Keyboard.layoutCount == before + 2 && ime.installedViews == 2,
-                "转回竖屏恢复行高和键面字号，并重读候选字号");
+                && Keyboard.layoutCount == before + 3 && ime.installedViews == 2,
+                "转回竖屏只再重排一次，恢复行高和键面字号并保留新候选字号");
         check("64".equals(Keyboard.raw) && Keyboard.box.expanded() && Keyboard.expandedWords.contains("你"),
                 "横竖屏往返保留输入组合和展开候选");
+        // While the view is inactive the settings listener skips drawing. Exercise the configuration read separately.
+        ime.onFinishInputView(false);
+        int inactive = Keyboard.layoutCount;
         InputSettings.CANDIDATE_SIZE.reset(settings);
+        check(Keyboard.candidateSize == 27 && Keyboard.layoutCount == inactive, "键盘未激活时恢复字号不触发重排");
+        ime.onConfigurationChanged(config);
+        check(Keyboard.candidateSize == 22 && Keyboard.layoutCount == inactive + 1 && ime.installedViews == 2,
+                "配置回调独立重读已恢复的候选字号，只重排一次");
         fresh();
     }
 

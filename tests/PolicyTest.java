@@ -124,16 +124,16 @@ public final class PolicyTest {
         System.out.println("PASS 等待与筛选保持展开，手动或清空收起");
         count++;
         CandidateBox.Flow flow = new CandidateBox.Flow(240);
-        flow.place(100, true);
-        flow.place(50, false);
-        if (flow.left != 100 || flow.row != 0) throw new AssertionError("variable item width");
-        flow.place(90, false);
+        flow.place(100, CandidateBox.Kind.FLOW);
+        flow.place(50, CandidateBox.Kind.SINGLE);
+        if (flow.left != 100 || flow.row != 0) throw new AssertionError("mixed row");
+        flow.place(90, CandidateBox.Kind.FLOW);
         if (flow.left != 150 || flow.row != 0) throw new AssertionError("exact fit");
-        flow.place(40, false);
+        flow.place(46, CandidateBox.Kind.SINGLE);
         if (flow.left != 0 || flow.row != 1) throw new AssertionError("line wrap");
-        flow.place(60, true);
-        if (flow.left != 0 || flow.row != 2) throw new AssertionError("group wrap");
-        System.out.println("PASS 长短词按实测宽度同行、溢出或换组另起一行");
+        flow.place(160, CandidateBox.Kind.FLOW);
+        if (flow.left != 46 || flow.row != 1) throw new AssertionError("wide neighbour");
+        System.out.println("PASS 不同类型可同行，恰好放满后才换行，半屏以上长词能与邻字共存");
         count++;
         for (int width : new int[]{240, 320, 393, 720}) {
             int viewport = (width - 48) / 2;
@@ -144,60 +144,58 @@ public final class PolicyTest {
                     throw new AssertionError("abbreviation viewport");
             }
             flow = new CandidateBox.Flow(width);
-            flow.place(1, true, CandidateBox.Kind.PHRASE);
+            flow.place(1, CandidateBox.Kind.PHRASE);
             if (flow.width != width || flow.left != 0) throw new AssertionError("short abbreviation");
-            flow.place(width * 30, true, CandidateBox.Kind.PHRASE);
+            flow.place(width * 30, CandidateBox.Kind.PHRASE);
             if (flow.width != width || flow.row != 1) throw new AssertionError("long abbreviation");
-            flow.place(60, true, CandidateBox.Kind.SINGLE);
+            flow.place(60, CandidateBox.Kind.SINGLE);
             if (flow.left != 0 || flow.row != 2) throw new AssertionError("first regular word");
         }
         System.out.println("PASS 缩写横滚限宽保留正常首选，展开短长条目均独占整行且普通候选另起");
         count++;
         if (CandidateBox.kind("𠀀") != CandidateBox.Kind.SINGLE
                 || CandidateBox.kind("𠀀我你") != CandidateBox.Kind.FLOW
-                || CandidateBox.kind("𠀀我你他") != CandidateBox.Kind.FULL
+                || CandidateBox.kind("𠀀我你他") != CandidateBox.Kind.FLOW
                 || CandidateBox.kind("ab中文") != CandidateBox.Kind.FLOW
-                || CandidateBox.kind("输入法候选长句") != CandidateBox.Kind.FULL)
+                || CandidateBox.kind("输入法候选长句") != CandidateBox.Kind.FLOW)
             throw new AssertionError("Han code points");
-        System.out.println("PASS 扩展汉字只计一次，四汉字整行，混合文本按汉字数判断");
+        System.out.println("PASS 扩展汉字只计一次，四字词和混合文本均按实宽排");
         count++;
         for (int width : new int[]{233, 300, 691, 1081}) {
             flow = new CandidateBox.Flow(width);
-            flow.place(67, true, CandidateBox.Kind.FLOW);
-            flow.place(71, false, CandidateBox.Kind.FLOW);
-            if (flow.row != 0 || flow.left != 67 || flow.alternate) throw new AssertionError("flow");
-            flow.place(30, false, CandidateBox.Kind.FULL);
-            if (flow.left != 0 || flow.width != width || !flow.alternate) throw new AssertionError("full");
-            flow.place(width * 3, false, CandidateBox.Kind.FULL);
-            if (flow.left != 0 || flow.width != width || flow.row != 2 || flow.alternate)
-                throw new AssertionError("one long target");
-            flow.place(width / 2 + 1, false, CandidateBox.Kind.FLOW);
-            if (flow.width != width || flow.left != 0 || !flow.alternate) throw new AssertionError("wide");
-            flow.place(71, true, CandidateBox.Kind.FLOW);
-            if (flow.row != 4 || flow.alternate) throw new AssertionError("new layer");
-            for (int i = 0; i < 13; i++) {
-                flow.place(61, false, CandidateBox.Kind.SINGLE);
-                int column = i % 5;
-                if (flow.row != 5 + i / 5 || flow.left != width * column / 5
-                        || flow.left + flow.width != width * (column + 1) / 5
-                        || flow.alternate != (i / 5 == 1)) throw new AssertionError("grid rectangle");
+            int end = 0, row = 0;
+            for (int i = 0; i < 200; i++) {
+                int measured = new int[]{46, 56, 96, 46, 76, width * 3, 46, 46, 46, 46}[i % 10];
+                CandidateBox.Kind kind = measured == 46 ? CandidateBox.Kind.SINGLE : CandidateBox.Kind.FLOW;
+                flow.place(measured, kind);
+                if (flow.row != row) {
+                    if (flow.row != row + 1 || width - end >= measured) throw new AssertionError("early wrap");
+                    end = 0;
+                    row++;
+                }
+                if (flow.left != end || flow.width < 46 || flow.width > width - end
+                        || flow.width != Math.min(width, measured)) throw new AssertionError("overlap/width");
+                end += flow.width;
                 for (int scroll : new int[]{0, 17, 44, 137, 219}) {
                     int top = flow.row * 44 - scroll;
-                    if (flow.alternate != ((((top + scroll) / 44 - 5) & 1) == 1))
-                        throw new AssertionError("striping");
+                    if (flow.alternate != ((((top + scroll) / 44) & 1) == 1)) throw new AssertionError("striping");
                 }
             }
-            if (flow.left + flow.width != 3 * width / 5) throw new AssertionError("stretch");
-            for (int i = 0; i < 2; i++) flow.place(61, false, CandidateBox.Kind.SINGLE);
             int viewport = 6 * 44, inset = CandidateBox.ERASE_HEIGHT_DP + CandidateBox.ERASE_MARGIN_DP;
             int bottom = (flow.row + 1) * 44;
             int last = bottom - StripMetrics.end(bottom + inset, viewport);
-            if (flow.left + flow.width != width || last > viewport - inset || last - 44 < 0)
-                throw new AssertionError("fifth column hit area");
+            if (last > viewport - inset || last - 44 < 0) throw new AssertionError("last hit area");
         }
-        System.out.println("PASS 横竖屏五列边界、单字强制换行、残行居左、第五列末格滚到底完全避开浮键");
+        System.out.println("PASS 四种宽度各 200 项保持顺序，最小点击宽、无重叠、末行滚到底避开浮键");
         count++;
-        System.out.println("PASS 短词流式，长句和过宽短词整行单点击区，实排行交替、换层重置、滚动不改行色");
+        flow = new CandidateBox.Flow(300);
+        for (int i = 0; i < 6; i++) flow.place(46, CandidateBox.Kind.SINGLE);
+        if (flow.row != 0 || flow.left != 230 || flow.alternate) throw new AssertionError("six singles");
+        flow.place(96, CandidateBox.Kind.FLOW);
+        flow.place(96, CandidateBox.Kind.FLOW);
+        flow.place(96, CandidateBox.Kind.FLOW);
+        if (flow.row != 1 || flow.left != 192 || !flow.alternate) throw new AssertionError("three idioms");
+        System.out.println("PASS 300dp 可放六个单字或三个四字词，实排行交替且滚动不改行色");
         count++;
         if (!Punctuation.values().equals("，。？！、：；…—「」『』《》“”‘’·～（）%¥")
                 || !Punctuation.scroll(0, 1).equals("。")

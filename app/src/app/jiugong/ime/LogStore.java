@@ -206,27 +206,67 @@ final class LogStore {
 
     private boolean cleanup(long now) {
         try {
-            Calendar calendar = Calendar.getInstance(dayFormat.getTimeZone());
-            calendar.setTimeInMillis(now);
+            long cutoff = now - DAYS * 24L * 60L * 60L * 1000L;
             String latest = day(now);
-            calendar.add(Calendar.DATE, 1 - DAYS);
-            String earliest = day(calendar.getTimeInMillis());
+            String earliest = day(cutoff);
             long total = 0;
             File[] files = logFiles();
             for (File file : files) {
                 String date = file.getName().substring(4, 14);
                 if (date.compareTo(earliest) < 0 || date.compareTo(latest) > 0) {
                     if (!file.delete()) return false;
-                } else total += file.length();
+                    continue;
+                }
+                if (date.equals(earliest) && !pruneExpired(file, cutoff)) return false;
+                if (file.isFile()) total += file.length();
             }
             for (File file : files) {
                 if (total <= MAX_TOTAL_BYTES) break;
                 long length = file.length();
-                if (length > 0 && !file.delete()) return false;
-                total -= length;
+                if (file.exists()) {
+                    if (length > 0 && !file.delete()) return false;
+                    total -= length;
+                }
             }
             return true;
         } catch (RuntimeException ignored) { return false; }
+    }
+
+    private boolean pruneExpired(File file, long cutoff) {
+        List<String> retained = new ArrayList<>();
+        boolean expired = false;
+        boolean hasEntries = false;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("#")) {
+                    retained.add(line);
+                    continue;
+                }
+                Entry item = entry(line);
+                if (item != null && item.time > cutoff) {
+                    retained.add(line);
+                    hasEntries = true;
+                } else expired = true;
+            }
+        } catch (IOException failure) { return false; }
+        if (!expired && hasEntries) return true;
+        if (!hasEntries) return !file.exists() || file.delete();
+        File temporary = new File(file.getPath() + ".tmp");
+        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(temporary), UTF_8))) {
+            for (String line : retained) {
+                writer.write(line);
+                writer.newLine();
+            }
+        } catch (IOException failure) {
+            temporary.delete();
+            return false;
+        }
+        if (!temporary.renameTo(file)) {
+            temporary.delete();
+            return false;
+        }
+        return true;
     }
 
     // Submitted after any pending drain, so these operations see one stable snapshot.
@@ -266,6 +306,87 @@ final class LogStore {
             }
             return detailed ? Export.DETAILED : Export.BASIC;
         }, Export.FAILED, 0);
+    }
+
+    Export exportAroundLastEvent(File target, String event, long radiusMs) {
+        if (target == null || event == null || event.isEmpty() || radiusMs < 0) return Export.FAILED;
+        return onWriter(() -> {
+            if (!cleanup(clock.getAsLong())) return Export.FAILED;
+            long mark = lastEventTime(event);
+            if (mark < 0) return Export.FAILED;
+            long start = mark < Long.MIN_VALUE + radiusMs ? Long.MIN_VALUE : mark - radiusMs;
+            long end = mark > Long.MAX_VALUE - radiusMs ? Long.MAX_VALUE : mark + radiusMs;
+            File parent = target.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) return Export.FAILED;
+            File[] files = logFiles();
+            boolean detailed = false;
+            for (File file : files) {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        Entry entry = entry(line);
+                        if (entry != null && entry.time >= start && entry.time <= end && entry.detailed) detailed = true;
+                    }
+                }
+            }
+            try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(target), UTF_8))) {
+                writer.write("# jiugong_log_export\n# contains_detailed_content=" + detailed
+                        + "\n# event_window_ms=" + radiusMs + "\n");
+                writer.write(header.text());
+                for (File file : files) {
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            Entry entry = entry(line);
+                            if (entry != null && entry.time >= start && entry.time <= end) {
+                                writer.write(line);
+                                writer.newLine();
+                            }
+                        }
+                    }
+                }
+            }
+            return detailed ? Export.DETAILED : Export.BASIC;
+        }, Export.FAILED, 0);
+    }
+
+    private long lastEventTime(String event) throws IOException {
+        long latest = -1;
+        for (File file : logFiles()) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    Entry entry = entry(line);
+                    if (entry != null && event.equals(entry.name)) latest = Math.max(latest, entry.time);
+                }
+            }
+        }
+        return latest;
+    }
+
+    private static final class Entry {
+        final long time;
+        final String name;
+        final boolean detailed;
+        Entry(long time, String name, boolean detailed) {
+            this.time = time;
+            this.name = name;
+            this.detailed = detailed;
+        }
+    }
+
+    private Entry entry(String line) {
+        boolean detailed = line.startsWith("D|");
+        int start = detailed ? 2 : 0;
+        int first = line.indexOf('|', start);
+        if (first < 0) return null;
+        int second = line.indexOf('|', first + 1);
+        String name = line.substring(first + 1, second < 0 ? line.length() : second);
+        try {
+            return new Entry(timestampFormat.parse(line.substring(start, first)).getTime(), name, detailed);
+        } catch (ParseException invalid) {
+            return null;
+        }
     }
 
     private static boolean containsDetailed(File file) throws IOException {

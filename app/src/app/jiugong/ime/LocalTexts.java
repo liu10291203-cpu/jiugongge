@@ -113,7 +113,16 @@ final class LocalTexts {
             items.remove(i);
             save();
         }
-        void clear() { items.clear(); save(); }
+        // Both clear entry points must also prevent catch-up of the old system clip.
+        long clearedAt() { return store.getLong("cleared_at", 0); }
+        private Runnable onClear;
+        void onClear(Runnable listener) { onClear = listener; }
+
+        void clear() {
+            items.clear();
+            store.edit().clear().putInt("count", 0).putLong("cleared_at", System.currentTimeMillis()).apply();
+            if (onClear != null) onClear.run();
+        }
 
         private void save() {
             SharedPreferences.Editor edit = store.edit().clear().putInt("count", size());

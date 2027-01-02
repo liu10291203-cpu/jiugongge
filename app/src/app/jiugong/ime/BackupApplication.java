@@ -13,6 +13,7 @@ public final class BackupApplication extends Application {
     BackupStore store;
     BackupReminder reminder;
     DiagnosticLog logs;
+    InputTrace inputTrace;
     String version;
     private PersonalWords.Readings readings;
     private final Handler main = new Handler();
@@ -32,6 +33,8 @@ public final class BackupApplication extends Application {
         logs = new DiagnosticLog(new File(getNoBackupFilesDir(), "logs"), store.settings,
                 version, Build.MANUFACTURER + " " + Build.MODEL, Build.VERSION.RELEASE,
                 System::currentTimeMillis, SystemClock::elapsedRealtime);
+        inputTrace = new InputTrace(new File(getNoBackupFilesDir(), "input-trace"), System::currentTimeMillis);
+        InputTrace.install(inputTrace);
         LogBridge.set(logs);
         DiagnosticLog.install(logs);
         worker.execute(() -> LogFileProvider.clean(this));

@@ -215,7 +215,7 @@ final class PersonalWordChecks {
         lookup("64426");
         check(!folded().contains(HELLO) && !expanded().contains(HELLO), "重新输入同码隐藏仍生效");
         lookup("64");
-        ranks("64", HELLO, 5, 0);
+        ranks("64", HELLO, 8, 0);
         check(folded().contains(HELLO), "其他编码的原简拼候选不受隐藏影响");
         lookup("65426");
         ranks("65426", HELLO, 2, 1);

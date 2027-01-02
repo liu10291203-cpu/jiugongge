@@ -87,42 +87,34 @@ final class CandidateBox {
         return word.codePointCount(0, word.length()) == 1 && hanCount(word) == 1;
     }
 
-    enum Kind { SINGLE, FLOW, FULL, PHRASE }
+    enum Kind { SINGLE, FLOW, PHRASE }
 
     static Kind kind(String word) {
-        if (single(word)) return Kind.SINGLE;
-        return hanCount(word) >= 4 ? Kind.FULL : Kind.FLOW;
+        return single(word) ? Kind.SINGLE : Kind.FLOW;
     }
 
+    static int paddingDp(Kind kind) {
+        return kind == Kind.SINGLE ? 2 : 8;
+    }
+
+    /** Preserve hit order. Only a custom phrase needs a separate, possibly two-line row. */
     static final class Flow {
-        static final int COLUMNS = 5;
         private final int available;
-        private int used, column, groupRow;
-        private boolean grid;
+        private int used;
         int left, row, width;
         boolean alternate;
 
         Flow(int available) { this.available = available; }
 
-        void place(int measured, boolean startsGroup) {
-            place(measured, startsGroup, Kind.FLOW);
-        }
-
-        void place(int measured, boolean startsGroup, Kind kind) {
-            boolean single = kind == Kind.SINGLE;
-            boolean full = kind == Kind.FULL || kind == Kind.PHRASE || (!single && measured > available / 2);
-            boolean reset = startsGroup || single != grid;
-            if (used > 0 && (reset || (single ? column == COLUMNS : full || used + measured > available))) {
+        void place(int measured, Kind kind) {
+            width = kind == Kind.PHRASE ? available : Math.min(available, measured);
+            if (used > 0 && width > available - used) {
                 row++;
-                used = column = 0;
+                used = 0;
             }
-            if (reset) groupRow = row;
-            grid = single;
-            alternate = ((row - groupRow) & 1) != 0;
             left = used;
-            // Round the boundaries, so the fifth column ends exactly at the right edge.
-            used = single ? ++column * available / COLUMNS : full ? available : used + measured;
-            width = used - left;
+            used += width;
+            alternate = (row & 1) != 0;
         }
     }
 }

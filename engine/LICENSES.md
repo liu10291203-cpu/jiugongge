@@ -38,3 +38,20 @@
 - [Brotli](https://github.com/google/brotli/blob/master/LICENSE) 静态词典原始字节数 122784，SHA-256 为 `20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70`。在有兼容 libbrotlicommon.so.1 的主机上，从项目根运行 `python3 -B build/english.py` 可再生成。常规构建直接校验并复制随项目保存的词表。
 - 0.1.70 的 `provenance/english-case.txt` 是项目自编的 404 个常用英文写法，未引用外部词表。每行先写新增词的估计权重，再列出指定写法。生成时按小写归组，已有词保留原权重。随包 TSV 每组一行，前两列为指定写法与权重，仅新增词有第三列 `new`，供查询限制短前缀补全。
 - 生成脚本按词长截取英文区间，筛出小写字母词，排除已知残片。项目自编的 `provenance/english-forms.txt` 补充短词、日常用词和屈折变化的原形。按词典组内次序与词长、补充表次序和词形规则估计相对排名，同词去重。每个名次取简体拼音词表中三字及以上词的对应名次总权重。这个值用于跨语言比较，不代表真实英文语料中的出现次数。词表生成不读取个人词库或用户输入。
+
+## 0.1.82 全拼补充候选的派生数据
+
+`build/beam_model.py` 读取同一份打包词典和音节表，生成反向音节索引、词内切分二元统计、词首尾偏好及本项目 SentencePaths 词类矩阵，合并为 `assets/beam.bin`。沿用上表的 rime-pinyin-simp / AOSP（Apache-2.0）、jieba（MIT）、chinese-xinhua（MIT）和项目补词来源。未增加外部语料。模型只含固定词典派生数据，不含用户学习记录或测试集。
+
+## 0.1.83 拼装候选智能排序
+
+- [chinese-ime-lm](https://github.com/metasequoiaime/chinese-ime-lm/blob/3192cb35054daf95585ea52e24f7fbd8671e7498/docs/format.md) format v1。C++17 实现只面向 [msime/pinyin-ime-reranker-4M](https://huggingface.co/msime/pinyin-ime-reranker-4M/tree/9b1234ccf92e1033ce4b77af0b96e04cfbbd53e7) int8 版。未采用训练代码。
+- Copyright 2026 chinese-ime-lm contributors，Apache-2.0。原始 [LICENSE](../build/iter16/source/LICENSE) 和 [NOTICE](../build/iter16/source/NOTICE) 原样打包为 assets/licenses/chinese-ime-lm-LICENSE 和 chinese-ime-lm-NOTICE。训练语料 [C4 中文部分](https://huggingface.co/datasets/allenai/c4)（ODC-BY）与 [LCCC](https://github.com/thu-coai/CDial-GPT)（MIT）署名保留在 NOTICE 和模型元数据中。
+- assets/sentence-model.safetensors 保持原文件，SHA-256 为 `86ac529510cb3b4968a5e6ade83ec8080f5b34a0a681e75c362accbbd387d1c1`。由其头部生成的张量偏移和词表索引编入应用随同分发。
+
+## 0.1.85 真实对话搭配和领域补词
+
+- 中文对话原文来自 THU-CoAI 的 [KdConv](https://github.com/thu-coai/KdConv/tree/653db76432de09a004ba708a68f8bbd5500e6bec) 和 [CrossWOZ](https://github.com/thu-coai/CrossWOZ/tree/df82c9fdff91b9b130f2d6b89110d3870ba6260e)，版权分别归两项目作者，均为 Apache-2.0。[随包归属和改动](licenses/dialogue.txt)与[完整许可证](licenses/pinyin_simp.txt)见 APK 的 assets/licenses。
+- 使用 chinese-ime-lm 贡献者[按原许可再分发的分句抽样](https://github.com/metasequoiaime/chinese-ime-lm/tree/3192cb35054daf95585ea52e24f7fbd8671e7498/eval/sentences-ctx-v1)，[归属声明](../build/iter16/source/repo/eval/sentences-ctx-v1/README.md#来源与许可)与[原文件摘要](../build/iter16/source/repo/eval/sentences-ctx-v1/sources.json)。这些片段来自两个语料的原始测试子集，本项目不能再把这些子集作为独立基准。只使用上述来源的对话文本，不导入上游程序、词表、候选或拼音标注。快照 sampled.jsonl.gz 的 SHA-256 为 `00687bff34192338ea27a9fadb4f621ddab17ab1665b50da56bcaf0e68eeadda`。
+- [离线训练](../build/dialogue.py)按会话分组，规范化、去重、过滤、分词，只把训练部分的相邻词频写入 [dialogue-bigrams.tsv](data/dialogue-bigrams.tsv)。[编译器](../build/beam_model.py)平滑后与原有词内先验融合，沿用原词典各项许可。应用只装合并后的 beam.bin。
+- [phrase-extra.tsv](data/phrase-extra.tsv) 第 41–146 行为本项目本轮自编的通用词、读音和工程权重，题材取自用户指定网络词、第 15 轮六个缺词、第 18 轮长句与短句缺词建议以及常见 AI、社交和生活用语。没有引入外部词表或评测整句。按词长 2–5 字分配 1500、900、500、350，私信为 325 以保持既有漏码纠错顺序。这些是排序先验，不代表语料次数。

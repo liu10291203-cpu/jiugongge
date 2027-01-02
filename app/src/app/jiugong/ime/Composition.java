@@ -11,19 +11,96 @@ final class Composition {
     private final StringBuilder literal = new StringBuilder();
     private final char[] remembered = new char[8];
     static final int MAX_DIGITS = 96;
+    static final int MAX_SENTENCE_KEYS = 56; // Also bounds the native incremental search.
     private final Map<String, List<String>> spellings;
-    // One weight per word, shared by all pronunciations and worker snapshots.
+    // Only polyphones need a separate frequency per reading. Shared by worker snapshots.
     private static final class Readings extends ArrayList<String> {
         int weight, total;
+        private int[] byReading;
+
+        void record(String spelling, int frequency) {
+            int index = indexOf(spelling);
+            if (index < 0) {
+                index = size();
+                add(spelling);
+                if (index == 1) byReading = new int[]{total, 0};
+                else if (index > 1) byReading = Arrays.copyOf(byReading, size());
+            }
+            weight = Math.max(weight, frequency);
+            total += Math.max(0, frequency);
+            if (byReading != null) byReading[index] += Math.max(0, frequency);
+        }
+
+        int frequency(int index) {
+            return byReading == null ? total : byReading[index];
+        }
     }
     private final Map<String, Readings> readings;
     private final Map<Integer, Set<String>> longWordCodes;
+    private final Map<String, String> longPrefixes;
     private final Corrections.Syllables codes;
     private final Map<String, String> syllableDigits;
+    String before = "", after = "";
+    private Map<String,SplitBeam> candidates = Collections.emptyMap();
+    private ExpandedCandidates published;
+    private Function<String,String> learnedReading;
+    private Function<String,Integer> selectedEnd;
+
+    List<String> letters(String word) {
+        List<String> choices = readings.get(word);
+        return choices == null ? Collections.emptyList() : choices;
+    }
+
+    int partEnd(String part, int start, int index) { return displayedEnd(part, start, index); }
+    SplitBeam.Mode partMode(int offset, String typed, String label) {
+        Lock lock = lockAtPosition(offset);
+        if (lock != null) return lock.isLiteral() ? SplitBeam.Mode.LITERAL :
+                lock.singleKey ? SplitBeam.Mode.INITIAL : SplitBeam.Mode.FULL;
+        if (typed.length() == label.length() && spellings.containsKey(syllableDigits.get(label))) return SplitBeam.Mode.FULL;
+        return typed.length() == 1 ? SplitBeam.Mode.INITIAL : SplitBeam.Mode.OPEN;
+    }
+
+    void invalidate() {
+        candidates = Collections.emptyMap();
+        published = null;
+        learnedReading = null;
+        selectedEnd = null;
+    }
+    void publish(String[] words, ExpandedCandidates more, Function<String,String> learned,
+                 Function<String,Integer> ends) {
+        invalidate();
+        if (empty() || isLiteral() || words.length == 0) return;
+        // Resolve the winner before publishing. Other spans share this revision
+        // and are materialized on demand, including entries unique to the panel.
+        published = more;
+        learnedReading = learned;
+        selectedEnd = ends;
+        candidates = new HashMap<>();
+        for (String word : words) candidates.put(word,null);
+        if (more != null) for (String word : more.extraEnds.keySet()) candidates.put(word,null);
+        hypothesis(words[0]);
+    }
+    SplitBeam hypothesis(String word) {
+        if (!candidates.containsKey(word)) return null;
+        return candidates.computeIfAbsent(word,w -> SplitBeam.candidate(this,w,published,
+                learnedReading.apply(w),selectedEnd.apply(w)));
+    }
+
+    SplitBeam selectPath(String word, ExpandedCandidates more, String key, int end) {
+        SplitBeam match = hypothesis(word);
+        if (match != null && match.consumed == end) return match;
+        if (more != null && end > 0 && end != consumptionEnd(word,more)) {
+            more = ExpandedCandidates.display(more);
+            more.extraEnds.put(word,end);
+        }
+        return SplitBeam.candidate(this, word, more, key, end);
+    }
+
     private final StringBuilder raw = new StringBuilder();
     private static final class Lock {
         final String syllable;
         final boolean singleKey;
+        int whenLocked;
         int end; // Exclusive raw offset, before any separator. A completion may use fewer keys.
 
         Lock(String syllable, int end) {
@@ -51,6 +128,7 @@ final class Composition {
     private String initialKey;
     private List<String> initialWords;
     private final Abbreviations abbreviations;
+    private final SentencePaths sentences;
     private final InitialFallback initialFallback;
     private Map<String, String> generated = Collections.emptyMap();
     private char firstInitial;
@@ -60,10 +138,13 @@ final class Composition {
     // Snapshots share read-only dictionaries and earlier selections. The decoder sees only raw.
     private static final class Stage {
         final Composition before;
-        final String text, digits, lastWord;
+        final String text, digits, lastWord, selection;
         final int remaining;
-        Stage(Composition before, String word, int end) {
+        final boolean includesEnglish;
+        Stage(Composition before, String word, int end, boolean english, String selection) {
             this.before = before;
+            this.selection = selection;
+            includesEnglish = english || before.pendingEnglish();
             lastWord = before.lastWord(word);
             text = before.pendingText() + word;
             digits = before.pendingDigits() + before.raw.substring(0, end).replace("'", "");
@@ -72,6 +153,10 @@ final class Composition {
     }
 
     private Stage pending;
+    private boolean learningBlocked;
+    boolean learningBlocked() { return learningBlocked; }
+    void blockLearning() { if (!idle()) learningBlocked = true; }
+
     boolean hasPending() { return pending != null; }
     boolean ready() { return hasPending() && empty(); }
     boolean idle() { return !hasPending() && empty(); }
@@ -79,15 +164,35 @@ final class Composition {
     String pendingWord() { return pending == null ? null : pending.lastWord; }
     String pendingDigits() { return pending == null ? "" : pending.digits; }
 
-    void stage(String word, int end) {
-        Stage next = new Stage(new Composition(this), word, end);
+    boolean pendingEnglish() { return pending != null && pending.includesEnglish; }
+
+    void stage(String word, int end, boolean english) {
+        stage(word, end, english, null);
+    }
+
+    List<String> pendingPieces() {
+        LinkedList<String> pieces = new LinkedList<>();
+        for (Stage step = pending; step != null; step = step.before.pending) {
+            if (step.selection == null) return null;
+            pieces.addFirst(step.selection);
+        }
+        return pieces;
+    }
+
+    void stage(String word, int end, boolean english, String selection) {
+        Composition snapshot = new Composition(this);
+        snapshot.before = snapshot.after = "";
+        Stage next = new Stage(snapshot, word, end, english, selection);
         consumeTo(end);
+        // Consuming the final span clears the raw input, but the sentence is still live.
+        learningBlocked = next.before.learningBlocked;
         pending = next;
         segmented = true;
     }
 
     Composition undoStage() {
         Composition restored = new Composition(pending.before);
+        if (learningBlocked) restored.blockLearning();
         // Keys appended while choosing the tail still belong to the same sentence.
         for (int i = pending.remaining; i < raw.length(); i++) {
             char key = raw.charAt(i);
@@ -118,6 +223,7 @@ final class Composition {
         spellings = new HashMap<>();
         readings = new HashMap<>();
         longWordCodes = new HashMap<>();
+        longPrefixes = new HashMap<>();
         syllableDigits = new LinkedHashMap<>();
         common = new byte[(0xa000 - 0x4e00) / 8];
         new DataInputStream(han).readFully(common);
@@ -136,29 +242,39 @@ final class Composition {
         }
         codes = new Corrections.Syllables(spellings.keySet());
         if (dictionary != null) loadReadings(dictionary);
+        sentences = initials == null || dictionary == null ? null : new SentencePaths(this);
     }
 
     /** Worker snapshot. Only share lookup tables, which never change after loading. */
     Composition(Composition source) {
+        before = source.before;
+        after = source.after;
         codes = source.codes;
         spellings = source.spellings;
         readings = source.readings;
         longWordCodes = source.longWordCodes;
+        longPrefixes = source.longPrefixes;
         syllableDigits = source.syllableDigits;
         common = source.common;
         initials = source.initials;
         abbreviations = source.abbreviations;
+        sentences = source.sentences;
         initialFallback = source.initialFallback;
         firstInitial = source.firstInitial;
         segmented = source.segmented;
         longest = source.longest;
         digitCount = source.digitCount;
         pending = source.pending;
+        learningBlocked = source.learningBlocked;
         raw.append(source.raw);
         state = source.state;
         literal.append(source.literal);
         System.arraycopy(source.remembered, 0, remembered, 0, remembered.length);
-        for (Lock lock : source.locks) locks.add(new Lock(lock.syllable, lock.end, lock.singleKey));
+        for (Lock lock : source.locks) {
+            Lock copy = new Lock(lock.syllable, lock.end, lock.singleKey);
+            copy.whenLocked = lock.whenLocked;
+            locks.add(copy);
+        }
         for (Lock lock : source.later.values())
             later.put(lock.end - 1, new Lock(lock.syllable, lock.end, true));
     }
@@ -175,12 +291,11 @@ final class Composition {
             String spelling = row.substring(split + 1, end < 0 ? row.length() : end);
             if (!word.isEmpty() && !spelling.isEmpty()) {
                 Readings entry = readings.computeIfAbsent(word, k -> new Readings());
-                if (!entry.contains(spelling)) entry.add(spelling);
                 int fullDigits = spelling.length() - (word.length() - 1);
-                if (fullDigits > Corrections.OPEN_INSERT_LIMIT + 1) indexLongCode(spelling);
+                if (fullDigits > Corrections.OPEN_INSERT_LIMIT + 1 || word.length() >= 5)
+                    indexLongCode(word, spelling, fullDigits);
                 int weight = end < 0 ? 0 : Integer.parseInt(row.substring(end + 1));
-                entry.weight = Math.max(entry.weight, weight);
-                entry.total += Math.max(0, weight);
+                entry.record(spelling, weight);
                 if (abbreviations != null && word.length() >= 2 && commonHan(word))
                     abbreviations.add(word, spelling, weight, false);
                 if (end >= 0 && word.length() >= 2 && word.charAt(0) == word.charAt(1) && commonHan(word))
@@ -207,14 +322,23 @@ final class Composition {
         }
     }
 
-    private void indexLongCode(String spelling) {
+    private void indexLongCode(String word, String spelling, int fullDigits) {
         StringBuilder code = new StringBuilder();
+        boolean longPhrase = word.length() >= 5 && commonHan(word);
+        int chars = 0;
         for (String part : spelling.split(" ")) {
             String keys = digitsFor(part);
             if (keys == null) return;
             code.append(keys);
+            // Only a unique prefix past the halfway point of a long phrase.
+            // Never predict text beyond the last fully typed syllable.
+            chars++;
+            if (longPhrase && chars * 2 > word.length() && chars < word.length())
+                longPrefixes.merge(code.toString(), word.substring(0, chars),
+                        (a, b) -> a.equals(b) ? a : "");
         }
-        longWordCodes.computeIfAbsent(code.length(), length -> new HashSet<>()).add(code.toString());
+        if (fullDigits > Corrections.OPEN_INSERT_LIMIT + 1)
+            longWordCodes.computeIfAbsent(code.length(), length -> new HashSet<>()).add(code.toString());
     }
 
     Set<String> longerWordCodes() {
@@ -234,6 +358,7 @@ final class Composition {
     }
 
     boolean push(char d) {
+        invalidate();
         if (d < '2' || d > '9' || digitCount + pendingDigits().length() >= MAX_DIGITS) return false;
         generated = Collections.emptyMap();
         raw.append(d);
@@ -272,7 +397,7 @@ final class Composition {
             int end = keyEnd(position, part, lockAtPosition(position));
             for (int i = 0; position < end && raw.charAt(position) != '\''; i++, position++) {
                 char letter = part.charAt(i);
-                result.append(InitialFallback.keyOf(letter) == raw.charAt(position)
+                result.append(InitialFallback.keyOf(Character.toLowerCase(letter)) == raw.charAt(position)
                         ? letter : initialAt(position).charAt(0));
             }
             position = afterBreak(position);
@@ -336,6 +461,52 @@ final class Composition {
 
     int lockedCount() { return locks.size() + later.size(); }
 
+    boolean neuralEligible() {
+        // Per-key fallback letters (including the editable first initial) must stay stable.
+        return !segmented && !hasPending() && !inFallback() && firstInitial == 0 && shortcutKey() != null;
+    }
+
+    private boolean rankableHan(String word, ExpandedCandidates more) {
+        if (word.isEmpty() || word.length() > 64 || !commonHan(word)) return false;
+        for (int i = 0; i < word.length(); i++)
+            if (word.charAt(i) < 0x4e00 || word.charAt(i) >= 0xa000) return false;
+        if (more != null && Arrays.asList(more.corrections).contains(word)) return false;
+        String key = shortcutKey();
+        // A unique typed prefix of a longer dictionary phrase has its own
+        // promotion in filterCandidates, even without a row for the prefix.
+        return key != null && !word.equals(longPrefixes.get(key)) && !fullWord(word)
+                && abbreviations.display(key, word) == null
+                && !Arrays.asList(initials.lookup(key)).contains(word);
+    }
+
+    // A prefix can yield first place to a whole sentence, but must never be scored as one.
+    boolean sentencePrefix(String word, ExpandedCandidates more) {
+        return rankableHan(word, more) && !isInitialWord(word)
+                && consumptionEnd(word, more) < raw.length();
+    }
+
+    // Require a verified, full-input path. consumptionEnd alone also accepts
+    // completions and unknown readings. Exact mixed and initial codes are fixed.
+    boolean assembled(String word, ExpandedCandidates more) {
+        if (more != null && more.flexible.containsKey(word))
+            return more.flexible.get(word).consumed == raw.length();
+        if (more != null && more.personalPaths.containsKey(word))
+            return word.length() >= 2 && commonHan(word) && consumptionEnd(word, more) == raw.length();
+        if (word.length() < 2 || !rankableHan(word, more)) return false;
+        boolean initial = isInitialWord(word);
+        if (initial && readings.containsKey(word)) return false;
+        if (initial) return true;
+        if (consumptionEnd(word, more) != raw.length()) return false;
+        String path = more == null ? null : more.beamReadings.get(word);
+        return path != null ? matchesFull(path.replace('|', ' ').replace('\'', ' '))
+                : correctionCompletion(word) == 0;
+    }
+
+    boolean beamEligible() {
+        return !segmented && !hasPending() && !isLiteral() && !inFallback() && lockedCount() == 0
+                && firstInitial == 0 && raw.length() == digitCount && digitCount >= 14 && digitCount <= MAX_SENTENCE_KEYS;
+    }
+
     String abbreviationKeys() {
         if (segmented || isLiteral() || lockedCount() != 0 || firstInitial != 0 || raw.length() != digitCount
                 || digitCount < 2 || digitCount > 8) return "";
@@ -354,7 +525,8 @@ final class Composition {
 
     boolean fullyLocked() { return !locks.isEmpty() && tailStart() == raw.length(); }
 
-    // Only the strip uses alphabetical order. Keep engine priorities for preview and expansion.
+    // syllablesAt already visits longer codes first. Within a code, spellings.tsv
+    // is ordered by aggregate single-character frequency, then alphabetically.
     List<String> stripOptions() {
         int start = tailStart();
         if (isLiteral() || start >= raw.length()) return options();
@@ -362,9 +534,7 @@ final class Composition {
         List<String> result = inFallback() ? new ArrayList<>() : syllablesAt(start, false);
         // Only hide these in the strip. Single letters appear exactly once below.
         result.removeIf(s -> s.length() == 1 || "hm".equals(s) || "ng".equals(s));
-        result.sort(Comparator.comparing((String s) -> STRIP_LAST.contains(s))
-                .thenComparing(Comparator.comparingInt(String::length).reversed())
-                .thenComparing(Comparator.naturalOrder()));
+        result.sort(Comparator.comparing(STRIP_LAST::contains));
         String lower = InitialFallback.letters(key);
         String choices = lower + key + lower.toUpperCase(Locale.ROOT);
         for (int i = 0; i < choices.length(); i++) result.add(choices.substring(i, i + 1));
@@ -413,7 +583,7 @@ final class Composition {
 
     // Only speculative first-syllable lookups are optional. Manual locks always use options().
     List<String> expansionOptions() {
-        return digitCount <= 48 ? options() : Collections.emptyList();
+        return digitCount <= MAX_SENTENCE_KEYS ? options() : Collections.emptyList();
     }
 
     static boolean isStripDigit(String value) {
@@ -421,13 +591,18 @@ final class Composition {
     }
 
     boolean lock(String syllable) {
+        invalidate();
         if (isStripDigit(syllable)) return lockSingle(syllable);
         if (inFallback() || fullyLocked()) return false;
         String code = syllableDigits.get(syllable);
         if (code == null) return lockLetter(syllable);
         if (!options().contains(syllable)) return false;
         int end = Math.min(raw.length(), tailStart() + code.length());
-        locks.add(new Lock(syllable, end));
+        Lock lock = new Lock(syllable, end);
+        // A full syllable retains the boundaries chosen at this key. A
+        // manually completed lock preserves the explicit undo-first gesture.
+        if (end-tailStart() == code.length()) lock.whenLocked = raw.length();
+        locks.add(lock);
         promoteLetters();
         return true;
     }
@@ -452,6 +627,7 @@ final class Composition {
     }
 
     boolean unlockFrom(int index) {
+        invalidate();
         if (index < 0 || index >= locks.size()) return false;
         locks.subList(index, locks.size()).clear();
         return true;
@@ -521,6 +697,7 @@ final class Composition {
     }
 
     boolean backspace() {
+        invalidate();
         if (empty()) return false;
         if (isLiteral()) {
             literal.setLength(--digitCount);
@@ -532,7 +709,11 @@ final class Composition {
             later.pollLastEntry();
             return true;
         }
-        if (!locks.isEmpty()) return unlockFrom(locks.size() - 1);
+        if (!locks.isEmpty()) {
+            Lock last = locks.get(locks.size()-1);
+            if (last.whenLocked == 0 || raw.length() <= last.whenLocked || trailingBreak())
+                return unlockFrom(locks.size() - 1);
+        }
         if (!trailingBreak()) digitCount--;
         raw.setLength(raw.length() - 1);
         generated = Collections.emptyMap();
@@ -543,7 +724,7 @@ final class Composition {
     private StringJoiner lockedPrefix(boolean forDecoder) {
         StringJoiner prefix = new StringJoiner("'");
         for (Lock lock : locks)
-            if (!forDecoder || !isStripDigit(lock.syllable)) prefix.add(lock.syllable);
+            if (!forDecoder || !lock.isLiteral()) prefix.add(lock.syllable);
         return prefix;
     }
 
@@ -563,7 +744,7 @@ final class Composition {
 
     String input() { return input(false); }
 
-    // Rime interprets digits 2–9 as pinyin keys. A locked digit is already resolved.
+    // Digits and uppercase locks are inserted by withLiterals, outside the pinyin query.
     String decoderInput() { return input(true); }
 
     private String input(boolean forDecoder) {
@@ -592,6 +773,18 @@ final class Composition {
 
     // Learned phrases match by digits across manual breaks, but must respect the chosen prefix.
     boolean matchesLockedPrefix(String reading) {
+        // A long-pressed letter can be fixed after still-ambiguous keys.
+        // Map spelling letters to physical keys, skipping both kinds of separator.
+        if (!later.isEmpty()) {
+            int position = 0;
+            for (int i = 0; i < reading.length(); i++) {
+                char letter = reading.charAt(i);
+                if (letter == ' ') continue;
+                Lock choice = later.get(position);
+                if (choice != null && choice.syllable.charAt(0) != letter) return false;
+                position = afterBreak(position + 1);
+            }
+        }
         if (locks.isEmpty()) return true;
         String[] parts = reading.split(" ");
         List<Lock> fixed = new ArrayList<>();
@@ -662,9 +855,33 @@ final class Composition {
             if (commonHan(word)) result.add(word);
         }
         String key = shortcutKey();
+        if (key != null && !result.isEmpty()) {
+            String prefix = longPrefixes.get(key);
+            if (prefix != null && !prefix.isEmpty() && !fullWord(result.get(0))
+                    && correctionCompletion(prefix) == 0) {
+                result.remove(prefix);
+                result.add(0, prefix);
+                first = prefix;
+            }
+        }
         String[] extra = key == null ? Associations.EMPTY : initials.lookup(key);
         boolean shortcuts = extra.length > 0 || key != null && abbreviations.contains(key);
-        if (!shortcuts && result.size() == words.length) return words;
+        if (key != null && sentences != null && key.length() >= 7 && key.length() <= MAX_SENTENCE_KEYS) {
+            boolean abbreviated = key.length() <= 13;
+            // Whole dictionary hits and the existing mixed-code index win.
+            String lead = result.isEmpty() ? null : result.get(0);
+            if (!shortcuts && (lead == null || !fullWord(lead)
+                    && !(abbreviated && lead.length() >= 2 && correctionCompletion(lead) >= 0))) {
+                List<String> paths = sentences.search(key, abbreviated);
+                if (!paths.isEmpty()) {
+                    Set<String> joined = new LinkedHashSet<>();
+                    joined.addAll(paths);
+                    joined.addAll(result);
+                    return joined.toArray(new String[0]);
+                }
+            }
+        }
+        if (!shortcuts && result.size() == words.length && (first == null || first.equals(words[0]))) return words;
         if (result.isEmpty() && first != null) result.add(fallback(first));
         return shortcuts ? abbreviations.merge(this, key, result, extra) : result.toArray(new String[0]);
     }
@@ -686,7 +903,16 @@ final class Composition {
             initialWords = Arrays.asList(initials.lookup(key));
             initialKey = key;
         }
-        return initialWords.contains(word);
+        return initialWords.contains(word) || sentenceInitials(word, key) != null;
+    }
+
+    private String sentenceInitials(String word, String key) {
+        if (sentences == null) return null;
+        String reading = sentences.reading(word, key);
+        if (reading == null) return null;
+        StringJoiner display = new StringJoiner("'");
+        for (String part : reading.split(" ")) display.add(part.substring(0, 1));
+        return display.toString();
     }
 
     private void resetFallback() {
@@ -695,6 +921,12 @@ final class Composition {
     }
 
     boolean inFallback() { return !generated.isEmpty(); }
+
+    // Digit-only records cannot prove a reading. After an explicit fallback
+    // initial, only the newly generated matches can vouch for the text.
+    boolean allowsLearnedSentence(String word) {
+        return lockedCount() == 0 && (firstInitial == 0 || generated.containsKey(word));
+    }
 
     private boolean allowsInitialFallback() {
         return !isLiteral() && !empty() && lockedCount() == 0 && raw.length() == digitCount
@@ -725,12 +957,42 @@ final class Composition {
         return generated.keySet().toArray(new String[0]);
     }
 
+    List<String> sentenceReadings(String word) {
+        return Collections.unmodifiableList(readings.get(word));
+    }
+
+    String mainReading(String word) {
+        Readings choices = readings.get(word);
+        if (choices == null) return null;
+        int best = 0;
+        for (int i = 1; i < choices.size(); i++)
+            if (choices.frequency(i) > choices.frequency(best)) best = i;
+        return choices.get(best);
+    }
+
     int weight(String word) {
         Readings entry = readings.get(word);
         return entry == null ? 0 : entry.weight;
     }
 
-    // Mixed-language ranking compares whole words, including every dictionary reading.
+    // Do not borrow the frequency of another pronunciation on a different code.
+    // A negative result means that the word needs completion or only consumes a prefix.
+    int typedWeight(String word) {
+        Readings entry = readings.get(word);
+        int sum = -1;
+        if (entry != null) for (int i = 0; i < entry.size(); i++) {
+            if (matchesFull(entry.get(i))) sum = Math.max(0, sum) + entry.frequency(i);
+        }
+        return sum;
+    }
+
+    int readingWeight(String word, String syllable) {
+        Readings entry = readings.get(word);
+        int index = entry == null ? -1 : entry.indexOf(syllable);
+        return index < 0 ? -1 : entry.frequency(index);
+    }
+
+    // Prefixes and shortcuts may have no fully specified reading.
     int totalWeight(String word) {
         Readings entry = readings.get(word);
         if (entry != null) return entry.total;
@@ -816,6 +1078,11 @@ final class Composition {
     /** Read only text Rime has already returned. For a generated sentence, look up its
      * longest matching dictionary phrases in order, e.g. 参考 + 这个. */
     private Match matchReading(String word) { return matchReading(word, null); }
+
+    String matchedReading(String word) {
+        Match match = matchReading(word);
+        return match == null ? null : match.spelling;
+    }
 
     int matchedEnd(String word, String first) {
         Match match = matchReading(word, first);
@@ -954,7 +1221,7 @@ final class Composition {
 
     String digits() { return raw.toString().replace("'", ""); }
 
-    int learnedEnd(int length) {
+    int learnedEnd(int length, boolean english) {
         if (length == digitCount && locks.isEmpty()) return raw.length();
         int end = 0;
         while (length > 0 && end < raw.length()) {
@@ -962,8 +1229,9 @@ final class Composition {
         }
         if (length != 0) return -1;
         for (Lock lock : locks) {
-            // Learned codes are indexed by the original keys, including the replaced one.
-            if (isStripDigit(lock.syllable)) return -1;
+            // Han selections insert literals separately. English replaces the entire
+            // spelling and can span letter locks, but never a locked digit.
+            if (lock.isLiteral() && (!english || isStripDigit(lock.syllable))) return -1;
             if (lock.end < end) continue;
             if (lock.end > end) return -1;
             break;
@@ -991,9 +1259,27 @@ final class Composition {
     }
 
     String display(String[] words, ExpandedCandidates more) {
+        SplitBeam best = words == null || words.length == 0 ? null : hypothesis(words[0]);
+        return best == null ? originalDisplay(words, more) : best.editable;
+    }
+
+    String originalDisplay(String[] words, ExpandedCandidates more) {
         // Custom words can have unrelated dictionary readings. Keep the raw split editable.
         if (more != null && words != null && words.length > 0 && more.customExact.contains(words[0]))
             return displayTail(lockedPrefix(false), tailStart(), false);
+        if (more != null && words != null && words.length > 0) {
+            String personal = more.personalPaths.get(words[0]);
+            if (personal != null) {
+                if (words[0].length() == raw.length()) {
+                    StringJoiner initials = new StringJoiner("'");
+                    for (String part : personal.split(" ")) initials.add(part.substring(0, 1));
+                    return initials.toString();
+                }
+                return personal.replace(' ', '\'');
+            }
+            String path = more.beamReadings.get(words[0]);
+            if (path != null) return path.replace('|', '\'');
+        }
         // A corrected word describes a different code. Keep the original split editable.
         if (more != null && (more.correctionsFolded || (words != null && words.length > 0
                 && Arrays.asList(more.corrections).contains(words[0]))))
@@ -1035,10 +1321,119 @@ final class Composition {
         return displayInitials();
     }
 
+    // The label follows the final ranked word. Keep display() as the editable
+    // keystroke mapping: expanding a one-key initial must not move a tap, change
+    // Enter or turn an untyped completion into a lock.
+    String preview(String[] words, ExpandedCandidates more, String editable) {
+        return preview(words, more, editable, null);
+    }
+
+    String preview(String[] words, ExpandedCandidates more, String editable, String learnedKey) {
+        SplitBeam best = words == null || words.length == 0 ? null : hypothesis(words[0]);
+        return best == null ? originalPreview(words, more, editable, learnedKey) : best.preview;
+    }
+
+    String originalPreview(String[] words, ExpandedCandidates more, String editable, String learnedKey) {
+        if (isLiteral() || lockedCount() != 0 || empty() || words == null || words.length == 0)
+            return editable;
+        String word = words[0];
+        if (word.isEmpty() || !commonHan(word) || more != null && more.customExact.contains(word))
+            return editable;
+        if (more != null && more.personalPaths.containsKey(word))
+            return more.personalPaths.get(word).replace(' ', (char)39);
+        if (more != null && more.beamReadings.containsKey(word))
+            return more.beamReadings.get(word).replace('|', '\'');
+        if (more != null && Arrays.asList(more.corrections).contains(word)) {
+            String reading = more.correctionReadings.get(word);
+            return reading == null ? editable : reading.replace(' ', '\'');
+        }
+        if (!isInitialWord(word) && !generated.containsKey(word)) {
+            Match match = matchReading(word);
+            if (match == null) {
+                if (learnedKey != null && raw.length() == digitCount && learnedKey.equals(word + "\t" + raw))
+                    return learnedPreview(word, editable);
+                return editable;
+            }
+            if (match.position < raw.length()) {
+                StringJoiner prefix = new StringJoiner("'");
+                for (String part : match.spelling.split(" ")) prefix.add(part);
+                return displayTail(prefix, match.position, false);
+            }
+            return match.spelling.replace(' ', '\'') + (trailingBreak() ? "'" : "");
+        }
+        if (sentences != null) {
+            String reading = sentences.reading(word, raw.toString());
+            if (reading != null) return reading.replace(' ', '\'');
+        }
+        String[] parts = editable.split("'");
+        if (parts.length != word.length()) return editable;
+        // Prefer a word-level pronunciation (e.g. 银行), then a compatible
+        // character reading for a generated phrase with no dictionary row.
+        Readings choices = readings.get(word);
+        if (choices != null) {
+            String selected = null;
+            int weight = -1;
+            readings:
+            for (int i = 0; i < choices.size(); i++) {
+                String[] syllables = choices.get(i).split(" ");
+                if (syllables.length != parts.length || choices.frequency(i) <= weight) continue;
+                for (int j = 0; j < parts.length; j++)
+                    if (!syllables[j].startsWith(parts[j])) continue readings;
+                weight = choices.frequency(i);
+                selected = choices.get(i);
+            }
+            if (selected != null) return selected.replace(' ', '\'');
+        }
+        for (int i = 0; i < parts.length; i++) {
+            Readings letters = readings.get(word.substring(i, i + 1));
+            if (letters == null) return editable;
+            int best = -1;
+            for (int j = 0; j < letters.size(); j++)
+                if (letters.get(j).startsWith(parts[i]) && (best < 0 || letters.frequency(j) > letters.frequency(best))) best = j;
+            if (best < 0) return editable;
+            parts[i] = letters.get(best);
+        }
+        return String.join("'", parts);
+    }
+
+    // A staged choice stores just its text and digits. Prefer whole dictionary
+    // phrases, but show their readings only if full syllables or initials can
+    // account for every key. Do not infer a new edit span or a learning key.
+    private String learnedPreview(String word, String editable) {
+        if (word.length() > digitCount) return editable;
+        String key = raw.toString();
+        StringJoiner label = new StringJoiner("'");
+        boolean[] positions = new boolean[digitCount + 1];
+        positions[0] = true;
+        for (int start = 0; start < word.length();) {
+            int end = word.length();
+            String reading = null;
+            while (end > start && (reading = mainReading(word.substring(start, end))) == null) end--;
+            if (reading == null) return editable;
+            for (String part : reading.split(" ")) {
+                String code = digitsFor(part);
+                if (code == null) return editable;
+                boolean[] next = new boolean[positions.length];
+                for (int i = 0; i < digitCount; i++) {
+                    if (!positions[i] || raw.charAt(i) != code.charAt(0)) continue;
+                    next[i + 1] = true;
+                    if (key.startsWith(code, i)) next[i + code.length()] = true;
+                }
+                positions = next;
+                label.add(part);
+            }
+            start = end;
+        }
+        return positions[digitCount] ? label.toString() : editable;
+    }
+
     // Several readings may share a word. Only show initials matching these keys.
     private String wordInitials(String word) {
         Readings choices = readings.get(word);
-        if (choices == null) return displayInitials();
+        if (choices == null) {
+            String path = sentenceInitials(word, raw.toString());
+            return path == null ? displayInitials() : path;
+        }
         readings:
         for (String spelling : choices) {
             String[] parts = spelling.split(" ");
@@ -1061,6 +1456,11 @@ final class Composition {
     int consumptionEnd(String word, ExpandedCandidates expanded) {
         if (generated.containsKey(word) || isInitialWord(word)) return raw.length();
         Integer end = expanded == null ? null : expanded.extraEnds.get(word);
+        // One physical key per English letter. A completion still owns all typed keys.
+        if (end == null && word.length() >= 2 && word.length() < digitCount && word.charAt(0) < 128
+                && digitCount == raw.length() && lockedCount() == 0
+                && displayedEnd(word.toLowerCase(Locale.ROOT), 0, 0) > 0)
+            return word.length();
         int position = end != null ? end : matchedEnd(word, null);
         return position <= 0 ? raw.length() : position;
     }
@@ -1070,17 +1470,24 @@ final class Composition {
     }
 
     String consumeTo(int position) {
+        invalidate();
         if (position <= 0 || position >= raw.length()) {
             clear();
             return "";
         }
         segmented = true;
-        raw.delete(0, position); // advance() already includes a following manual break.
         int consumed = 0;
+        int start = 0;
         for (Lock lock : locks) {
-            if (lock.end <= position) consumed++;
-            else lock.end -= position;
+            int next = afterBreak(lock.end);
+            if (start < position) consumed++;
+            else {
+                lock.end -= position;
+                lock.whenLocked = Math.max(0,lock.whenLocked-position);
+            }
+            start = next;
         }
+        raw.delete(0, position);
         locks.subList(0, consumed).clear();
         if (!later.isEmpty()) {
             List<Lock> remaining = new ArrayList<>(later.tailMap(position).values());
@@ -1161,10 +1568,13 @@ final class Composition {
     boolean empty() { return raw.length() == 0; }
 
     void clear() {
+        invalidate();
+        before = after = "";
         initialKey = null;
         initialWords = null;
         segmented = false;
         pending = null;
+        learningBlocked = false;
         state = State.PINYIN;
         literal.setLength(0);
         Arrays.fill(remembered, (char) 0);

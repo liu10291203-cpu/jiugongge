@@ -55,7 +55,7 @@ final class Build074aTest {
         tap("7", "4", "4", "音/shi");
         EngineWorker.deliver("是", "事", "市", "时");
         check(Keyboard.dispatch.canForget("时") && !Keyboard.dispatch.canForget("市")
-                && Arrays.asList(Keyboard.shown).indexOf("时") == 1, "学习词从第四升至第二，仅有记录的词可忘记");
+                && Arrays.asList(Keyboard.shown).indexOf("时") == 0, "学习词从第四升至第一，仅有记录的词可忘记");
         tap("忘记/时");
         check(!Keyboard.dispatch.canForget("时") && Arrays.asList(Keyboard.shown).indexOf("时") == 3,
                 "折叠候选忘记后原地回到第四位");
@@ -66,7 +66,7 @@ final class Build074aTest {
         tap("7", "4", "4", "音/shi");
         EngineWorker.deliver("是", "事", "市", "时");
         tap("候选切换");
-        check(Keyboard.box.expanded() && Keyboard.expandedWords.indexOf("时") == 1,
+        check(Keyboard.box.expanded() && Keyboard.expandedWords.indexOf("时") == 0,
                 "重新学习后展开面板同步提权");
         tap("忘记/时");
         check(Keyboard.box.expanded() && Keyboard.expandedWords.indexOf("时") == 3

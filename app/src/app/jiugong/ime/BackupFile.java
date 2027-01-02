@@ -191,6 +191,27 @@ final class BackupFile {
                 body.writeUTF("evolution");
                 body.writeInt(bytes.length);
                 body.write(bytes);
+                // Version-4 readers skip unknown typed sections. Keep chunks below
+                // writeUTF's 65535-byte bound even when every byte takes two chars.
+                byte[] extra = data.evolution.extension(journal);
+                bound(extra.length, MAX_LEARNING);
+                body.writeUTF("personal_v1");
+                body.writeInt((extra.length + 31999) / 32000);
+                for (int i = 0; i < extra.length; i += 32000)
+                    row(body, "", new String(extra, i, Math.min(32000, extra.length-i),
+                            java.nio.charset.StandardCharsets.ISO_8859_1));
+                if (!data.evolution.memory.promoted.isEmpty())
+                    section(body, "vocabulary_v1", data.evolution.memory.promoted);
+                if (data.evolution.memory.edits.size() > 0) {
+                    ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+                    data.evolution.memory.edits.write(new DataOutputStream(encoded));
+                    byte[] pairs = encoded.toByteArray();
+                    body.writeUTF("edits_v1");
+                    body.writeInt((pairs.length+31999)/32000);
+                    for (int i=0; i<pairs.length; i+=32000)
+                        row(body, "", new String(pairs,i,Math.min(32000,pairs.length-i),
+                                java.nio.charset.StandardCharsets.ISO_8859_1));
+                }
             }
             section(body, "settings", data.settings);
             rows(body, "words", data.words);
@@ -299,6 +320,8 @@ final class BackupFile {
         if (!withClips && fileSize > WITHOUT_CLIPS) throw new IOException("不含剪贴板的文件超出大小上限");
         BackupData data = new BackupData();
         Set<String> seen = new HashSet<>();
+        Map<String,String> vocabulary = new LinkedHashMap<>();
+        ByteArrayOutputStream personal = new ByteArrayOutputStream(), edits = new ByteArrayOutputStream();
         for (;;) {
             String section = string(input);
             if (section.isEmpty()) break;
@@ -331,6 +354,22 @@ final class BackupFile {
                     default: throw new IOException("数据类型无效");
                 }
                 switch (section) {
+                    case "vocabulary_v1":
+                        require(count <= PersonalMemory.TERMS && value instanceof String
+                                && PersonalMemory.wordEntry(key,(String)value)
+                                && vocabulary.put(key,(String)value) == null, "晋升词表");
+                        break;
+                    case "edits_v1":
+                    case "personal_v1":
+                        ByteArrayOutputStream buffer = section.equals("edits_v1") ? edits : personal;
+                        require(key.isEmpty() && value instanceof String, "组合数据类型");
+                        String chunk = (String) value;
+                        bound(buffer.size() + chunk.length(), MAX_LEARNING);
+                        for (int j = 0; j < chunk.length(); j++) {
+                            require(chunk.charAt(j) < 256, "组合数据");
+                            buffer.write(chunk.charAt(j));
+                        }
+                        break;
                     case "learned":
                         require(value instanceof Integer && data.learned.put(key, (Integer) value) == null, "已学词类型或重复键"); break;
                     case "settings":
@@ -357,6 +396,21 @@ final class BackupFile {
         }
         require(input.available() == trailing && (data.clips != null) == withClips && seen.contains("learned")
                 && seen.contains("words") && seen.contains("hidden") && seen.contains("pins") && seen.contains("settings"), "备份结构");
+        if (seen.contains("personal_v1")) {
+            require(data.evolution != null && data.learned.equals(data.evolution.counts()), "学习分区");
+            data.evolution.extend(personal.toByteArray());
+            data.learned.putAll(data.evolution.counts());
+        }
+        if (seen.contains("vocabulary_v1")) {
+            require(data.evolution != null, "晋升词表分区");
+            vocabulary.forEach(data.evolution.memory::addWord);
+        }
+        if (seen.contains("edits_v1")) {
+            require(data.evolution != null, "纠错分区");
+            DataInputStream pairs = new DataInputStream(new ByteArrayInputStream(edits.toByteArray()));
+            data.evolution.memory.edits.read(pairs);
+            require(pairs.read() == -1, "纠错分区尾部");
+        }
         if (data.evolution != null) {
             WordFrequency.Config config = data.evolution.config;
             if (!config.enabled) data.settings.putIfAbsent(WordFrequency.ENABLED, false);

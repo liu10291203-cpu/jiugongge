@@ -131,7 +131,7 @@ final class FrequencyChecks {
             tap("词/" + chosen);
             settle();
             show();
-            check(data.count(key) == count && rank() == (count < 4 ? 13 : 2),
+            check(data.count(key) == count && rank() == (count < 4 ? 13 : 1),
                     "自定义四次门槛按新计数靠前 #" + count);
         }
         tap("候选切换");
@@ -139,26 +139,26 @@ final class FrequencyChecks {
         check(rank() == 13 && Keyboard.expandedWords.indexOf(chosen) == 12,
                 "调高门槛，已有词即时退出折叠和展开靠前位");
         InputSettings.THRESHOLD.save(settings, "2");
-        check(rank() == 2 && Keyboard.expandedWords.indexOf(chosen) == 1 && data.count(key) == 4,
+        check(rank() == 1 && Keyboard.expandedWords.indexOf(chosen) == 0 && data.count(key) == 4,
                 "调低门槛，不重输、不改计数，已有词立即靠前");
         data.add("token", null);
         data.add("token", null);
         lookup("86536");
-        check(Arrays.asList(Keyboard.shown).indexOf("token") == 1, "英文词共用调低后的门槛");
+        check(Arrays.asList(Keyboard.shown).indexOf("token") == 0, "英文词共用调低后的门槛");
         InputSettings.THRESHOLD.reset(settings);
         check(Arrays.asList(Keyboard.shown).contains("token") && data.count("token") == 2,
                 "单项恢复立即按一次重判英文词，保留两次记录");
         data.add("token", null);
         lookup("86536");
-        check(Arrays.asList(Keyboard.shown).indexOf("token") == 1, "恢复默认后第三次英文词仍靠前");
+        check(Arrays.asList(Keyboard.shown).indexOf("token") == 0, "恢复默认后第三次英文词仍靠前");
         resetWithData();
         enable(true);
-        check(rank() == 2, "重新开启学习后原计数仍能靠前");
+        check(rank() == 1, "重新开启学习后原计数仍能靠前");
         WordFrequency.Entry entry = data.entries().get(0);
         data.delete(entry.key);
         check(rank() == 13 && data.count(key) == 0, "删除学习词立即恢复原排序");
         data.restore(entry);
-        check(rank() == 2 && data.count(key) == 4, "撤销学习词删除恢复次数和排序");
+        check(rank() == 1 && data.count(key) == 4, "撤销学习词删除恢复次数和排序");
         data.clear();
         InputSettings.resetAll(settings, true);
         fresh();
@@ -192,10 +192,10 @@ final class FrequencyChecks {
         byte[] original = Files.readAllBytes(file);
         Map<String, ?> changed = settings.getAll();
         InputSettings.resetAll(settings, false);
-        check(rank() == 2 && Keyboard.rowHeight == 70 && Keyboard.candidateSize == 19
+        check(rank() == 1 && Keyboard.rowHeight == 70 && Keyboard.candidateSize == 19
                 && changed.equals(settings.getAll()), "取消全局恢复不影响当前排序、尺寸和全部设置");
         InputSettings.resetAll(settings, true);
-        check(rank() == 2 && InputSettings.AUTO_CALCULATE.read(settings) && data.count(key) == 4 && data.count("token") == 3,
+        check(rank() == 1 && InputSettings.AUTO_CALCULATE.read(settings) && data.count(key) == 4 && data.count("token") == 3,
                 "全局恢复计算和学习为开，保留中英文已学记录");
         ime.onWindowHidden();
         ime.onWindowShown();
@@ -231,29 +231,30 @@ final class FrequencyChecks {
             settle();
             if (data.count(key) != n) throw new AssertionError("一次点击一次计数");
             show();
-            int expected = n < 3 ? 13 : 2;
-            if (rank() != expected || !Keyboard.shown[0].equals(exact[0]))
+            int expected = n < 3 ? 13 : 1;
+            String leader = n < 3 ? exact[0] : chosen;
+            if (rank() != expected || !Keyboard.shown[0].equals(leader))
                 throw new AssertionError("位移或首选 " + n + " " + rank());
             tap("空格");
-            if (!exact[0].contentEquals(ime.text) || !Keyboard.raw.isEmpty() || data.size() != 1)
+            if (!leader.contentEquals(ime.text) || !Keyboard.raw.isEmpty() || data.size() != 1)
                 throw new AssertionError("空格首选");
-            if (n <= 6 || n == 100) check(data.count(key) == n, "累计 " + n + " 次实测第 " + expected + " 位，空格不变");
+            if (n <= 6 || n == 100) check(data.count(key) == n, "累计 " + n + " 次实测第 " + expected + " 位，空格选当前第一");
         }
         for (int i = 0; i < 100; i++) {
             show();
-            tap("词/" + exact[0]);
-            if (!exact[0].contentEquals(ime.text)) throw new AssertionError("点首选");
+            tap("词/" + chosen);
+            if (!chosen.contentEquals(ime.text)) throw new AssertionError("点首选");
         }
         check(data.size() == 1 && data.count(key) == 100, "点首选和空格各 100 次后立即换框，均取消待确认槽");
         show();
         tap("候选切换");
-        check(Keyboard.expandedWords.indexOf(chosen) == 1 && Keyboard.expandedWords.get(0).equals(exact[0]),
-                "展开在首选后注入，首选不变");
+        check(Keyboard.expandedWords.indexOf(chosen) == 0 && Keyboard.expandedWords.get(1).equals(exact[0]),
+                "展开由达标词领头，原首选紧随");
         enable(false);
         check(Arrays.equals(Keyboard.shown, exact) && Keyboard.expandedWords.equals(Arrays.asList(exact))
                 && data.count(key) == 100, "关闭立即恢复折叠展开全序且保留数据");
         enable(true);
-        check(rank() == 2 && Keyboard.expandedWords.indexOf(chosen) == 1, "原组合重新开启立即生效");
+        check(rank() == 1 && Keyboard.expandedWords.indexOf(chosen) == 0, "原组合重新开启立即生效");
         drain();
         WordFrequency disk = new WordFrequency(ime.getNoBackupFilesDir());
         check(disk.size() == 1 && disk.count(key) == 100, "后台写完后重新打开免备份文件计数一致");
@@ -302,7 +303,7 @@ final class FrequencyChecks {
         check(data.count(key) == 3, "非首位的手动置顶词上屏后也需等待确认");
         show();
         tap("置顶/" + chosen, "置顶/" + exact[0]);
-        check(rank() == 2, "取消置顶恢复已有学习顺序");
+        check(rank() == 1, "取消置顶恢复已有学习顺序");
         enable(false);
         tap("隐藏/" + chosen);
         PersonalWords personalWords = new PersonalWords(personal);
@@ -393,7 +394,7 @@ final class FrequencyChecks {
                 TYPE_NULL, TYPE_CLASS_TEXT};
         for (int type : blocked) {
             show();
-            if (rank() != 2) throw new AssertionError("普通框恢复学习");
+            if (rank() != 1) throw new AssertionError("普通框恢复学习");
             EditorInfo e = new EditorInfo();
             e.inputType = type;
             if (type == TYPE_CLASS_TEXT) e.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
@@ -413,10 +414,13 @@ final class FrequencyChecks {
         }
         check(data.count(key) == 6, "12 类受限会话轮换普通框，不重排、不增加、返回普通框恢复");
         show();
-        check(rank() == 2, "宿主禁止学习后下一会话重新判定");
+        check(rank() == 1, "宿主禁止学习后下一会话重新判定");
         data.clear();
         fresh();
         ime.clipboard.copy(chosen, false);
+        // As in ServiceTest.testPasswordClipboard, mark this as a later copy
+        // even when switching back from a password field took under one ms.
+        ime.clipboard.clip.getDescription().setTimestamp(System.currentTimeMillis() + 1);
         tap("剪贴板");
         act(TextPanel.Action.SELECT, 0);
         check(ime.text.length() > 0 && data.size() == 0, "剪贴板提交不学");
@@ -448,12 +452,12 @@ final class FrequencyChecks {
             tap("词/" + word);
             settle();
             lookup("744");
-            check(Arrays.asList(Keyboard.shown).indexOf(word) == (n < 3 ? target : 1)
-                    && Keyboard.shown[0].equals(base[0]), "真实引擎学习 " + n + " 次，第 "
+            check(Arrays.asList(Keyboard.shown).indexOf(word) == (n < 3 ? target : 0)
+                    && Keyboard.shown[0].equals(n < 3 ? base[0] : word), "真实引擎学习 " + n + " 次，第 "
                     + (Arrays.asList(Keyboard.shown).indexOf(word) + 1) + " 位");
         }
         tap("空格");
-        check(base[0].contentEquals(ime.text), "真实学习排序空格仍取原首选");
+        check(word.contentEquals(ime.text), "真实学习排序空格取已学首选");
         data.clear();
         lookup("744");
         tap("候选切换");
@@ -528,9 +532,9 @@ final class FrequencyChecks {
         }
         FrequencyRanking ranked = new FrequencyRanking(data, c, null, Collections.emptyList(), exact, Collections.emptySet(), 5);
         String[] result = ranked.folded();
-        check(result[2].equals(exact[50]) && result[1].equals(chosen) && exact[12].equals(chosen)
+        check(result[0].equals(exact[50]) && result[1].equals(chosen) && exact[12].equals(chosen)
                 && result.length == exact.length && Collections.frequency(Arrays.asList(result), exact[50]) == 1,
-                "同次按原序注入第 13 和第 51 位且去重，原候选数组未变");
+                "同次同权按最近使用注入第 51 和第 13 位且去重，原候选数组未变");
         List<String> pins = Arrays.asList(exact[0], exact[1]);
         ExpandedCandidates more = ExpandedCandidates.exactGroups(c, exact, k -> Associations.EMPTY);
         more.customExact = Collections.singleton(exact[8]);
@@ -541,9 +545,9 @@ final class FrequencyChecks {
         }
         FrequencyRanking protectedOrder = new FrequencyRanking(data, c, more, pins, exact, Collections.emptySet(), 5);
         result = protectedOrder.folded();
-        check(result[0].equals(exact[0]) && result[1].equals(exact[1]) && result[2].equals(exact[8])
-                && result[3].equals(exact[10]) && result[4].equals(exact[5]) && result[5].equals(exact[9])
-                && result[6].equals(chosen), "单字注入在首选、置顶、自定义和容错之后");
+        check(result[0].equals(exact[0]) && result[1].equals(exact[1]) && result[2].equals(exact[9])
+                && result[3].equals(exact[5]) && result[4].equals(exact[50]) && result[5].equals(chosen)
+                && result[6].equals(exact[2]), "置顶在前，同次同权按最近使用，未学个人词和容错不再提前");
         check(protectedOrder.selection(exact[1]) == null && protectedOrder.selection(exact[8]) == null
                 && protectedOrder.selection(exact[10]) == null, "置顶、自定义和缺少纠正读音的候选均拒绝学习");
         data.clear();
@@ -556,11 +560,9 @@ final class FrequencyChecks {
         List<String> folded = Arrays.asList(capped.folded());
         List<String> opened = new ArrayList<>();
         for (List<String> group : capped.expanded().groups.values()) opened.addAll(group);
-        List<String> promoted = Arrays.asList(exact[14], exact[12], exact[10], exact[8], exact[6]);
-        List<String> ordered = new ArrayList<>(folded);
-        ordered.retainAll(promoted);
-        check(ordered.equals(promoted) && folded.indexOf(exact[4]) >= 4 && folded.get(0).equals(exact[0]),
-                "六个旧单字竞争五个名额，按次数降序，最低次数保持自然顺序");
+        List<String> promoted = Arrays.asList(exact[14], exact[12], exact[10], exact[8], exact[6], exact[4]);
+        check(folded.subList(0, 6).equals(promoted) && folded.get(6).equals(exact[0]),
+                "六个单字按次数全部靠前，原首选随后");
         check(folded.equals(opened), "同组旧单字折叠与展开使用同一排序");
         data.clear();
         check(data.add("一".repeat(7) + "\t" + "yi ".repeat(6) + "yi") == null
@@ -629,7 +631,7 @@ final class FrequencyChecks {
             String[] out = new FrequencyRanking(data, c, null, Collections.emptyList(),
                     exact, Collections.emptySet(), 5).folded();
             long elapsed = System.nanoTime() - start;
-            if (out[0].equals(exact[0]) && out[1].equals(chosen)) kept++;
+            if (out[0].equals(chosen) && out[1].equals(exact[0])) kept++;
             if (i >= 0) times[i] = elapsed;
         }
         Arrays.sort(times);

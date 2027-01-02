@@ -46,10 +46,10 @@ public final class EngineTest {
                     && c.stripOptions().equals(Arrays.asList("ai", hidden)), "前段锁音后隐藏 " + hidden + "，全锁仍可按原位解锁");
         }
         for (String[] sample : new String[][]{
-                {"46", "g h i 4 G H I"}, {"9434", "xie zhe xi yi zi zhei w x y z 9 W X Y Z"},
-                {"534", "lei ke le kei j k l 5 J K L"}, {"834", "te tei t u v 8 T U V"},
-                {"56", "lo j k l 5 J K L"}, {"334", "dei fei de d e f 3 D E F"},
-                {"934", "wei zei ye ze w x y z 9 W X Y Z"}, {"7434", "shei pie qie she pi qi ri si p q r s 7 P Q R S"},
+                {"46", "g h i 4 G H I"}, {"9434", "zhe xie yi xi zi zhei w x y z 9 W X Y Z"},
+                {"534", "lei le ke kei j k l 5 J K L"}, {"834", "te tei t u v 8 T U V"},
+                {"56", "lo j k l 5 J K L"}, {"334", "fei dei de d e f 3 D E F"},
+                {"934", "wei zei ye ze w x y z 9 W X Y Z"}, {"7434", "shei qie she pie qi si ri pi p q r s 7 P Q R S"},
                 {"96", "wo yo w x y z 9 W X Y Z"}, {"342", "dia di ei d e f 3 D E F"}}) {
             type(c, sample[0]);
             check(c.stripOptions().equals(strip(sample[1])), sample[0] + " 左列按指定分级，字母和数字各一次");
@@ -64,7 +64,7 @@ public final class EngineTest {
                 "数字锁退格逐位恢复原键");
         type(c, "2'64");
         check(c.lock("2") && "2'64".equals(c.input()) && c.matchedEnd("你", null) == 4
-                && c.stripOptions().equals(strip("mi ni m n o 6 M N O")), "数字锁跨分词符仅占一键，候选按原偏移消费");
+                && c.stripOptions().equals(strip("ni mi m n o 6 M N O")), "数字锁跨分词符仅占一键，候选按原偏移消费");
         c.clear();
     }
 
@@ -73,7 +73,7 @@ public final class EngineTest {
         check(c.lock("ni") && c.lock("hao") && "ni'hao'a".equals(c.display()),
                 "锁完 ni、hao 后，末段一键显示 a");
         List<String> letters = strip("a b c 2 A B C");
-        List<String> matched = strip("ai bi ci a b c 2 A B C");
+        List<String> matched = strip("bi ai ci a b c 2 A B C");
         check(c.stripOptions().equals(letters), "ni'hao'a 剩 2，左列为小写、本键数字、大写");
         check(c.lockLetter("B") && c.fullyLocked() && "ni'hao'B".equals(c.input())
                 && c.unlockFrom(2) && "ni'hao'2".equals(c.input()) && c.stripOptions().equals(letters),
@@ -93,8 +93,8 @@ public final class EngineTest {
         type(c, "42'6");
         check(!c.stripOptions().contains("hao") && !c.lock("hao"), "两位段不借分词符后的键补全");
         type(c, "64");
-        List<String> choices64 = strip("mi ni m n o 6 M N O");
-        check(c.stripOptions().equals(choices64), "64 左列为 mi、ni、小写、本键数字、大写");
+        List<String> choices64 = strip("ni mi m n o 6 M N O");
+        check(c.stripOptions().equals(choices64), "64 左列为 ni、mi、小写、本键数字、大写");
         check(c.options().contains("ng") && c.expansionOptions().contains("ng") && c.lock("ng"),
                 "隐藏 ng 不影响引擎选项、补查和锁音");
         type(c, "64426");
@@ -102,9 +102,9 @@ public final class EngineTest {
         type(c, "2464");
         check(c.lock("ai") && c.stripOptions().equals(choices64), "前段锁音后剩余 64 使用相同左列");
         for (String[] sample : new String[][]{
-                {"744", "shi pi qi ri si p q r s 7 P Q R S"},
-                {"746", "pin qin pi qi ri si p q r s 7 P Q R S"},
-                {"24", "ai bi ci a b c 2 A B C"}}) {
+                {"744", "shi qi si ri pi p q r s 7 P Q R S"},
+                {"746", "qin pin qi si ri pi p q r s 7 P Q R S"},
+                {"24", "bi ai ci a b c 2 A B C"}}) {
             type(c, sample[0]);
             check(c.stripOptions().equals(strip(sample[1])),
                     sample[0] + " 左列完整顺序，不含需补键的音节");
@@ -322,7 +322,7 @@ public final class EngineTest {
         check(c.lock("xian") && c.lock("zai") && c.separate() && "zai'".equals(c.consumeCandidate("现"))
                 && c.fullyLocked(), "显式边界和尾部分词符随未消耗锁定保留");
         for (int i = 0; i < 93; ++i) if (!c.push('4')) throw new AssertionError("early digit limit");
-        check(!c.push('4') && c.backspace() && !c.push('4') && c.backspace() && c.push('4') && !c.push('4'),
+        check(!c.push('4') && c.unlockFrom(0) && !c.push('4') && c.backspace() && c.push('4') && !c.push('4'),
                 "部分上屏后仅计剩余数字，96 位上限不会因解锁或分词符改变");
         c.clear();
         check(c.lockedCount() == 0 && c.empty() && c.options().isEmpty(), "清空移除全部数字和锁定");
@@ -589,8 +589,8 @@ public final class EngineTest {
                     "f041248b0beb30e3dfa87275b0ba69e60a1f735e6bc958df85b66a59c548324c"},
             {"53", "le", "了", "9c314008f0886028e1fd2d14ed3ea1cc9675fc8ba853726c1f150dc625c48bd4",
                     "b9e0b894b32eaa24881ccb86a4ed500be0f7c4c2376355304ff22b51d924393b"},
-            {"64", "ni", "你", "8c84656e6fb7ac82651ee297195d978d51ab6e62a0a7ca5f85afb51287e3f415",
-                    "ac3c187d549b1332dedad7895a78393206c94d65182ffbd34e30fed0d6d6a68a"},
+            {"64", "ni", "你", "e73093eb79016256abe3ff13404b2e5f76be56a7b598c31cd678f1ed618eb4f7",
+                    "8db985f7d01da8da0d95fa3dc326006f25779fb2ef29fd6441c4bbadfd0a4ba7"},
             {"6442", "ni'ha", "你哈", "dc1c27f18f3b6778f31ba07ba170c3f2de7e73922366ba652fb28d007963290a",
                     "41760bb3bf837406bc766eccd841e788cdd0b33bb64753c0e4e9259dafddeed7"},
             {"64426", "ni'hao", "你好", "82fc46e4a7c688a0580d03b83e06a92be5506a73a131a9378ac7007b9c07fbcf",
@@ -649,12 +649,12 @@ public final class EngineTest {
              "e4abc1f5d252775d149453bcf1d67d0029cb48ac95fcc5e4bae32b3eb17154ae",
              "9e2af59faf75ea22fe93cbd4bd4e7110f36d9189889b5258f26912fddc703ec9"},
             {"64748696426", "n ni ni's ni'si mi'shu ni'shuo ni'shuo'w ni'shuo'wo ni'shuo'wo'h ni'shuo'wo'ha ni'shuo'wo'hao",
-             "290c55233a266faa3ae9dc56cd8689bd8de6156b0baa19777df5a57b6f3f4843",
-             "4a48bc8e5661113728a19fb8dff5fc2429ddea814eaae194295a3ab056505cc0"},
+             "e131d700ced2099d2ab3141f4963b413c977ba1bb829e08cbc1e1797fabee7b5",
+             "0e7805d39263ec584f8ee7a11e93faa14388b717dedefb6c848f1ec7939d283d"},
             // At key ten 0.1.30 left the last digit unread after can'kao'zhe.
             {"22652694343", "a ba ban bao'k ban'ka can'kao can'kao'w can'kao'yi can'kao'zhe can'kao'zhe'h' can'kao'zhe'ge",
-             "94fd8e42c02f83577a915ad1e23d58bae0d77715d9d7a3f0204fea62a7f451b2",
-             "60f8a9788ca484b33ef2de70510dc58dd25b371f2a6af7025d2e3458e04ce374"}
+             "b94aa0ca7f0fb22c363193682e02f002e46c2a95209ece336c0cf5bf2fe3d054",
+             "e298bee705f76ed95970d67bb2f887cf7fed29d5249f0e36b1838ec50df235db"}
         }) {
             c.clear();
             StringBuilder digests = new StringBuilder(), exact = new StringBuilder();
@@ -720,9 +720,9 @@ public final class EngineTest {
             {"64'7486", "你说", "ni'shuo", "66783d0e8a4a273c7c4b8eb554faeb927e1dd989a498dfefc59a273ea9d630c0",
                     "2e0bde105c82c1bda4bde27d7f7287fccb4866b6594fd2295acf74e47c524125"},
             {"64748696426", "你说我好", "ni'shuo'wo'hao", "57e4a3708a3760fcc042d0a4bc019a0b71a9e9ef5e18f0539bdf81f8030edf41",
-                    "8cce980aece1d8caf7e8d6a276f631824654f2b70e4fd567126b9c98aa82ba1e"},
-            {"64", "你", "ni", "8c84656e6fb7ac82651ee297195d978d51ab6e62a0a7ca5f85afb51287e3f415",
-                    "ac3c187d549b1332dedad7895a78393206c94d65182ffbd34e30fed0d6d6a68a"},
+                    "fdd5b99603e52ca0901e5bc12969c0e2d999dbe4051759a0fb8132441f5033e2"},
+            {"64", "你", "ni", "e73093eb79016256abe3ff13404b2e5f76be56a7b598c31cd678f1ed618eb4f7",
+                    "8db985f7d01da8da0d95fa3dc326006f25779fb2ef29fd6441c4bbadfd0a4ba7"},
             {"5555", "基金经理", "j'j'j'l", "fefbf9a49ef80e2dacbcc9a3c6ff2ce50901d63d25dfe5c2a029099eaf9f5a27",
                     "fefbf9a49ef80e2dacbcc9a3c6ff2ce50901d63d25dfe5c2a029099eaf9f5a27"},
             {"776946", "拼音", "q'po'xin", "ec02fb8c0e1b7b74d0034b09f886b689219c68138805a3d2b6b3bbb6bcc88637",
@@ -823,7 +823,7 @@ public final class EngineTest {
         check(!c.lock("mi") && !c.lock("ni hao") && c.input().equals("ni'426"),
                 "拒绝锁定不匹配的拼音或整段");
         c.backspace();
-        check(c.input().equals("64426") && c.lockedCount() == 0, "退格先解锁，保留全部数字");
+        check(c.input().equals("ni'42") && c.lockedCount() == 1, "退格删锁区后追加的末位，保留前锁");
         c.clear();
         for (String[] sample : new String[][]{
                 {"64426", "ni'hao", "你好"},
@@ -867,8 +867,8 @@ public final class EngineTest {
         type(c, "64");
         String[] full = {"你","嗯","米","迷","拟","你好","泥"};
         List<String> mix = Arrays.asList(c.filterCandidates(full));
-        check(mix.subList(0,5).equals(Arrays.asList("你", "嗯", "那个", "美国", "你好"))
-                && Collections.frequency(mix,"你好")==1 && mix.size()==22 && "那个".equals(mix.get(2))
+        check(mix.subList(0,5).equals(Arrays.asList("你", "嗯", "米", "那个", "美国"))
+                && Collections.frequency(mix,"你好")==1 && mix.size()==22 && "那个".equals(mix.get(3))
                 && "泥".equals(mix.get(mix.size()-1)), "完整单音节优先，简拼按词频进入前五、跨来源去重");
         c.clear();
         check(Rime.lookup("").length == 0, "空输入无候选");
@@ -983,7 +983,7 @@ public final class EngineTest {
                 CandidateBox.Flow flow = new CandidateBox.Flow(360);
                 for (List<String> group : groups.values()) {
                     for (int i = 0; i < group.size(); ++i)
-                        flow.place(CandidateBox.MIN_WORD_DP, i == 0);
+                        flow.place(CandidateBox.MIN_WORD_DP, CandidateBox.Kind.FLOW);
                 }
                 int viewport = CandidateBox.expandedBodyHeight(62, 7, CandidateBox.COLLAPSED_HEIGHT_DP,
                         CandidateBox.EXPANDED_HEADER_DP) - 4 - 62;

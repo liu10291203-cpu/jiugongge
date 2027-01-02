@@ -41,7 +41,10 @@ final class BackupData {
         if (expected.day != evolution.day || expected.records.size() != evolution.records.size()) return false;
         for (WordFrequency.Entry entry : evolution.records.values())
             if (!entry.same(expected.records.get(entry.key))) return false;
-        return true;
+        try { return Arrays.equals(evolution.extension(true), expected.extension(true))
+                && evolution.memory.promoted.equals(expected.memory.promoted)
+                && evolution.memory.edits.same(expected.memory.edits); }
+        catch (IOException invalid) { return false; }
     }
 
     int pinCount() {
@@ -52,6 +55,7 @@ final class BackupData {
 
     String summary() {
         return "已学词 " + (evolution == null ? learned.size() : evolution.portable().records.size()) + "　常用语 " + (phrases == null ? 0 : phrases.size())
+                + (evolution == null ? "" : "　组合关系 " + evolution.memory.edges.size()+"　删改证据 "+evolution.memory.edits.size())
                 + "\n我的词语 " + words.size() + "　置顶 " + pinCount() + "　隐藏 " + hidden.size()
                 + "\n设置 " + settings.size() + "　剪贴板 " + (clips == null ? "未包含" : clips.size());
     }
@@ -170,9 +174,22 @@ final class BackupData {
             int tab = key.indexOf('\t');
             return tab > 0 && removed.contains(key.substring(0, tab + 1) + WordFrequency.readingDigits(key.substring(tab + 1)));
         });
+        Set<String> keep = new HashSet<>();
+        for (List<String> words : result.pins.values()) keep.addAll(words);
+        for (String row : result.words) keep.add(row.substring(0, row.indexOf('\t')));
         if (result.learned.size() > WordFrequency.LIMIT) {
+            Map<String,Integer> ages = new HashMap<>();
+            for (BackupData source : Arrays.asList(local, incoming)) {
+                if (source.evolution == null) continue;
+                for (WordFrequency.Entry entry : source.evolution.records.values()) {
+                    if (entry.counted() && Objects.equals(result.learned.get(entry.key), entry.count))
+                        ages.merge(entry.key, source.evolution.day - entry.day, Math::min);
+                }
+            }
             List<String> ranked = new ArrayList<>(result.learned.keySet());
-            ranked.sort(Comparator.<String>comparingInt(result.learned::get).reversed()
+            ranked.sort(Comparator.comparing((String key) -> !keep.contains(key.split("\t", 2)[0]))
+                    .thenComparingInt(key -> ages.getOrDefault(key, 0))
+                    .thenComparing(Comparator.<String>comparingInt(result.learned::get).reversed())
                     .thenComparing(key -> !local.learned.containsKey(key)).thenComparing(Comparator.naturalOrder()));
             plan.lostWords = ranked.size() - WordFrequency.LIMIT;
             for (String key : ranked.subList(WordFrequency.LIMIT, ranked.size())) result.learned.remove(key);
@@ -190,6 +207,7 @@ final class BackupData {
             for (String row : result.hidden) hiddenWords.add(row.substring(0, row.indexOf('\t')));
             for (BackupData source : Arrays.asList(local, incoming)) {
                 if (source.evolution == null) continue;
+                result.evolution.memory.merge(source.evolution.memory, today - source.evolution.day);
                 for (WordFrequency.Entry entry : source.evolution.at(today)) {
                     if (entry.counted()) {
                         if (!Objects.equals(result.learned.get(entry.key), entry.count)) continue;
@@ -203,40 +221,41 @@ final class BackupData {
                     });
                 }
             }
+            result.evolution.memory.trim(keep);
             result.evolution.addLegacy(result.learned);
-            plan.lostWords += result.evolution.trimMerged();
+            plan.lostWords += result.evolution.trimMerged(keep);
             result.learned.keySet().retainAll(result.evolution.records.keySet());
         }
         plan.restored = result.settings.size() - plan.kept;
         if (local.phrases != null || incoming.phrases != null) {
-            List<Map.Entry<String, String>> merged = new ArrayList<>(union(local.phrases, incoming.phrases));
+            List<Map.Entry<String, String>> merged = mergeCopies(local.phrases, incoming.phrases);
             plan.lostPhrases = Math.max(0, merged.size() - LocalTexts.Phrases.LIMIT);
             result.phrases = merged.subList(0, merged.size() - plan.lostPhrases);
         }
         if (incoming.clips == null) result.clips = local.clips;
         else {
-            // Edits can deliberately produce duplicate texts. Match copies one for one
-            // across backups, without collapsing distinct rows within either list.
-            List<String> merged = new ArrayList<>();
-            Map<String, Integer> copies = new HashMap<>();
-            if (local.clips != null) for (Map.Entry<String, Boolean> clip : local.clips) {
-                merged.add(clip.getKey());
-                copies.merge(clip.getKey(), 1, Integer::sum);
-            }
-            for (Map.Entry<String, Boolean> clip : incoming.clips) {
-                String text = clip.getKey();
-                int n = copies.getOrDefault(text, 0);
-                if (n > 0) copies.put(text, n - 1);
-                else merged.add(text);
-            }
-            result.clips = new ArrayList<>();
-            for (String text : merged) {
-                if (result.clips.size() == LocalTexts.History.LIMIT) break;
-                result.addClip(text, false);
-            }
+            List<Map.Entry<String, Boolean>> merged = mergeCopies(local.clips, incoming.clips);
+            result.clips = new ArrayList<>(merged.subList(0, Math.min(merged.size(), LocalTexts.History.LIMIT)));
             plan.lostClips = merged.size() - result.clips.size();
         }
         return plan;
+    }
+
+    // Phrases and edited clips may have identical rows. Match copies one for
+    // one across devices without collapsing distinct rows within either list.
+    private static <Item> List<Item> mergeCopies(List<Item> local, List<Item> incoming) {
+        List<Item> merged = new ArrayList<>();
+        Map<Item, Integer> copies = new HashMap<>();
+        if (local != null) for (Item item : local) {
+            merged.add(item);
+            copies.merge(item, 1, Integer::sum);
+        }
+        if (incoming != null) for (Item item : incoming) {
+            int n = copies.getOrDefault(item, 0);
+            if (n > 0) copies.put(item, n - 1);
+            else merged.add(item);
+        }
+        return merged;
     }
 
     private static <Item> Set<Item> union(List<Item> local, List<Item> other) {

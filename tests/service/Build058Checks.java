@@ -59,7 +59,7 @@ final class Build058Checks {
             choose("hao");
             if (expanded) tap("候选切换");
             String letters = "a b c 2 A B C";
-            String matched = "ai bi ci " + letters;
+            String matched = "bi ai ci " + letters;
             check(Keyboard.box.expanded() == expanded && "ni'hao'a".equals(Keyboard.display)
                     && letters.equals(String.join(" ", Keyboard.syllables)), "末段 2 有两组字母和中间的 2，展开=" + expanded);
             choose("a");
@@ -86,11 +86,11 @@ final class Build058Checks {
                     "无锁的 24 删回 2 只剩字母和数字，展开=" + expanded);
         }
         for (String[] sample : new String[][]{
-                {"64", "你", "ni", "mi ni", "m n o 6 M N O"},
-                {"744", "是", "shi", "shi pi qi ri si", "p q r s 7 P Q R S"},
-                {"746", "亲", "qin", "pin qin pi qi ri si", "p q r s 7 P Q R S"},
-                {"24", "比", "bi", "ai bi ci", "a b c 2 A B C"},
-                {"9434", "这", "zhe", "xie zhe xi yi zi zhei", "w x y z 9 W X Y Z"}}) {
+                {"64", "你", "ni", "ni mi", "m n o 6 M N O"},
+                {"744", "是", "shi", "shi qi si ri pi", "p q r s 7 P Q R S"},
+                {"746", "亲", "qin", "qin pin qi si ri pi", "p q r s 7 P Q R S"},
+                {"24", "比", "bi", "bi ai ci", "a b c 2 A B C"},
+                {"9434", "这", "zhe", "zhe xie yi xi zi zhei", "w x y z 9 W X Y Z"}}) {
             lookup(sample[0]);
             String expected = sample[3] + " " + sample[4];
             check(expected.equals(String.join(" ", Keyboard.syllables)),

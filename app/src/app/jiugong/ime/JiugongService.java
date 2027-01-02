@@ -17,13 +17,24 @@ public final class JiugongService extends InputMethodService {
     private Keyboard keyboard;
     private final CandidateBox candidateBox = new CandidateBox();
     private final DeleteEdits deletions = new DeleteEdits();
-    private boolean hiddenInput;
+    private InputTrace inputTrace;
+    private boolean hiddenInput, terminalInput, toolsRestricted, clipboardAllowed;
     private String editorPackage;
     private int editorType, editorField;
     private InputConnection pendingEditor;
     private Composition composition;
     private Composition suspended;
     private long revision;
+    private Calibration calibration;
+    private boolean paged;
+
+    private void exposure(boolean panel, boolean page, int[] ranks, String[] visible) {
+        if (!viewActive || loading || !logEditorAllowed || !ordinaryText() || editing != null
+                || composition.empty() || inputTrace == null || !inputTrace.recording()) return;
+        paged |= page;
+        inputTrace.exposure(revision,panel,page,ranks,visible);
+        if (calibration != null) calibration.expose(visible,page);
+    }
     private Composition beforeCommit;
     private String committedWord;
     private int committedPosition = -1;
@@ -85,7 +96,8 @@ public final class JiugongService extends InputMethodService {
     private String stagedAuto;
 
     private boolean canForget(String word) {
-        return editing == null && learningAllowed && frequency != null && frequency.hasLearning(word);
+        return editing == null && learningAllowed && !composition.learningBlocked()
+                && frequency != null && frequency.hasLearning(word);
     }
 
     // Exists only during one uninterrupted composition in an eligible editor.
@@ -94,6 +106,7 @@ public final class JiugongService extends InputMethodService {
         int position;
         String text = "", spelling = "";
         boolean tapped;
+        int phrases;
 
         Parts(InputConnection editor, int position) {
             this.editor = editor;
@@ -106,6 +119,7 @@ public final class JiugongService extends InputMethodService {
 
         String append(String key, boolean tap, int after, boolean done) {
             int split = key.indexOf('\t');
+            if (split > 1) phrases++;
             boolean prior = !text.isEmpty();
             text += key.substring(0, split);
             spelling += (prior ? " " : "") + key.substring(split + 1);
@@ -125,6 +139,14 @@ public final class JiugongService extends InputMethodService {
             keyboard.loadLayouts(store);
             if (viewActive && activeTool == null && !keyboard.expanded()) drawLayout();
         }
+        if (key == null || InputSettings.MEMORY.key.equals(key)) {
+            learning.breakSequence();
+            oldLead = null;
+            if (inputActive && !composition.empty() && !composition.isLiteral()) refresh();
+        }
+        if (InputSettings.CALIBRATED.key.equals(key)) rerank();
+        if (InputSettings.NEURAL.key.equals(key) && inputActive && composition.neuralEligible()) refresh();
+        if (InputSettings.BEAM.key.equals(key) && inputActive && composition.beamEligible()) refresh();
         if (key == null || WordFrequency.ENABLED.equals(key)) {
             learningEnabled = InputSettings.LEARNING.read(store);
             if (!learningEnabled) { parts = null; learning.clear(); }
@@ -143,7 +165,8 @@ public final class JiugongService extends InputMethodService {
             quickSymbols = Collections.emptyList();
             drawBar();
         }
-        if ((key == null || InputSettings.ROW_HEIGHT.key.equals(key) || InputSettings.CANDIDATE_HEIGHT.key.equals(key))
+        if ((key == null || InputSettings.ROW_HEIGHT.key.equals(key) || InputSettings.CANDIDATE_HEIGHT.key.equals(key)
+                || InputSettings.CANDIDATE_SIZE.key.equals(key))
                 && viewActive && keyboard != null) {
             boolean resized = updateSizes();
             if (adjustingHeight) keyboard.previewHeight(heightText());
@@ -155,6 +178,12 @@ public final class JiugongService extends InputMethodService {
     private String enterLabel = "回车";
     private boolean noEnterAction;
     private String[] words = {};
+    private NeuralRank decision;
+    private String oldLead;
+    private boolean useMemory() {
+        return useLearning() && InputSettings.MEMORY.read(settings);
+    }
+    private int winner;
     private String[] primary = Associations.EMPTY;
     private CandidatePins pinStore;
     private PersonalWords personal;
@@ -184,6 +213,11 @@ public final class JiugongService extends InputMethodService {
         symbolStore = getSharedPreferences("symbols", MODE_PRIVATE);
         settings = getSharedPreferences("settings", MODE_PRIVATE);
         frequency = WordFrequency.get(getNoBackupFilesDir(), clock);
+        frequency.protect(() -> {
+            Set<String> protectedWords = new CandidatePins(candidates).all();
+            for (PersonalWords.Entry entry : new PersonalWords(candidates).words()) protectedWords.add(entry.word);
+            return protectedWords;
+        });
         learning = new LearningSession(frequency, clock, this::target);
         frequency.onManage(() -> {
             parts = null;
@@ -203,6 +237,7 @@ public final class JiugongService extends InputMethodService {
         monitor = new ClipboardMonitor(getSystemService(ClipboardManager.class), history, guard, () -> {
             if (windowVisible && viewActive && panel != null && panel.clipboard) openPanel(true);
         });
+        history.onClear(monitor::historyCleared);
         Associations initials = null;
         try (InputStream table = getAssets().open("initials.tsv")) {
             initials = new Associations(table);
@@ -242,6 +277,9 @@ public final class JiugongService extends InputMethodService {
         if (keyboard != null) keyboard.clear();
         keyboard = new Keyboard(this, new Keyboard.Listener() {
             @Override public void key(String action) { loggedKey(action); }
+            @Override public void exposed(boolean panel, boolean page, int[] ranks, String[] visible) {
+                exposure(panel,page,ranks,visible);
+            }
             @Override public boolean canForget(String word) { return JiugongService.this.canForget(word); }
         }, candidateBox);
         keyboard.loadLayouts(settings);
@@ -269,55 +307,63 @@ public final class JiugongService extends InputMethodService {
     private void stopEditorLog() {
         logSession++;
         if (logs != null) logs.updateEditor(false);
+        if (inputTrace != null) inputTrace.updateEditor(false);
     }
 
     private boolean logDetails() {
         return logs != null && editing == null && viewActive && logs.recording();
     }
 
+    // A staged prefix still belongs to its editor while another keyboard page is visible.
+    private boolean hasPendingSentence() {
+        return composition.hasPending() || (suspended != null && suspended.hasPending());
+    }
+
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
         if (logs == null) logs = LogBridge.current();
+        inputTrace = InputTrace.current();
         deletions.clear();
         learning.clear();
         int type = info == null ? 0 : info.inputType;
         stopEditorLog();
-        hiddenInput = info == null || InputPolicy.hidden(type);
-        monitor.switchInput(hiddenInput);
+        boolean terminal = info != null && InputPolicy.terminal(type, info.packageName);
+        hiddenInput = info == null || terminal || InputPolicy.hidden(type);
+        toolsRestricted = info == null || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        boolean pending = hasPendingSentence();
         boolean keep = restarting && inputActive && info != null
-                && (!composition.hasPending() || editorField == info.fieldId)
+                && (!pending || editorField == info.fieldId)
                 && ((editorPackage != null && !editorPackage.isEmpty() && editorPackage.equals(info.packageName))
-                    || (composition.hasPending() && Objects.equals(editorPackage, info.packageName)
+                    || (pending && Objects.equals(editorPackage, info.packageName)
                         && pendingEditor != null && pendingEditor == getCurrentInputConnection()))
-                && InputPolicy.compatible(editorType, type);
+                && terminalInput == terminal && InputPolicy.compatible(editorType, type);
         // A restart may carry a composition from a previously restricted field.
         logEditorAllowed = ordinaryLogEditor(info) && (!keep || composition.idle() || logEditorAllowed);
         if (!keep) finishSentence();
-        else if (composition.hasPending()) pendingEditor = getCurrentInputConnection();
+        else if (pending) pendingEditor = getCurrentInputConnection();
         editorField = info == null ? 0 : info.fieldId;
         if (keep) {
+            // A restart may lift the field restriction. It cannot make earlier keys learnable.
+            if (!learningAllowed) {
+                composition.blockLearning();
+                if (suspended != null) suspended.blockLearning();
+            }
             Parts same = composition.hasPending() ? parts : null;
             resetEditorContext(false);
             if (same != null && same.editor == pendingEditor) parts = same;
         } else resetSession();
         editorPackage = info == null ? null : info.packageName;
         logEditorPackage = logEditorAllowed ? editorPackage : null;
-        editorType = type;
         inputActive = true;
         viewActive = false;
         selection.update(info == null ? -1 : info.initialSelStart, info == null ? -1 : info.initialSelEnd);
         enterLabel = EnterActionLabel.text(info == null ? 0 : info.imeOptions);
         noEnterAction = info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
-        chinese = InputPolicy.chineseAllowed(type);
-        address = InputPolicy.address(type);
-        phone = InputPolicy.phone(type);
+        configureEditor(type, terminal, keep);
         learnedSearch = isLearnedSearch(info);
         learningAllowed = canLearn(info);
-        if (!keep) {
-            temporaryEnglish = typedEnglish = false;
-            mode = chinese && !address ? Mode.PINYIN : InputPolicy.numeric(type) ? Mode.NUMBERS : Mode.LETTERS;
-            numberReturnMode = Mode.LETTERS;
-        }
+        clipboardAllowed = clipboardEditor(info);
+        monitor.switchInput(!clipboardAllowed);
         lastUpperTap = 0;
         upper = upperLocked = manualCase = false;
         sentenceStart = true;
@@ -326,21 +372,47 @@ public final class JiugongService extends InputMethodService {
         if (keyboard != null) drawLayout();
     }
 
+    private void configureEditor(int type, boolean terminal, boolean keep) {
+        editorType = type;
+        terminalInput = terminal;
+        chinese = InputPolicy.chineseAllowed(type) || terminal;
+        address = InputPolicy.address(type);
+        phone = InputPolicy.phone(type);
+        if (!keep) {
+            temporaryEnglish = typedEnglish = false;
+            mode = ordinaryText() ? Mode.PINYIN : InputPolicy.numeric(type) ? Mode.NUMBERS : Mode.LETTERS;
+            numberReturnMode = Mode.LETTERS;
+        }
+    }
+
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         logEditorAllowed &= inputActive && ordinaryLogEditor(info) && editorField == info.fieldId
                 && Objects.equals(logEditorPackage, info.packageName);
         if (logs != null) logs.updateEditor(logEditorAllowed);
-        hiddenInput |= info == null || InputPolicy.hidden(info.inputType);
-        if (hiddenInput) {
-            monitor.switchInput(true);
-            deletions.clear();
+        if (inputTrace != null) inputTrace.updateEditor(logEditorAllowed, "ordinary_text");
+        int type = info == null ? 0 : info.inputType;
+        boolean terminal = info != null && InputPolicy.terminal(type, info.packageName);
+        hiddenInput |= info == null || terminal || InputPolicy.hidden(type);
+        toolsRestricted |= info == null || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+                || terminalInput != terminal;
+        // A view-only callback may tighten the editor policy. Never carry a
+        // composition into a password field, or grant the terminal exception here.
+        if (chinese && !InputPolicy.chineseAllowed(type) && !(terminalInput && terminal)) {
+            resetSession();
+            configureEditor(type, false, false);
         }
+        if (hiddenInput) deletions.clear();
         viewActive = true;
         boolean allowed = learningAllowed;
         learnedSearch |= isLearnedSearch(info);
         learningAllowed = learningAllowed && canLearn(info);
-        if (!learningAllowed) { parts = null; learning.clear(); }
+        clipboardAllowed &= clipboardEditor(info);
+        if (!clipboardAllowed) monitor.switchInput(true);
+        if (!learningAllowed) {
+            parts = null;
+            learning.clear();
+        }
         if (allowed != learningAllowed) rerank();
         readUpperSetting();
         updateMonitor();
@@ -351,7 +423,7 @@ public final class JiugongService extends InputMethodService {
     @Override public void onFinishInputView(boolean finishing) {
         stopEditorLog();
         if (finishing) logEditorPackage = null;
-        boolean preserve = !finishing && editing == null && composition.hasPending();
+        boolean preserve = !finishing && editing == null && hasPendingSentence();
         if (!preserve) editorPackage = null;
         viewActive = false;
         heldEnter = 0;
@@ -399,6 +471,7 @@ public final class JiugongService extends InputMethodService {
         frequency.onManage(null);
         getSharedPreferences(LocalTexts.PHRASES, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(phraseListener);
         settings.unregisterOnSharedPreferenceChangeListener(settingChanged);
+        history.onClear(null);
         monitor.pause();
         resetSession();
         super.onDestroy();
@@ -423,7 +496,7 @@ public final class JiugongService extends InputMethodService {
         boolean hadTool = activeTool != null || panel != null || adjustingHeight;
         learning.clear();
         heldEnter = 0;
-        if (!composition.hasPending()) editorPackage = null;
+        if (!hasPendingSentence()) editorPackage = null;
         windowVisible = false;
         deletions.clear();
         dismissCalculation();
@@ -446,7 +519,7 @@ public final class JiugongService extends InputMethodService {
             drawBar();
         }
         // A pending lookup may own queued selections that must not run after hiding.
-        if (composition.hasPending()) {
+        if (hasPendingSentence()) {
             pauseSentence();
         } else if (!composition.empty() || suspended != null) {
             resetSession();
@@ -454,7 +527,7 @@ public final class JiugongService extends InputMethodService {
         }
     }
 
-    private boolean ordinaryText() { return chinese && !address; }
+    private boolean ordinaryText() { return chinese && !address && !hiddenInput; }
 
     private static boolean isLearnedSearch(EditorInfo info) {
         return info != null && InputPolicy.LEARNED_SEARCH.equals(info.privateImeOptions);
@@ -462,16 +535,25 @@ public final class JiugongService extends InputMethodService {
 
     private boolean allowHistory() { return ordinaryText() && !learnedSearch; }
 
-    private boolean useLearning() { return editing == null && learningAllowed && learningEnabled; }
+    private boolean useLearning() {
+        return editing == null && learningAllowed && learningEnabled && !composition.learningBlocked();
+    }
 
     private boolean canLearn(EditorInfo info) {
-        return info != null && allowHistory() && InputPolicy.chineseAllowed(info.inputType)
+        return info != null && allowHistory() && !LogPolicy.web(info.inputType, info.packageName)
+                && InputPolicy.chineseAllowed(info.inputType)
                 && !InputPolicy.address(info.inputType) && !InputPolicy.phone(info.inputType)
                 && (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0;
     }
 
+    private boolean clipboardEditor(EditorInfo info) {
+        // Text fields may opt out of personalization independently of the clipboard.
+        return info != null && !learnedSearch && !terminalInput && !hiddenInput
+                && InputPolicy.chineseAllowed(info.inputType);
+    }
+
     private boolean canMonitor() {
-        return inputActive && viewActive && windowVisible && !hiddenInput && allowHistory();
+        return inputActive && viewActive && windowVisible && clipboardAllowed;
     }
 
     private void updateMonitor() {
@@ -506,6 +588,11 @@ public final class JiugongService extends InputMethodService {
 
     private void resetEditorContext(boolean keepNumberKeys) {
         revision++;
+        calibration = null;
+        paged = false;
+        if (composition != null) composition.before = composition.after = "";
+        if (beforeCommit != null) beforeCommit.before = beforeCommit.after = "";
+        if (suspended != null) suspended.before = suspended.after = "";
         forgetCalculation();
         parts = null;
         forgetContext();
@@ -528,6 +615,8 @@ public final class JiugongService extends InputMethodService {
         pendingEditor = null;
         stagedAuto = null;
         candidateBox.clear();
+        decision = null;
+        oldLead = null;
         expanded = engineMore = null;
         ranked = null;
         engineWords = primary = words = Associations.EMPTY;
@@ -596,7 +685,8 @@ public final class JiugongService extends InputMethodService {
     }
 
     private boolean toolsAllowed() {
-        if (!allowHistory() || hiddenInput || !composition.idle() || hasSuggestions() || calculation != null) return false;
+        if (toolsRestricted || learnedSearch || !(ordinaryText() || terminalInput)
+                || !composition.idle() || hasSuggestions() || calculation != null) return false;
         return editing == null || (!editing.clipboard && canMonitor() && suspended == null);
     }
 
@@ -644,7 +734,7 @@ public final class JiugongService extends InputMethodService {
                 break;
             case "剪贴板":
                 // Only an explicit open imports the current clip. Redrawing after clear/delete must not.
-                if (canMonitor()) monitor.collect();
+                if (canMonitor()) monitor.resume();
                 openPanel(true);
                 break;
             case "常用语": openPanel(false); break;
@@ -921,10 +1011,18 @@ public final class JiugongService extends InputMethodService {
 
     private void refresh() {
         revision++;
+        calibration = null;
+        paged = false;
+        final long queryRevision = revision;
         final long calculationStarted = System.nanoTime();
+        composition.invalidate();
+        CursorContext.read(composition, target(), editing == null && learningAllowed && ordinaryText()
+                && !composition.learningBlocked(), CursorContext.WINDOW);
         final long session = logSession;
         final boolean recordCandidates = logDetails();
+        final String detailedInput = composition.input();
         clearSuggestions();
+        decision = null;
         expanded = engineMore = null;
         ranked = null;
         engineWords = primary = words = Associations.EMPTY;
@@ -950,41 +1048,90 @@ public final class JiugongService extends InputMethodService {
         loading = true;
         failed = false;
         drawBar();
-        engine.query(composition, pins, (result, ready) -> {
+        EnglishMix mix = new EnglishMix();
+        boolean neural = ordinaryText() && InputSettings.NEURAL.read(settings) && pins.isEmpty()
+                && composition.neuralEligible();
+        Runnable publish = () -> {
+            if (queryRevision != revision) return;
             loading = false;
-            failed = result == null;
-            engineWords = failed ? Associations.EMPTY : result;
-            engineMore = ready;
-            mergeCandidates();
             drawBar();
             if (logs != null) {
                 logs.candidateCalculation((System.nanoTime() - calculationStarted) / 1_000_000L);
-                if (recordCandidates && session == logSession && logDetails()) logs.candidates(words);
+                if (recordCandidates && session == logSession && logDetails()) logs.candidates(detailedInput, words);
             }
+            if (session == logSession && inputTrace != null) inputTrace.candidates(detailedInput, words);
             waiting = false;
             while (!waiting && !deferred.isEmpty()) deferred.removeFirst().run();
+            // Switching to 123 stops a held key as the old layout detaches.
+            // Its END may precede the queued ticks that just ran.
+            if (mode == Mode.NUMBERS) deletions.finish(target());
+        };
+        engine.query(composition, pins, ordinaryText() && InputSettings.BEAM.read(settings), neural, (result, ready) -> {
+            if (queryRevision != revision) return;
+            failed = result == null;
+            engineWords = failed ? Associations.EMPTY : result;
+            engineMore = ready;
+            NeuralRank initial = mergeCandidates(mix, neural && ready != null);
+            NeuralRank request = neural && ready == null && expanded != null && !expanded.personalPaths.isEmpty()
+                    ? mergeCandidates(mix, true) : initial;
+            if (request == null) {
+                publish.run();
+                return;
+            }
+            // Remain in the normal loading state. Space and enter are deferred
+            // until the final order is available. Cancelled revisions never publish.
+            words = Associations.EMPTY;
+            expanded = null;
+            ranked = null;
+            engine.score(request, index -> {
+                if (queryRevision != revision) return;
+                decision = request;
+                winner = index;
+                // Preferences, learning and personal filters may have changed in flight.
+                mergeCandidates(mix, false);
+                publish.run();
+            });
         }, more -> {
+            if (queryRevision != revision) return;
             engineMore = more;
+            if (loading) return;
             String[] previous = words;
-            mergeCandidates();
+            mergeCandidates(mix, false);
             if (!Arrays.equals(previous, words)
                     || (keyboard != null && (keyboard.expanded() || words.length == 0))) drawBar();
         });
     }
 
     // Both worker callbacks and an immediate hide start from the untouched engine results.
-    private void mergeCandidates() {
+    private void mergeCandidates() { mergeCandidates(null, false); }
+
+    private NeuralRank mergeCandidates(EnglishMix mix, boolean requestScore) {
         if (failed) matches.clear();
         else matches = personal.match(composition, ordinaryText(), matches);
         String[] result = matches.prepend(engineWords);
         ExpandedCandidates ready = ExpandedCandidates.personalize(composition, engineWords, engineMore,
                 matches.exact, matches.abbreviated, matches.excluded);
         primary = failed ? Associations.EMPTY : composition.resolveCandidates(result, ready);
+        if (ordinaryText() && InputSettings.BEAM.read(settings))
+            ready = BeamSearch.project(composition, primary, ready, engineMore, matches.excluded);
         expanded = composition.inFallback() ? null : ready;
-        rankCandidates();
+        return rankCandidates(mix, requestScore);
+    }
+
+    // The two callbacks of a single refresh share a spelling. A promoted
+    // correction can change the base array. Pins and personal filters can also
+    // change between callbacks, so don't reuse those mixes.
+    private static final class EnglishMix {
+        String[] base;
+        EnglishIndex.Result result;
     }
 
     private void rankCandidates() {
+        if (expanded != null && !expanded.personalPaths.isEmpty()) mergeCandidates();
+        else rankCandidates(null, false);
+    }
+
+    private NeuralRank rankCandidates(EnglishMix mix, boolean requestScore) {
         // A bundled English pin must not suppress the decoder's folded correction.
         List<String> enginePins = pins;
         if (!pins.isEmpty()) {
@@ -994,16 +1141,143 @@ public final class JiugongService extends InputMethodService {
         if (expanded != null) expanded = expanded.withPins(primary, enginePins);
         String[] base = matches.visible(CandidatePins.rank(primary, expanded, enginePins));
         boolean english = InputSettings.ENGLISH.read(settings);
-        EnglishIndex.Result hits = english && !failed && englishIndex != null
-                ? englishIndex.merge(composition, base, pins, matches) : null;
+        EnglishIndex.Result hits = null;
+        if (english && !failed && englishIndex != null) {
+            boolean reusable = mix != null && pins.isEmpty() && matches.exact.isEmpty()
+                    && matches.excluded.isEmpty();
+            if (reusable && Arrays.equals(base, mix.base)) hits = mix.result;
+            else {
+                hits = englishIndex.merge(composition, base, pins, matches);
+                if (reusable) {
+                    mix.base = base;
+                    mix.result = hits;
+                }
+            }
+        }
         candidateBox.pairedEnglish = hits == null ? Collections.emptySet() : hits.pairedForms;
-        if (hits != null) base = hits.groups;
+        // Expand first so learning a spelling moves only that spelling.
+        if (hits != null) base = hits.expand(hits.groups);
+        boolean compare = useMemory() && !failed;
+        boolean calculate = requestScore || decision != null && winner >= 0;
+        int limit = InputSettings.limit(settings), threshold = InputSettings.THRESHOLD.read(settings);
+        String previous = useLearning() ? learning.previous() : null;
+        NeuralRank baseline = null;
+        oldLead = null;
+        if (compare) {
+            // Preserve the untouched primary and worker output for the second pass.
+            ranked = new FrequencyRanking(frequency, composition, expanded, pins, base, matches.excluded,
+                    limit, threshold, previous, english, true);
+            words = ranked.folded();
+            rankContext();
+            String[] original = words;
+            words = BeamSearch.merge(words, expanded, pins, ranked);
+            baseline = calculate ? selection() : null;
+            NeuralRank old = decision == null ? null : decision.baselineOnly ? decision : decision.baseline;
+            int result = decision == null ? -1 : decision.baselineOnly ? winner : decision.oldWinner;
+            if (baseline != null && old != null && result >= 0 && Arrays.equals(old.choices, baseline.choices))
+                words = baseline.promote(words, result);
+            else if (ranked.softFront()) words = original;
+            if (words.length > 0) oldLead = words[0];
+        }
         ranked = useLearning() && !failed
                 ? new FrequencyRanking(frequency, composition, expanded, pins, base, matches.excluded,
-                        InputSettings.limit(settings), InputSettings.THRESHOLD.read(settings), learning.previous(), english) : null;
+                        limit, threshold, previous, english) : null;
         words = ranked == null ? base : ranked.folded();
         rankContext();
-        if (hits != null) words = hits.expand(words);
+        String[] original = words;
+        words = BeamSearch.merge(original, expanded, pins, ranked);
+        BeamSearch.Personal recalled = null;
+        if (compare && limit > 0) {
+            recalled = new BeamSearch.Personal(frequency, composition, expanded, pins, ranked,
+                    matches.excluded, base, words);
+            words = recalled.folded;
+            expanded = recalled.more;
+            ranked.displaySource(expanded);
+        }
+        NeuralRank current = calculate ? selection() : null;
+        if (requestScore) {
+            if (current != null) {
+                current.baseline = baseline;
+                return current;
+            }
+            if (baseline != null) {
+                baseline.baselineOnly = true;
+                return baseline;
+            }
+        }
+        if (current != null && decision != null && !decision.baselineOnly && Arrays.equals(decision.choices, current.choices)) {
+            words = current.promote(words, winner);
+        } else if (words != original && ranked != null && ranked.softFront()
+                && (recalled == null || recalled.paths.isEmpty())) {
+            words = original;
+            expanded.beamPanel = Collections.emptyList();
+        }
+        if (recalled != null) words = recalled.finish(words, oldLead);
+        if (!composition.inFallback() && words.length > 1 && !failed && composition.lockedCount() == 0
+                && (expanded == null || !expanded.correctionsFolded)) {
+            int fixed = ranked == null ? 0 : ranked.hardCount();
+            for (int i = 0; i < words.length; i++) {
+                String w = words[i];
+                if (pins.contains(w) || matches.exact.contains(w) || matches.abbreviated.contains(w)
+                        || base.length > 0 && w.equals(base[0]) && composition.fullWord(w)
+                        && frequency.tier(composition.digits(), w) == 0)
+                    fixed = Math.max(fixed, i+1);
+            }
+            if (fixed == 0 && composition.neuralEligible() && !composition.isInitialWord(words[0])) {
+                String[] contextual = CursorContext.rank(composition.before, composition.after, associations, words, 0);
+                if (contextual != words && (composition.fullWord(contextual[0])
+                        || composition.assembled(contextual[0],expanded))) words = contextual;
+            }
+            if (useLearning() && limit > 0 && inputTrace != null && inputTrace.recording() && logEditorAllowed) {
+                int[] features = new int[Math.min(24,words.length)];
+                Map<String,Double> edits = frequency.feedbackScores(composition.digits());
+                for (int i=fixed; i<features.length; i++) {
+                    String word = words[i];
+                    features[i] = (composition.fullWord(word) ? 2 : 0)
+                            + (int)Math.round(6*edits.getOrDefault(word,0.0));
+                }
+                if (calibration == null || !Arrays.equals(calibration.original,words))
+                    calibration = new Calibration(settings,words,fixed,features);
+                words = calibration.display();
+            }
+        }
+        if (ranked != null && limit > 0 && composition.beamEligible() && words.length > 1
+                && pins.isEmpty() && ranked.hardCount() == 0 && composition.assembled(words[0],expanded)) {
+            Map<String,Double> scores = frequency.feedbackScores(composition.digits());
+            if (scores.getOrDefault(words[0],0.0) <= -.25) {
+                for (int i=1; i<words.length; i++) {
+                    if (scores.getOrDefault(words[i],0.0) <= -.25 || !composition.assembled(words[i],expanded)) continue;
+                    words = words.clone();
+                    String better = words[i];
+                    System.arraycopy(words,0,words,1,i);
+                    words[0] = better;
+                    break;
+                }
+            }
+        }
+        if (ranked != null && limit > 0 && !composition.inFallback() && composition.lockedCount()==0
+                && composition.rawLength()==composition.digits().length()) {
+            // Durable entries only supply missing candidates. They have no extra prior.
+            for (Map.Entry<String,String> row : frequency.vocabulary(composition.digits()).entrySet()) {
+                String word = row.getKey();
+                if (matches.excluded.contains(word) || Arrays.asList(words).contains(word)
+                        || !composition.matchesFull(row.getValue())) continue;
+                if (expanded == null) expanded = ExpandedCandidates.display(null);
+                expanded.personalPaths = new LinkedHashMap<>(expanded.personalPaths);
+                expanded.personalPaths.put(word,row.getValue());
+                expanded.extraEnds.put(word,composition.rawLength());
+                words = Arrays.copyOf(words,words.length+1);
+                words[words.length-1] = word;
+            }
+        }
+        composition.publish(words, expanded, w -> ranked == null ? null : ranked.learnedKey(w), this::consumptionEnd);
+        return null;
+    }
+
+    private NeuralRank selection() {
+        if (!ordinaryText() || !InputSettings.NEURAL.read(settings)
+                || !matches.exact.isEmpty() || !matches.abbreviated.isEmpty()) return null;
+        return NeuralRank.select(composition, words, expanded, pins, ranked);
     }
 
     private void rankContext() {
@@ -1068,7 +1342,10 @@ public final class JiugongService extends InputMethodService {
     private void clear() {
         parts = null;
         revision++;
+        calibration = null;
+        paged = false;
         engine.cancel();
+        decision = null;
         expanded = engineMore = null;
         composition.clear();
         pendingEditor = null;
@@ -1084,7 +1361,8 @@ public final class JiugongService extends InputMethodService {
     private boolean commit(String text) {
         InputConnection ic = target();
         if (ic == null || !ic.commitText(text, 1)) return false;
-        deletions.clear();
+        if (editing == null && !hiddenInput) deletions.committed(ic, text.length(), -1);
+        else deletions.clear();
         learning.clear();
         forgetContext();
         return true;
@@ -1316,15 +1594,27 @@ public final class JiugongService extends InputMethodService {
 
     private void commitCandidate(String word, Pick pick, int selectedEnd) {
         boolean tapped = pick == Pick.TAP;
-        if (WordFrequency.isEnglish(word) && !matches.exact.contains(word)) {
-            // English spans every remaining key, including when following a staged Han prefix.
+        String method = pick == Pick.SPACE ? "space" : pick == Pick.COMPLETION ? "completion"
+                : selectedEnd > 0 ? "expanded" : "tap";
+        int end = consumptionEnd(word);
+        boolean english = WordFrequency.isEnglish(word) && !matches.exact.contains(word)
+                && (ranked == null || ranked.learnedKey(word) == null || ranked.learnedEnglish(word));
+        if (english && !composition.hasPending() && end == composition.rawLength()) {
+            // A standalone English selection (including a completion) remains a literal commit.
             boolean record = logDetails();
-            int rank = record ? Arrays.asList(words).indexOf(word) + 1 : 0;
-            if (commitRaw(word, false) && record) logs.selected(word, rank);
+            int rank = Arrays.asList(words).indexOf(word) + 1;
+            long pickedRevision = revision;
+            boolean page = paged;
+            if (commitRaw(word, false)) {
+                if (record) logs.selected(rank);
+                if (inputTrace != null) {
+                    inputTrace.selected(word, rank);
+                    inputTrace.picked(pickedRevision,method,rank,page,word);
+                }
+            }
             return;
         }
         // A second span of a polyphone must not inherit another reading's key.
-        int end = consumptionEnd(word);
         boolean alternate = selectedEnd > 0 && selectedEnd != end;
         int index = Arrays.asList(words).indexOf(word);
         if (selectedEnd > 0 && keyboard != null && keyboard.expanded()) {
@@ -1338,20 +1628,39 @@ public final class JiugongService extends InputMethodService {
         if (consumed <= 0 || consumed > composition.rawLength()) return;
         boolean eligible = useLearning() && ranked != null;
         boolean pinned = pins.contains(word);
-        String committed = composition.withLiterals(word, consumed);
+        String committed = english ? word : composition.withLiterals(word, consumed);
         InputConnection ic = target();
         if (ic == null) { deferred.clear(); return; }
         int start = cursor(ic);
-        String part = !alternate && parts != null && parts.matches(ic, start) ? segmentKey(word) : null;
+        SplitBeam selected = english ? null : composition.selectPath(word,expanded,
+                alternate ? null : wordKey(word),consumed);
+        String part = !english && !alternate && parts != null && parts.matches(ic, start) ? segmentKey(word) : null;
         if (composition.hasPending() || consumed < composition.rawLength()) {
             if (!composition.hasPending()) pendingEditor = ic;
             boolean done = consumed == composition.rawLength();
-            if (parts == null || !WordFrequency.spelled(part) || parts.text.length() + word.length() > 6) parts = null;
+            if (parts == null || !WordFrequency.spelled(part) || parts.text.length() + word.length() > 8) parts = null;
             stagedAuto = parts == null ? null : parts.append(part, tapped, start, done);
-            composition.stage(committed, consumed);
-            if (logDetails()) logs.selected(word, index + 1);
+            String selection = null;
+            if (eligible && useMemory() && !english && committed.equals(word)) {
+                String spelling = selectedSpelling(word, part);
+                if (selected != null && selected.parts.length >= word.length() && !matches.exact.contains(word)) {
+                    StringJoiner syllables = new StringJoiner(" ");
+                    for (int n=0; n<word.length(); n++) syllables.add(selected.parts[n].syllable);
+                    if (PersonalMemory.valid(word+"\t"+syllables)) spelling = syllables.toString();
+                }
+                if (spelling != null && PersonalMemory.valid(word + "\t" + spelling)) selection = word + "\t" + spelling;
+            }
+            composition.stage(committed, consumed, english, selection);
+            if (logDetails()) logs.selected(index + 1);
+            if (inputTrace != null) {
+                inputTrace.selected(committed, index + 1);
+                inputTrace.picked(revision,method,index+1,paged,committed);
+            }
             // Completion owns the following key. Keep the staged sentence for it or for a rejected write.
-            if (done && pick != Pick.COMPLETION && commitSentence(ic, false)) return;
+            if (done && pick != Pick.COMPLETION && commitSentence(ic, false)) {
+                if (english) forgetCommit(); // Backspace after an English ending deletes one letter.
+                return;
+            }
             refresh();
             return;
         }
@@ -1360,8 +1669,12 @@ public final class JiugongService extends InputMethodService {
         String context = custom ? word : composition.lastWord(word);
         String next = WordFrequency.spelled(part) ? word : null;
         if (writeSelection(ic, start, committed, composition.digits(), key, null, rank, tapped,
-                pinned, next, context, eligible, false)) {
-            if (logDetails()) logs.selected(word, index + 1);
+                pinned, next, context, eligible, false, method)) {
+            if (logDetails()) logs.selected(index + 1);
+            if (inputTrace != null) {
+                inputTrace.selected(committed, index + 1);
+                inputTrace.picked(revision,method,index+1,paged,committed);
+            }
             suggest(word);
             clear();
         }
@@ -1370,31 +1683,62 @@ public final class JiugongService extends InputMethodService {
     private boolean commitSentence(InputConnection editor, boolean finishing) {
         if (!composition.ready() || editor == null || editor != pendingEditor) return false;
         String text = composition.pendingText();
-        String auto = parts != null ? stagedAuto : null;
+        // Legacy AUTO rows only support six syllables. Longer manually
+        // spelled words use the existing full-code TERM count for promotion.
+        String auto = parts != null && text.length() <= 6 ? stagedAuto : null;
         if (!writeSelection(editor, cursor(editor), text, composition.pendingDigits(), null, auto,
-                1, parts != null && parts.tapped, false, auto == null ? null : text, text, useLearning(), finishing))
+                1, parts != null && parts.tapped, false, auto == null ? null : text, text, useLearning(), finishing, "staged"))
             return false;
-        if (!finishing && logDetails()) logs.selected(text, 1);
+        if (!finishing && logDetails()) logs.selected(1);
+        if (inputTrace != null) inputTrace.selected(text, 1);
         if (!finishing) suggest(text);
         clear();
         return true;
     }
 
+    private String selectedSpelling(String text, String key) {
+        SplitBeam chosen = composition.hypothesis(text);
+        String spelling = expanded == null ? null : expanded.personalPaths.get(text);
+        if (spelling == null) spelling = matches.readings.get(text);
+        if (spelling == null && expanded != null) spelling = expanded.correctionReadings.get(text);
+        if (spelling == null && WordFrequency.spelled(key)) spelling = PersonalMemory.reading(key);
+        if (spelling == null && chosen != null && chosen.parts.length >= text.length()) {
+            StringJoiner reading = new StringJoiner(" ");
+            for (int i=0; i<text.length(); i++) reading.add(chosen.parts[i].syllable);
+            String value = reading.toString();
+            if (PersonalMemory.valid(text+"\t"+value)) spelling = value;
+        }
+        return spelling != null ? spelling : composition.matchedReading(text);
+    }
+
     private boolean writeSelection(InputConnection ic, int start, String text, String digits, String key,
                                    String whole, int rank, boolean tapped, boolean pinned, String next,
-                                   String context, boolean eligible, boolean finishing) {
+                                   String context, boolean eligible, boolean finishing, String method) {
         learning.confirm();
+        boolean remember = eligible && useMemory();
+        PersonalMemory.Block before = remember ? learning.previousBlock() : null;
+        PersonalMemory.Block block = null;
+        if (remember && composition.hasPending()) {
+            List<String> pieces = composition.pendingPieces();
+            if (pieces != null) block = new PersonalMemory.Block(pieces);
+        } else if (remember) {
+            String path = expanded == null ? null : expanded.beamReadings.get(text);
+            block = PersonalMemory.segment(composition, text, path != null ? path : selectedSpelling(text, key));
+        }
         String previous = eligible ? learning.previous() : null;
         if (!ic.commitText(text, 1)) {
             deferred.clear();
             return false;
         }
-        deletions.clear();
         int after = cursor(ic);
         boolean inPlace = start >= 0 && after == start + text.length();
+        if (inPlace && !finishing && editing == null && !hiddenInput)
+            deletions.committed(ic, text.length(), after);
+        else deletions.clear();
         if (!finishing) rememberContext(context, ic, after);
         if (!finishing && deferred.isEmpty()) {
             beforeCommit = new Composition(composition.original());
+            beforeCommit.before = beforeCommit.after = "";
             committedWord = text;
             committedEditor = ic;
             committedPosition = inPlace ? after : -1;
@@ -1402,8 +1746,47 @@ public final class JiugongService extends InputMethodService {
         if (eligible && inPlace) {
             String code = WordFrequency.han(text) ? digits : null;
             String record = WordFrequency.selectionKey(text, digits, key);
+            // A lock or a custom word containing letters isn't an English segment.
+            if (record != null && WordFrequency.englishSentence(text)
+                    && !composition.pendingEnglish() && !record.equals(key)) record = null;
+            boolean trial = remember && words.length > 0 && oldLead != null && !composition.hasPending();
+            if (trial) RankingStats.selected(settings, text.equals(oldLead), text.equals(words[0]));
+            boolean personalPath = expanded != null && expanded.personalPaths.containsKey(text);
+            boolean learnWord = composition.hasPending() || !personalPath;
+            SplitBeam chosen = composition.hasPending() ? null
+                    : composition.selectPath(text,expanded,key,composition.rawLength());
+            String spelling = chosen != null && chosen.parts.length == text.length()
+                    ? chosen.preview.replace((char)39, ' ').trim() : selectedSpelling(text, key);
+            if (composition.hasPending() && block != null) spelling = PersonalMemory.reading(block.key);
+            Calibration.Trial sample = calibration == null || composition.hasPending() || inputTrace == null
+                    || !inputTrace.recording() ? null : calibration.pick(text,method);
+            long selectedRevision = revision;
+            long session = logSession;
+            Consumer<Boolean> settle = sample == null ? null : deleted -> {
+                if (inputTrace == null || session != logSession || !inputTrace.recording()) return;
+                sample.settle(deleted);
+                inputTrace.shadow(selectedRevision,sample.oldRank,sample.newRank,sample.strength,deleted,sample.training);
+            };
+            if (matches.exact.contains(text) || matches.abbreviated.contains(text)) spelling = null;
             learning.committed(ic, after, text, code, record, whole, rank, tapped, pinned,
-                    previous, next, InputSettings.THRESHOLD.read(settings));
+                    previous, next, InputSettings.THRESHOLD.read(settings), before, block,
+                    remember ? () -> RankingStats.deleted(settings) : null, learnWord,
+                    digits, spelling, settle);
+            // Only a selected term or a verified manually composed word can qualify.
+            // Staged sentences, multi-word decoder paths and dictionary rows are excluded.
+            boolean manualWord = composition.hasPending() && parts != null && parts.phrases < 2
+                    && stagedAuto != null && text.equals(parts.text);
+            if (manualWord) spelling = parts.spelling;
+            boolean learnedWord = !composition.hasPending() && WordFrequency.spelled(key)
+                    && frequency.automaticWord(key);
+            if (learnWord && spelling != null && text.length() >= 2 && text.length() <= 8
+                    && (!composition.hasPending() || manualWord)
+                    && (expanded == null || !expanded.beamReadings.containsKey(text)
+                    && !expanded.flexible.containsKey(text))
+                    && composition.mainReading(text) == null && !matches.exact.contains(text)
+                    && !matches.abbreviated.contains(text) && !matches.excluded.contains(text)
+                    && (manualWord || learnedWord || !composition.assembled(text,expanded)))
+                learning.promoteAfterConfirmation(text, spelling, InputSettings.PROMOTE_WORD.read(settings));
         } else learning.clear();
         return true;
     }
@@ -1426,8 +1809,13 @@ public final class JiugongService extends InputMethodService {
                                             int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, candidatesStart, candidatesEnd);
         if (editing != null) return;
-        deletions.selection(target(), oldStart, oldEnd, start, end);
-        learning.selection(start, end);
+        InputConnection current = target();
+        if (deletions.lateRestore(current, oldStart, oldEnd, start, end, committedWord, committedPosition)) return;
+        if (learning.lateCorrection(oldStart, oldEnd, start, end)) return;
+        boolean lateInsert = deletions.lateInsert(current, oldStart, oldEnd, start, end);
+        learning.selection(oldStart, oldEnd, start, end, lateInsert);
+        if (lateInsert) return;
+        deletions.selection(current, oldStart, oldEnd, start, end);
         selection.update(start, end);
         selectionState();
         if (pendingDeleteFrom != null) recalculate();
@@ -1483,7 +1871,9 @@ public final class JiugongService extends InputMethodService {
                 return true;
             }
             learning.afterDelete();
-            if (logs != null) logs.selectedDeleted(true);
+            learning.restored();
+            if (editing == null && !hiddenInput) deletions.restored(ic, position, position - word.length());
+            selectedDeleted(true);
             forgetContext();
         } finally {
             ic.endBatchEdit();
@@ -1519,6 +1909,11 @@ public final class JiugongService extends InputMethodService {
         return intent;
     }
 
+    private void selectedDeleted(boolean deleted) {
+        if (logs != null) logs.selectedDeleted(deleted);
+        if (inputTrace != null) inputTrace.selectedDeleted(deleted);
+    }
+
     private boolean deleteSwipeEnabled() {
         return inputActive && !hiddenInput && editing == null && InputSettings.DELETE_SWIPE.read(settings);
     }
@@ -1541,7 +1936,7 @@ public final class JiugongService extends InputMethodService {
                 keyboard.deleteHint("无法确认完整删除");
                 return;
             }
-            if (logs != null) logs.selectedDeleted(true);
+            selectedDeleted(true);
             suspended = null;
         }
         learning.clear();
@@ -1558,7 +1953,10 @@ public final class JiugongService extends InputMethodService {
             if (composition.hasPending()) pendingEditor = editor;
             refresh();
         } else {
-            if (saved != null) suspended = saved;
+            if (saved != null) {
+                suspended = saved;
+                if (saved.hasPending()) pendingEditor = editor;
+            }
             drawBar();
             if (calculationAllowed()) recalculate();
         }
@@ -1568,7 +1966,7 @@ public final class JiugongService extends InputMethodService {
         boolean record = deleteSwipeEnabled() && viewActive && windowVisible;
         if (record) deletions.begin(target(), repeating);
         editKey(KeyEvent.KEYCODE_DEL);
-        if (logs != null) logs.selectedDeleted(true);
+        selectedDeleted(true);
         if (record && !repeating) deletions.finish(target());
     }
 
@@ -1591,11 +1989,15 @@ public final class JiugongService extends InputMethodService {
                 logs.detailedKey(k);
         }
         try { key(k); }
-        finally { if (logs != null) logs.keyLatency((System.nanoTime() - started) / 1_000_000L); }
+        finally {
+            long latency = (System.nanoTime() - started) / 1_000_000L;
+            if (logs != null) logs.keyLatency(latency);
+            if (inputTrace != null) inputTrace.key(k, words, latency);
+        }
     }
 
     private void key(String k) {
-        if (composition.hasPending() && (!windowVisible || !viewActive)) return;
+        if (hasPendingSentence() && (!windowVisible || !viewActive)) return;
         // Only consecutive Shift taps can lock uppercase.
         if (lastUpperTap != 0 && !"大写".equals(k)) lastUpperTap = 0;
         boolean repeating = BackspaceRepeat.FIRST.equals(k) || BackspaceRepeat.TICK.equals(k);
@@ -1603,7 +2005,7 @@ public final class JiugongService extends InputMethodService {
         if (waiting && (swipe || repeating || BackspaceRepeat.END.equals(k))) {
             String pending = k;
             if (deferred.size() < MAX_DEFERRED) deferred.addLast(() -> {
-                if (mode == Mode.PINYIN) key(pending);
+                if (mode == Mode.PINYIN || (mode == Mode.NUMBERS && !swipe)) key(pending);
             });
             return;
         }
@@ -1614,7 +2016,7 @@ public final class JiugongService extends InputMethodService {
         // The library edits preferences directly. Ignore clicks queued by the previous toolbar.
         if ("工具库".equals(activeTool) && !"工具返回".equals(k)) return;
         if (logs != null && !repeating && !swipe && !"退格".equals(k) && !"符号/删除".equals(k))
-            logs.selectedDeleted(false);
+            selectedDeleted(false);
         if (swipe) {
             deleteGesture(DeleteSwipe.UNDO.equals(k));
             return;
@@ -1631,8 +2033,13 @@ public final class JiugongService extends InputMethodService {
             if (!viewActive || !windowVisible || !toolsAllowed() || keyboard == null) return;
             if (k.equals("标记问题") ? !"菜单".equals(activeTool)
                     : !new InputSettings.Tools(settings).visible().contains("标记问题")) return;
-            if (!logEditorAllowed) keyboard.feedback("此输入框只记耗时");
-            else if (logs != null && logs.markProblem()) keyboard.feedback("已标记问题");
+            int category = terminalInput ? 2 : hiddenInput ? 3 : !chinese ? 4
+                    : address ? 5 : !logEditorAllowed ? 6 : 1;
+            long[] state = keyboard.uiState(category, monitor.result);
+            if (logs != null && logs.markProblem(state)) {
+                if (inputTrace != null) inputTrace.markProblem(state);
+                keyboard.feedback("已标记问题");
+            }
             return;
         }
         pendingDeleteFrom = null;
@@ -1802,7 +2209,7 @@ public final class JiugongService extends InputMethodService {
             if (suggestions.length == 0) dismissSuggestions();
             parts = null;
             if (composition.hasPending()) {
-                if (logs != null) logs.selectedDeleted(true);
+                selectedDeleted(true);
                 composition = composition.undoStage();
                 if (!composition.hasPending()) pendingEditor = null;
                 stagedAuto = null;
@@ -1861,7 +2268,9 @@ public final class JiugongService extends InputMethodService {
                 if (useLearning()) learning.confirm();
                 if (commit(suffix)) dismissSuggestions();
             } else if (commit(suffix)) {
-                if (logDetails()) logs.selected(suffix, Arrays.asList(suggestions).indexOf(suffix) + 1);
+                int rank = Arrays.asList(suggestions).indexOf(suffix) + 1;
+                if (logDetails()) logs.selected(rank);
+                if (inputTrace != null) inputTrace.selected(suffix, rank);
                 rememberContext(suffix, editor, cursor(editor));
                 suggest(suffix);
                 drawBar();
@@ -1947,7 +2356,7 @@ public final class JiugongService extends InputMethodService {
         if (mode == Mode.PINYIN && k.length()==1 && k.charAt(0)>='2' && k.charAt(0)<='9') {
             boolean first = composition.empty();
             if (composition.push(k.charAt(0))) {
-                deletions.clear();
+                deletions.composing();
                 if (useLearning()) learning.digit(k.charAt(0));
                 if (first && useLearning()) {
                     InputConnection ic = target();
@@ -1967,7 +2376,7 @@ public final class JiugongService extends InputMethodService {
                 String visible = keyboard == null ? composition.display(words, expanded, loading, pins)
                         : keyboard.readingText();
                 if (composition.select(selected, visible)) {
-                    deletions.clear();
+                    deletions.composing();
                     parts = null;
                     refresh();
                 }
@@ -1999,9 +2408,7 @@ public final class JiugongService extends InputMethodService {
                 // Re-enter the same action after every asynchronous lookup, ahead of later keys.
                 parts = null; // Punctuation completion does not create an automatic word.
                 commitCandidate(words[0], Pick.COMPLETION, 0);
-                if (composition.idle()) {
-                    // An English candidate consumed the final span through commitRaw.
-                } else if (composition.ready()) {
+                if (composition.ready()) {
                     if (!commitSentence(target(), false)) return;
                     learning.confirm();
                     forgetCommit();
@@ -2043,7 +2450,7 @@ public final class JiugongService extends InputMethodService {
         switch (k) {
             case "中文": if (chinese) switchMode(Mode.PINYIN); break;
             case "英文":
-                temporaryEnglish = mode == Mode.PINYIN && chinese && !address;
+                temporaryEnglish = mode == Mode.PINYIN && ordinaryText();
                 typedEnglish = false;
                 switchMode(Mode.LETTERS);
                 break;
@@ -2086,6 +2493,7 @@ public final class JiugongService extends InputMethodService {
                     switchMode(Mode.PINYIN);
                 break;
             case "回车":
+                if (useMemory()) learning.confirm();
                 dismissCalculation();
                 enter();
                 break;
@@ -2104,7 +2512,7 @@ public final class JiugongService extends InputMethodService {
                 } else if (".?!。！？".contains(literal)) {
                     sentenceStart = true;
                     if (!upperLocked) manualCase = false;
-                    if (mode == Mode.LETTERS && ".".equals(literal) && chinese && !address && autoUpper && !upper) {
+                    if (mode == Mode.LETTERS && ".".equals(literal) && ordinaryText() && autoUpper && !upper) {
                         upper = true;
                         drawLayout();
                     }
@@ -2122,10 +2530,10 @@ public final class JiugongService extends InputMethodService {
         mode = next;
         if (mode == Mode.PINYIN) temporaryEnglish = typedEnglish = false;
         reset(next == Mode.NUMBERS);
-        if (mode != Mode.PINYIN) suspended = remainder;
-        else if (remainder != null) {
-            composition = remainder;
-            if (composition.hasPending()) pendingEditor = target();
+        if (remainder != null) {
+            if (mode == Mode.PINYIN) composition = remainder;
+            else suspended = remainder;
+            if (remainder.hasPending()) pendingEditor = target();
         }
         readUpperSetting();
         drawLayout();

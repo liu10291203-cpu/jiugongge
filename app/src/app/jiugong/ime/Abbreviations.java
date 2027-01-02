@@ -25,11 +25,16 @@ final class Abbreviations {
         // Bound startup memory and the number of masks per word. Long phrases
         // and less frequent words still have the bundled pure-initial index.
         if (length < 2 || length > 4) return;
-        if (!derived && weight < (length == 2 ? 1000 : length == 3 ? 350 : 250)) return;
+        int threshold = length == 2 ? 1000 : length == 3 ? 350 : 250;
+        boolean edgesOnly = !derived && weight < threshold;
+        // Keep the two boundary forms of lower-frequency four-character words. Do not
+        // expand every mask (especially for the many low-weight idioms).
+        if (edgesOnly && (length != 4 || weight < 160)) return;
         String[] parts = spelling.split(" ");
         if (parts.length != length) return;
         int masks = 1 << length;
         for (int mask = derived ? 0 : 1; mask < masks - 1; mask++) {
+            if (edgesOnly && mask != 1 && mask != (1 << (length - 1))) continue;
             StringBuilder key = new StringBuilder(), display = new StringBuilder();
             for (int i = 0; i < length; i++) {
                 String part = parts[i];
@@ -96,6 +101,17 @@ final class Abbreviations {
             // whole-input bonus, even when its first character is very common.
             if (full || first.length() == 1 && c.hasSyllable(key)) {
                 keep = 2;
+                // A fixed two-character quota lets a rare second reading displace a
+                // strong shortcut and hides frequent alternatives on other syllables.
+                if (full && first.length() == 1 && key.length() <= 3) {
+                    keep = 1;
+                    double best = scores.get(ranked.get(0));
+                    while (keep < Math.min(5, nativeWords.size())) {
+                        String word = nativeWords.get(keep);
+                        if (word.length() != 1 || c.typedWeight(word) < best) break;
+                        keep++;
+                    }
+                }
                 // Keep other fully typed homophones in the leading five.
                 if (key.length() >= 4) {
                     keep = 3;

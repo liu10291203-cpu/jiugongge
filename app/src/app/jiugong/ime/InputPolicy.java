@@ -7,6 +7,17 @@ final class InputPolicy {
 
     static boolean phone(int type) { return (type & TYPE_MASK_CLASS) == TYPE_CLASS_PHONE; }
 
+    // TerminalView can omit the class bits. Neither NO_SUGGESTIONS nor a visible
+    // password alone identifies a terminal in an arbitrary editor.
+    static boolean terminal(int type, String packageName) {
+        if (!"com.termux".equals(packageName)) return false;
+        if (type == TYPE_NULL || type == TYPE_TEXT_VARIATION_VISIBLE_PASSWORD) return true;
+        int cls = type & TYPE_MASK_CLASS, variant = type & TYPE_MASK_VARIATION;
+        return (type & TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+                && (cls == TYPE_NULL || cls == TYPE_CLASS_TEXT)
+                && (variant == TYPE_TEXT_VARIATION_NORMAL || variant == TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+    }
+
     static boolean hidden(int type) {
         int cls = type & TYPE_MASK_CLASS, variant = type & TYPE_MASK_VARIATION;
         if (cls == TYPE_CLASS_NUMBER) return variant == TYPE_NUMBER_VARIATION_PASSWORD;

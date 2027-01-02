@@ -31,8 +31,15 @@ final class ExpandedCandidates {
     List<Hit> hits() { return hits; }
     String main = "";
     Map<String, Integer> learnedEnds = Collections.emptyMap();
+    String originalLead;
+    Map<String,String> personalPaths = Collections.emptyMap();
+    Map<String,SplitBeam> flexible = Collections.emptyMap();
+    Map<String,String> beamReadings = Collections.emptyMap();
+    final List<String> beamOrder = new ArrayList<>();
+    List<String> beamPanel = Collections.emptyList();
 
     String[] corrections = Associations.EMPTY;
+    final Map<String, String> correctionReadings = new HashMap<>();
     final Map<String, String> correctionKeys = new HashMap<>();
     boolean correctionsFolded;
     boolean promote;
@@ -55,9 +62,15 @@ final class ExpandedCandidates {
         ExpandedCandidates copy = new ExpandedCandidates();
         if (source != null) {
             copy.extraEnds.putAll(source.extraEnds);
+            copy.flexible = source.flexible;
+            copy.beamReadings = source.beamReadings;
+            copy.personalPaths = source.personalPaths;
+            copy.beamOrder.addAll(source.beamOrder);
+            copy.beamPanel = source.beamPanel;
             copy.main = source.main;
             copy.hits = source.hits;
             copy.corrections = source.corrections;
+            copy.correctionReadings.putAll(source.correctionReadings);
             copy.correctionKeys.putAll(source.correctionKeys);
             copy.edits = source.edits;
             copy.correctionsFolded = source.correctionsFolded;
@@ -138,6 +151,8 @@ final class ExpandedCandidates {
                 if (!seen.add(word)) continue;
                 tail.add(word);
                 edits.add(source.edits[i]);
+                String reading = source.correctionReadings.get(word);
+                if (reading != null) result.correctionReadings.put(word, reading);
                 String key = source.correctionKeys.get(word);
                 if (key != null) result.correctionKeys.put(word, key);
                 result.extraEnds.put(word, end);
@@ -179,6 +194,7 @@ final class ExpandedCandidates {
 
     void addCorrections(Composition c, String[] primary, Corrections ranked) {
         corrections = ranked.words;
+        correctionReadings.putAll(ranked.readings);
         correctionKeys.putAll(ranked.keys);
         edits = ranked.edits;
         promote = primary.length > 0 && ranked.promote(c, primary[0]);
